@@ -1,0 +1,272 @@
+package ir_test
+
+import (
+	"fmt"
+	"math"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/itsubaki/qasm/ir"
+)
+
+func ExampleCircuit() {
+	circuit := &ir.Circuit{
+		Qubits: []ir.Wire{
+			{
+				Name: "q0",
+			},
+			{
+				Name: "q1",
+			},
+		},
+		Clbits: []ir.Wire{
+			{
+				Name: "c",
+			},
+		},
+		Ops: []ir.Op{
+			&ir.Gate{
+				Name:   "h",
+				Qubits: []ir.Qubit{0},
+			},
+			&ir.Gate{
+				Name:   "x",
+				Qubits: []ir.Qubit{0, 1},
+				Modifiers: []ir.Modifier{
+					{
+						Kind:  ir.Ctrl,
+						Count: 1,
+					},
+				},
+			},
+			&ir.Measurement{
+				Qubits: []ir.Qubit{1},
+				Clbits: []ir.Clbit{0},
+			},
+		},
+	}
+
+	if err := ir.Validate(circuit); err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	for _, op := range circuit.Ops {
+		fmt.Printf("%T: %v\n", op, op.QubitIDs())
+	}
+
+	// Output:
+	// *ir.Gate: [0]
+	// *ir.Gate: [0 1]
+	// *ir.Measurement: [1]
+}
+
+func TestWireLabel(t *testing.T) {
+	cases := []struct {
+		wire  ir.Wire
+		index *int
+		want  string
+	}{
+		{
+			wire: ir.Wire{
+				Name: "q",
+			},
+			want: "q",
+		},
+		{
+			wire: ir.Wire{
+				Name:  "q",
+				Index: new(2),
+			},
+			want: "q[2]",
+		},
+	}
+
+	for _, c := range cases {
+		if got := c.wire.Label(); got != c.want {
+			t.Errorf("got=%v, want=%v", got, c.want)
+		}
+	}
+}
+
+func TestGateControls(t *testing.T) {
+	cases := []struct {
+		name     string
+		mods     []ir.Modifier
+		controls []ir.Control
+		targets  []ir.Qubit
+	}{
+		{
+			name:    "unmodified",
+			targets: []ir.Qubit{3, 1, 2, 0},
+		},
+		{
+			name: "mixed modifiers",
+			mods: []ir.Modifier{
+				{
+					Kind:  ir.Pow,
+					Power: 0.5,
+				},
+				{
+					Kind:  ir.Ctrl,
+					Count: 1,
+				},
+				{
+					Kind: ir.Inv,
+				},
+				{
+					Kind:  ir.NegCtrl,
+					Count: 2,
+				},
+				{
+					Kind:  ir.Pow,
+					Power: -2,
+				},
+			},
+			controls: []ir.Control{
+				{
+					Qubit: 3,
+				},
+				{
+					Qubit:    1,
+					Negative: true,
+				},
+				{
+					Qubit:    2,
+					Negative: true,
+				},
+			},
+			targets: []ir.Qubit{0},
+		},
+		{
+			name: "zero targets",
+			mods: []ir.Modifier{
+				{
+					Kind:  ir.NegCtrl,
+					Count: 4,
+				},
+			},
+			controls: []ir.Control{
+				{
+					Qubit:    3,
+					Negative: true,
+				},
+				{
+					Qubit:    1,
+					Negative: true,
+				},
+				{
+					Qubit:    2,
+					Negative: true,
+				},
+				{
+					Qubit:    0,
+					Negative: true,
+				},
+			},
+			targets: []ir.Qubit{},
+		},
+	}
+
+	for _, c := range cases {
+		g := &ir.Gate{
+			Name:      "g",
+			Qubits:    []ir.Qubit{3, 1, 2, 0},
+			Modifiers: slices.Clone(c.mods),
+		}
+
+		controls, err := g.Controls()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !reflect.DeepEqual(controls, c.controls) {
+			t.Errorf("%s: controls=%v, want=%v", c.name, controls, c.controls)
+		}
+
+		targets, err := g.Targets()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !slices.Equal(targets, c.targets) {
+			t.Errorf("%s: targets=%v, want=%v", c.name, targets, c.targets)
+		}
+
+		if !slices.Equal(g.Modifiers, c.mods) {
+			t.Errorf("%s: changed modifiers: got=%v, want=%v", c.name, g.Modifiers, c.mods)
+		}
+	}
+}
+
+func TestGateControls_invalid(t *testing.T) {
+	cases := []struct {
+		gate *ir.Gate
+		want string
+	}{
+		{
+			want: "nil gate",
+		},
+		{
+			gate: &ir.Gate{Modifiers: []ir.Modifier{{Kind: "unknown"}}},
+			want: `unknown modifier "unknown"`,
+		},
+		{
+			gate: &ir.Gate{Qubits: []ir.Qubit{0}, Modifiers: []ir.Modifier{{Kind: ir.Ctrl}}},
+			want: "invalid ctrl count 0",
+		},
+		{
+			gate: &ir.Gate{Modifiers: []ir.Modifier{{Kind: ir.NegCtrl, Count: -1}}},
+			want: "invalid negctrl count -1",
+		},
+		{
+			gate: &ir.Gate{Qubits: []ir.Qubit{0}, Modifiers: []ir.Modifier{{Kind: ir.Ctrl, Count: 2}}},
+			want: "invalid ctrl count 2",
+		},
+		{
+			gate: &ir.Gate{
+				Qubits: []ir.Qubit{0},
+				Modifiers: []ir.Modifier{
+					{Kind: ir.Ctrl, Count: 1},
+					{Kind: ir.NegCtrl, Count: 1},
+				},
+			},
+			want: "invalid negctrl count 1",
+		},
+		{
+			gate: &ir.Gate{Qubits: []ir.Qubit{0}, Modifiers: []ir.Modifier{{Kind: ir.Ctrl, Count: 1, Power: 2}}},
+			want: "ctrl modifier has a power",
+		},
+		{
+			gate: &ir.Gate{Modifiers: []ir.Modifier{{Kind: ir.Inv, Count: 1}}},
+			want: "inv modifier has a count or power",
+		},
+		{
+			gate: &ir.Gate{Modifiers: []ir.Modifier{{Kind: ir.Inv, Power: 1}}},
+			want: "inv modifier has a count or power",
+		},
+		{
+			gate: &ir.Gate{Modifiers: []ir.Modifier{{Kind: ir.Pow, Count: 1, Power: 0.5}}},
+			want: "invalid pow modifier",
+		},
+		{
+			gate: &ir.Gate{Modifiers: []ir.Modifier{{Kind: ir.Pow, Power: math.NaN()}}},
+			want: "invalid pow modifier",
+		},
+		{
+			gate: &ir.Gate{Modifiers: []ir.Modifier{{Kind: ir.Pow, Power: math.Inf(1)}}},
+			want: "invalid pow modifier",
+		},
+	}
+
+	for _, c := range cases {
+		if _, err := c.gate.Controls(); err == nil || err.Error() != c.want {
+			t.Errorf("Controls: got=%v, want=%v", err, c.want)
+		}
+
+		if _, err := c.gate.Targets(); err == nil || err.Error() != c.want {
+			t.Errorf("Targets: got=%v, want=%v", err, c.want)
+		}
+	}
+}
