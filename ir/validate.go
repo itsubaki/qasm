@@ -201,6 +201,7 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool
 			children = append(children, expr)
 		}
 	}
+
 	body := func(ops []Op) {
 		for _, op := range ops {
 			children = append(children, op)
