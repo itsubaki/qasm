@@ -455,6 +455,7 @@ func (c *compiler) include(ctx *parser.IncludeStatementContext) ([]ir.Op, error)
 	if !filepath.IsAbs(name) {
 		path = filepath.Join(c.dir, name)
 	}
+
 	text, err := os.ReadFile(path)
 	if err != nil && !filepath.IsAbs(name) && path != name {
 		path = name
@@ -662,11 +663,13 @@ func (c *compiler) gateScope() *scope {
 
 func (c *compiler) gateDefinition(ctx *parser.GateStatementContext) (ir.Op, error) {
 	op := &ir.GateDefinition{Name: ctx.Identifier().GetText()}
+
 	enclosed := c.enclosed()
 	enclosed.env = newScope(c.gateScope())
 	enclosed.inGate = true
 	enclosed.inFunction = false
 	enclosed.inLoop = false
+
 	if ctx.GetParams() != nil {
 		for _, id := range ctx.GetParams().AllIdentifier() {
 			if err := enclosed.env.declare(id.GetText(), symbol{kind: "parameter"}); err != nil {
@@ -717,6 +720,7 @@ func (c *compiler) functionDefinition(ctx *parser.DefStatementContext) (ir.Op, e
 	enclosed.inFunction = true
 	enclosed.inGate = false
 	enclosed.inLoop = false
+
 	for _, param := range params {
 		typ, err := enclosed.parameterType(param)
 		if err != nil {
@@ -727,6 +731,7 @@ func (c *compiler) functionDefinition(ctx *parser.DefStatementContext) (ir.Op, e
 		if typ.Kind == "qubit" || typ.Kind == "bit" {
 			kind = typ.Kind
 		}
+
 		if typ.ReadOnly {
 			kind = "constant"
 		}
@@ -789,6 +794,7 @@ func (c *compiler) gateCall(ctx *parser.GateCallStatementContext) (ir.Op, error)
 		Params:   params,
 		Operands: operands,
 	}
+
 	controls, known := int64(0), true
 	for _, modifier := range ctx.AllGateModifier() {
 		mod := ir.GateModifier{Kind: ir.Inv}
@@ -934,7 +940,8 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 		text := strings.ReplaceAll(ctx.GetText(), "_", "")
 		var value any
 		var err error
-		kind := ""
+		var kind string
+
 		switch {
 		case ctx.DecimalIntegerLiteral() != nil:
 			value, err = strconv.ParseInt(text, 10, 64)
