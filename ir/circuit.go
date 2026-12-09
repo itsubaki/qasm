@@ -1,7 +1,7 @@
 // Package ir defines a circuit intermediate representation shared by compilers,
 // optimizers, executors, and renderers. It has no dependency on the OpenQASM parser
-// or a simulator. Expressions and register broadcasting are resolved before
-// emitting operations; modifiers retain their original order.
+// or a simulator. Structured operations preserve expressions and control flow;
+// resolved operations can be produced by a later optimization or lowering.
 package ir
 
 import (
@@ -37,15 +37,18 @@ func (w Wire) Label() string {
 	return w.Name
 }
 
-// Circuit contains a concrete sequence of operations on quantum and classical
-// wires. It does not interpret source expressions or execute classical control flow.
-// The zero value is an empty circuit.
+// Circuit contains structured or resolved operations. Structured declarations
+// introduce named registers; Qubits and Clbits describe resolved wires after
+// allocation and broadcasting have been lowered. The zero value is empty.
 type Circuit struct {
-	Qubits []Wire
-	Clbits []Wire
-	Ops    []Op
+	Version string
+	Qubits  []Wire
+	Clbits  []Wire
+	Ops     []Op
 }
 
+// QubitIDs reports resolved wire IDs. Structured operations retain symbolic
+// operands in their expressions and return nil until they are lowered.
 type Op interface {
 	QubitIDs() []Qubit
 }
@@ -158,7 +161,8 @@ func (m *Measurement) QubitIDs() []Qubit {
 }
 
 type Reset struct {
-	Qubits []Qubit
+	Qubits  []Qubit
+	Operand Expr
 }
 
 func (r *Reset) QubitIDs() []Qubit {
@@ -168,9 +172,286 @@ func (r *Reset) QubitIDs() []Qubit {
 // Barrier with no Qubits applies to all quantum wires in the enclosing circuit
 // or composite gate body.
 type Barrier struct {
-	Qubits []Qubit
+	Qubits   []Qubit
+	Operands []Expr
 }
 
 func (b *Barrier) QubitIDs() []Qubit {
 	return b.Qubits
+}
+
+// Expr represents a literal or an expression evaluated by an optimizer or
+// executor. Identifiers are resolved in their enclosing lexical scope.
+type Expr interface {
+	expression()
+}
+
+type Literal struct {
+	Value any
+	// Kind distinguishes bitstring, duration, and imaginary literals. Numeric
+	// and boolean literals use their Go value type and leave Kind empty.
+	Kind string
+}
+
+func (*Literal) expression() {}
+
+type Identifier struct {
+	Name string
+}
+
+func (*Identifier) expression() {}
+
+type HardwareQubit struct {
+	Index int64
+}
+
+func (*HardwareQubit) expression() {}
+
+type UnaryExpr struct {
+	Operator string
+	Value    Expr
+}
+
+func (*UnaryExpr) expression() {}
+
+type BinaryExpr struct {
+	Operator string
+	Left     Expr
+	Right    Expr
+}
+
+func (*BinaryExpr) expression() {}
+
+type IndexExpr struct {
+	Value   Expr
+	Indices []Expr
+}
+
+func (*IndexExpr) expression() {}
+
+type RangeExpr struct {
+	Start Expr
+	Step  Expr
+	Stop  Expr
+}
+
+func (*RangeExpr) expression() {}
+
+type ArrayExpr struct {
+	Values []Expr
+}
+
+func (*ArrayExpr) expression() {}
+
+type SetExpr struct {
+	Values []Expr
+}
+
+func (*SetExpr) expression() {}
+
+type ConcatExpr struct {
+	Values []Expr
+}
+
+func (*ConcatExpr) expression() {}
+
+type CallExpr struct {
+	Name string
+	Args []Expr
+}
+
+func (*CallExpr) expression() {}
+
+type CastExpr struct {
+	Type  Type
+	Value Expr
+}
+
+func (*CastExpr) expression() {}
+
+// MeasureExpr preserves the quantum operand and the point at which measurement
+// takes place. It can occur in a declaration, assignment, return, or expression.
+type MeasureExpr struct {
+	Operand Expr
+}
+
+func (*MeasureExpr) expression() {}
+
+// Type describes a source type before sizes and array dimensions are evaluated.
+// Size is nil for scalars without a designator. Element is used by array/complex
+// types; Rank represents #dim in an array reference type.
+type Type struct {
+	Kind       string
+	Size       Expr
+	Element    *Type
+	Dimensions []Expr
+	Rank       Expr
+	ReadOnly   bool
+}
+
+type Declaration struct {
+	Name     string
+	Type     Type
+	Value    Expr
+	Constant bool
+	Input    bool
+	Output   bool
+}
+
+func (*Declaration) QubitIDs() []Qubit {
+	return nil
+}
+
+type Alias struct {
+	Name  string
+	Value Expr
+}
+
+func (*Alias) QubitIDs() []Qubit {
+	return nil
+}
+
+// GateModifier retains its source order and unevaluated argument. Inv has no
+// argument; an omitted ctrl/negctrl count is represented by the literal one.
+type GateModifier struct {
+	Kind     ModifierKind
+	Argument Expr
+}
+
+// GateCall is a call before expressions, operand indices, and broadcasting are
+// resolved. Gate is the resolved form and can be produced by a later lowering.
+type GateCall struct {
+	Name      string
+	Params    []Expr
+	Operands  []Expr
+	Modifiers []GateModifier
+	Duration  Expr
+}
+
+func (*GateCall) QubitIDs() []Qubit {
+	return nil
+}
+
+type GateDefinition struct {
+	Name   string
+	Params []string
+	Qubits []string
+	Body   []Op
+}
+
+func (*GateDefinition) QubitIDs() []Qubit {
+	return nil
+}
+
+type Parameter struct {
+	Name string
+	Type Type
+}
+
+type FunctionDefinition struct {
+	Name       string
+	Params     []Parameter
+	ReturnType *Type
+	Body       []Op
+}
+
+func (*FunctionDefinition) QubitIDs() []Qubit {
+	return nil
+}
+
+type Assignment struct {
+	Target   Expr
+	Operator string
+	Value    Expr
+}
+
+func (*Assignment) QubitIDs() []Qubit {
+	return nil
+}
+
+type ExpressionStatement struct {
+	Expression Expr
+}
+
+func (*ExpressionStatement) QubitIDs() []Qubit {
+	return nil
+}
+
+type Block struct {
+	Body []Op
+}
+
+func (*Block) QubitIDs() []Qubit {
+	return nil
+}
+
+type If struct {
+	Condition Expr
+	Then      []Op
+	Else      []Op
+}
+
+func (*If) QubitIDs() []Qubit {
+	return nil
+}
+
+type While struct {
+	Condition Expr
+	Body      []Op
+}
+
+func (*While) QubitIDs() []Qubit {
+	return nil
+}
+
+type For struct {
+	Variable string
+	Type     Type
+	Iterable Expr
+	Body     []Op
+}
+
+func (*For) QubitIDs() []Qubit {
+	return nil
+}
+
+type SwitchCase struct {
+	Values  []Expr
+	Default bool
+	Body    []Op
+}
+
+type Switch struct {
+	Value Expr
+	Cases []SwitchCase
+}
+
+func (*Switch) QubitIDs() []Qubit {
+	return nil
+}
+
+type Return struct {
+	Value Expr
+}
+
+func (*Return) QubitIDs() []Qubit {
+	return nil
+}
+
+type Break struct{}
+
+func (*Break) QubitIDs() []Qubit {
+	return nil
+}
+
+type Continue struct{}
+
+func (*Continue) QubitIDs() []Qubit {
+	return nil
+}
+
+type End struct{}
+
+func (*End) QubitIDs() []Qubit {
+	return nil
 }

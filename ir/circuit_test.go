@@ -209,53 +209,132 @@ func TestGateControls_invalid(t *testing.T) {
 			want: "nil gate",
 		},
 		{
-			gate: &ir.Gate{Modifiers: []ir.Modifier{{Kind: "unknown"}}},
+			gate: &ir.Gate{
+				Modifiers: []ir.Modifier{
+					{
+						Kind: "unknown",
+					},
+				},
+			},
 			want: `unknown modifier "unknown"`,
 		},
 		{
-			gate: &ir.Gate{Qubits: []ir.Qubit{0}, Modifiers: []ir.Modifier{{Kind: ir.Ctrl}}},
+			gate: &ir.Gate{
+				Qubits: []ir.Qubit{0},
+				Modifiers: []ir.Modifier{
+					{
+						Kind: ir.Ctrl,
+					},
+				},
+			},
 			want: "invalid ctrl count 0",
 		},
 		{
-			gate: &ir.Gate{Modifiers: []ir.Modifier{{Kind: ir.NegCtrl, Count: -1}}},
+			gate: &ir.Gate{
+				Modifiers: []ir.Modifier{
+					{
+						Kind:  ir.NegCtrl,
+						Count: -1,
+					},
+				},
+			},
 			want: "invalid negctrl count -1",
 		},
 		{
-			gate: &ir.Gate{Qubits: []ir.Qubit{0}, Modifiers: []ir.Modifier{{Kind: ir.Ctrl, Count: 2}}},
+			gate: &ir.Gate{
+				Qubits: []ir.Qubit{0},
+				Modifiers: []ir.Modifier{
+					{
+						Kind:  ir.Ctrl,
+						Count: 2,
+					},
+				},
+			},
 			want: "invalid ctrl count 2",
 		},
 		{
 			gate: &ir.Gate{
 				Qubits: []ir.Qubit{0},
 				Modifiers: []ir.Modifier{
-					{Kind: ir.Ctrl, Count: 1},
-					{Kind: ir.NegCtrl, Count: 1},
+					{
+						Kind:  ir.Ctrl,
+						Count: 1,
+					},
+					{
+						Kind:  ir.NegCtrl,
+						Count: 1,
+					},
 				},
 			},
 			want: "invalid negctrl count 1",
 		},
 		{
-			gate: &ir.Gate{Qubits: []ir.Qubit{0}, Modifiers: []ir.Modifier{{Kind: ir.Ctrl, Count: 1, Power: 2}}},
+			gate: &ir.Gate{
+				Qubits: []ir.Qubit{0},
+				Modifiers: []ir.Modifier{
+					{
+						Kind:  ir.Ctrl,
+						Count: 1,
+						Power: 2,
+					},
+				},
+			},
 			want: "ctrl modifier has a power",
 		},
 		{
-			gate: &ir.Gate{Modifiers: []ir.Modifier{{Kind: ir.Inv, Count: 1}}},
+			gate: &ir.Gate{
+				Modifiers: []ir.Modifier{
+					{
+						Kind:  ir.Inv,
+						Count: 1,
+					},
+				},
+			},
 			want: "inv modifier has a count or power",
 		},
 		{
-			gate: &ir.Gate{Modifiers: []ir.Modifier{{Kind: ir.Inv, Power: 1}}},
+			gate: &ir.Gate{
+				Modifiers: []ir.Modifier{
+					{
+						Kind:  ir.Inv,
+						Power: 1,
+					},
+				},
+			},
 			want: "inv modifier has a count or power",
 		},
 		{
-			gate: &ir.Gate{Modifiers: []ir.Modifier{{Kind: ir.Pow, Count: 1, Power: 0.5}}},
+			gate: &ir.Gate{
+				Modifiers: []ir.Modifier{
+					{
+						Kind:  ir.Pow,
+						Count: 1,
+						Power: 0.5,
+					},
+				},
+			},
 			want: "invalid pow modifier",
 		},
 		{
-			gate: &ir.Gate{Modifiers: []ir.Modifier{{Kind: ir.Pow, Power: math.NaN()}}},
+			gate: &ir.Gate{
+				Modifiers: []ir.Modifier{
+					{
+						Kind:  ir.Pow,
+						Power: math.NaN(),
+					},
+				},
+			},
 			want: "invalid pow modifier",
 		},
 		{
-			gate: &ir.Gate{Modifiers: []ir.Modifier{{Kind: ir.Pow, Power: math.Inf(1)}}},
+			gate: &ir.Gate{
+				Modifiers: []ir.Modifier{
+					{
+						Kind:  ir.Pow,
+						Power: math.Inf(1),
+					},
+				},
+			},
 			want: "invalid pow modifier",
 		},
 	}
