@@ -458,6 +458,109 @@ func TestCompile_unsupported(t *testing.T) {
 	}
 }
 
+func TestCompile_invalid(t *testing.T) {
+	cases := []struct {
+		text string
+		want string
+	}{
+		{
+			text: `qubit[ q;`,
+			want: "mismatched",
+		},
+		{
+			text: `qubit q; qubit q;`,
+			want: "redeclared",
+		},
+		{
+			text: `qubit q; missing q;`,
+			want: "undefined gate",
+		},
+		{
+			text: `qubit q; U(pi, missing, 0) q;`,
+			want: "undefined value",
+		},
+		{
+			text: `qubit q; U(pi, 0) q;`,
+			want: "expects 3 parameters",
+		},
+		{
+			text: `qubit[2] q; U(pi, 0, 0) q[0], q[1];`,
+			want: "expects 1 operands",
+		},
+		{
+			text: `qubit[2] q; ctrl(0) @ U(pi, 0, 0) q[0], q[1];`,
+			want: "invalid control count",
+		},
+		{
+			text: `bit b; U(pi, 0, 0) b;`,
+			want: "quantum operand",
+		},
+		{
+			text: `bit b; let a = b;`,
+			want: "alias must refer to quantum",
+		},
+		{
+			text: `const int n = 1; n = 2;`,
+			want: "cannot assign",
+		},
+		{
+			text: `break;`,
+			want: "break outside",
+		},
+		{
+			text: `continue;`,
+			want: "continue outside",
+		},
+		{
+			text: `return 1;`,
+			want: "return outside",
+		},
+		{
+			text: `gate g a, a { }`,
+			want: "redeclared",
+		},
+		{
+			text: `gate g a { reset a; }`,
+			want: "non-unitary",
+		},
+		{
+			text: `def f(qubit a) { break; }`,
+			want: "break outside",
+		},
+		{
+			text: `def f() {} def f() {}`,
+			want: "redeclared",
+		},
+		{
+			text: `def f(qubit a) {} f();`,
+			want: "expects 1 arguments",
+		},
+		{
+			text: `qubit q; for int i in [0:2] { U(pi, 0, 0) q; } U(i, 0, 0) q;`,
+			want: "undefined value",
+		},
+		{
+			text: `{ int n = 1; } qubit[n] q;`,
+			want: "undefined value",
+		},
+		{
+			text: `qubit q; bit b; b += measure q;`,
+			want: "plain assignment",
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.text, err, c.want)
+		}
+
+		if circuit != nil {
+			t.Errorf("returned partial circuit: %s", c.text)
+		}
+	}
+}
+
 func TestCompileFile_includes(t *testing.T) {
 	dir := t.TempDir()
 	cases := []struct {
@@ -632,109 +735,6 @@ func TestCompileFile_invalid(t *testing.T) {
 
 		if _, err := compiler.CompileFile(path); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
-		}
-	}
-}
-
-func TestCompile_invalid(t *testing.T) {
-	cases := []struct {
-		text string
-		want string
-	}{
-		{
-			text: `qubit[ q;`,
-			want: "mismatched",
-		},
-		{
-			text: `qubit q; qubit q;`,
-			want: "redeclared",
-		},
-		{
-			text: `qubit q; missing q;`,
-			want: "undefined gate",
-		},
-		{
-			text: `qubit q; U(pi, missing, 0) q;`,
-			want: "undefined value",
-		},
-		{
-			text: `qubit q; U(pi, 0) q;`,
-			want: "expects 3 parameters",
-		},
-		{
-			text: `qubit[2] q; U(pi, 0, 0) q[0], q[1];`,
-			want: "expects 1 operands",
-		},
-		{
-			text: `qubit[2] q; ctrl(0) @ U(pi, 0, 0) q[0], q[1];`,
-			want: "invalid control count",
-		},
-		{
-			text: `bit b; U(pi, 0, 0) b;`,
-			want: "quantum operand",
-		},
-		{
-			text: `bit b; let a = b;`,
-			want: "alias must refer to quantum",
-		},
-		{
-			text: `const int n = 1; n = 2;`,
-			want: "cannot assign",
-		},
-		{
-			text: `break;`,
-			want: "break outside",
-		},
-		{
-			text: `continue;`,
-			want: "continue outside",
-		},
-		{
-			text: `return 1;`,
-			want: "return outside",
-		},
-		{
-			text: `gate g a, a { }`,
-			want: "redeclared",
-		},
-		{
-			text: `gate g a { reset a; }`,
-			want: "non-unitary",
-		},
-		{
-			text: `def f(qubit a) { break; }`,
-			want: "break outside",
-		},
-		{
-			text: `def f() {} def f() {}`,
-			want: "redeclared",
-		},
-		{
-			text: `def f(qubit a) {} f();`,
-			want: "expects 1 arguments",
-		},
-		{
-			text: `qubit q; for int i in [0:2] { U(pi, 0, 0) q; } U(i, 0, 0) q;`,
-			want: "undefined value",
-		},
-		{
-			text: `{ int n = 1; } qubit[n] q;`,
-			want: "undefined value",
-		},
-		{
-			text: `qubit q; bit b; b += measure q;`,
-			want: "plain assignment",
-		},
-	}
-
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.text)
-		if err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got=%v, want=%v", c.text, err, c.want)
-		}
-
-		if circuit != nil {
-			t.Errorf("returned partial circuit: %s", c.text)
 		}
 	}
 }

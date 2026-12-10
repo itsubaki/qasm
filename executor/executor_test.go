@@ -377,146 +377,6 @@ func TestExecute_visitor(t *testing.T) {
 	}
 }
 
-func closeAmplitudes(got, want []complex128) bool {
-	if len(got) != len(want) {
-		return false
-	}
-
-	for i := range got {
-		if cmplx.Abs(got[i]-want[i]) > 1e-8 {
-			return false
-		}
-	}
-
-	return true
-}
-
-func TestExecute_invalid(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-		want string
-	}{
-		{
-			name: "index",
-			text: `qubit q; U(0,0,0) q[1];`,
-			want: "out of range",
-		},
-		{
-			name: "range",
-			text: `qubit[2] q; U(0,0,0) q[0:2];`,
-			want: "out of range",
-		},
-		{
-			name: "zero step",
-			text: `for int i in [0:0:2] {}`,
-			want: "step",
-		},
-		{
-			name: "negative shift",
-			text: `int i = 1 << -1;`,
-			want: "negative shift",
-		},
-		{
-			name: "broadcast",
-			text: `qubit[2] a; qubit[3] b; ctrl @ U(0,0,0) a,b;`,
-			want: "broadcast",
-		},
-		{
-			name: "same operand",
-			text: `qubit q; ctrl @ U(0,0,0) q,q;`,
-			want: "duplicate",
-		},
-		{
-			name: "bit sizes",
-			text: `bit[2] b = "100";`,
-			want: "size mismatch",
-		},
-		{
-			name: "array sizes",
-			text: `array[int, 2] a = {1};`,
-			want: "size mismatch",
-		},
-		{
-			name: "array rank",
-			text: `def f(readonly array[int, #dim=2] a) {} array[int, 2] a; f(a);`,
-			want: "rank mismatch",
-		},
-		{
-			name: "array element type",
-			text: `def f(mutable array[float, 2] a) {} array[int, 2] a; f(a);`,
-			want: "element type mismatch",
-		},
-		{
-			name: "missing input",
-			text: `input int n;`,
-			want: "missing input",
-		},
-		{
-			name: "division by zero",
-			text: `float f = 1.0/0.0;`,
-			want: "division by zero",
-		},
-		{
-			name: "math domain",
-			text: `float f = sqrt(-1);`,
-			want: "non-finite",
-		},
-		{
-			name: "missing return",
-			text: `def f() -> int {} int n = f();`,
-			want: "did not return",
-		},
-		{
-			name: "unsupported type",
-			text: `complex[float] c;`,
-			want: "unsupported runtime type",
-		},
-		{
-			name: "negative size",
-			text: `int n = -1; qubit[n] q;`,
-			want: "invalid size",
-		},
-		{
-			name: "readonly forwarding",
-			text: `def mutate(mutable array[int, 2] a) { a[0] = 3; }
-                def forward(readonly array[int, 2] a) { mutate(a); }
-                array[int, 2] a = {1, 2}; forward(a);`,
-			want: "readonly",
-		},
-		{
-			name: "dynamic control count",
-			text: `int n = 0; qubit[2] q; ctrl(n) @ U(0,0,0) q[0],q[1];`,
-			want: "control count",
-		},
-		{
-			name: "fractional local matrix limit",
-			text: `gate g a,b,c,d,e,f,g,h,i,j,k { U(pi,0,pi) a; U(pi,0,pi) b;
-                U(pi,0,pi) c; U(pi,0,pi) d; U(pi,0,pi) e; U(pi,0,pi) f;
-                U(pi,0,pi) g; U(pi,0,pi) h; U(pi,0,pi) i; U(pi,0,pi) j; U(pi,0,pi) k; }
-                qubit[11] q; pow(0.5) @ g q[0],q[1],q[2],q[3],q[4],q[5],q[6],q[7],q[8],q[9],q[10];`,
-			want: "at most 10",
-		},
-		{
-			name: "non-integer index",
-			text: `qubit[2] q; U(0,0,0) q[0.5];`,
-			want: "integer",
-		},
-	}
-
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.text)
-		if err != nil {
-			t.Errorf("%s: compile: %v", c.name, err)
-			continue
-		}
-
-		if _, err := executor.Execute(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got=%v, want=%q", c.name, err, c.want)
-		}
-	}
-}
-
 func TestExecute_options(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -786,6 +646,132 @@ func TestExecute_hardwareQubits(t *testing.T) {
 	}
 }
 
+func TestExecute_invalid(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "index",
+			text: `qubit q; U(0,0,0) q[1];`,
+			want: "out of range",
+		},
+		{
+			name: "range",
+			text: `qubit[2] q; U(0,0,0) q[0:2];`,
+			want: "out of range",
+		},
+		{
+			name: "zero step",
+			text: `for int i in [0:0:2] {}`,
+			want: "step",
+		},
+		{
+			name: "negative shift",
+			text: `int i = 1 << -1;`,
+			want: "negative shift",
+		},
+		{
+			name: "broadcast",
+			text: `qubit[2] a; qubit[3] b; ctrl @ U(0,0,0) a,b;`,
+			want: "broadcast",
+		},
+		{
+			name: "same operand",
+			text: `qubit q; ctrl @ U(0,0,0) q,q;`,
+			want: "duplicate",
+		},
+		{
+			name: "bit sizes",
+			text: `bit[2] b = "100";`,
+			want: "size mismatch",
+		},
+		{
+			name: "array sizes",
+			text: `array[int, 2] a = {1};`,
+			want: "size mismatch",
+		},
+		{
+			name: "array rank",
+			text: `def f(readonly array[int, #dim=2] a) {} array[int, 2] a; f(a);`,
+			want: "rank mismatch",
+		},
+		{
+			name: "array element type",
+			text: `def f(mutable array[float, 2] a) {} array[int, 2] a; f(a);`,
+			want: "element type mismatch",
+		},
+		{
+			name: "missing input",
+			text: `input int n;`,
+			want: "missing input",
+		},
+		{
+			name: "division by zero",
+			text: `float f = 1.0/0.0;`,
+			want: "division by zero",
+		},
+		{
+			name: "math domain",
+			text: `float f = sqrt(-1);`,
+			want: "non-finite",
+		},
+		{
+			name: "missing return",
+			text: `def f() -> int {} int n = f();`,
+			want: "did not return",
+		},
+		{
+			name: "unsupported type",
+			text: `complex[float] c;`,
+			want: "unsupported runtime type",
+		},
+		{
+			name: "negative size",
+			text: `int n = -1; qubit[n] q;`,
+			want: "invalid size",
+		},
+		{
+			name: "readonly forwarding",
+			text: `def mutate(mutable array[int, 2] a) { a[0] = 3; }
+                def forward(readonly array[int, 2] a) { mutate(a); }
+                array[int, 2] a = {1, 2}; forward(a);`,
+			want: "readonly",
+		},
+		{
+			name: "dynamic control count",
+			text: `int n = 0; qubit[2] q; ctrl(n) @ U(0,0,0) q[0],q[1];`,
+			want: "control count",
+		},
+		{
+			name: "fractional local matrix limit",
+			text: `gate g a,b,c,d,e,f,g,h,i,j,k { U(pi,0,pi) a; U(pi,0,pi) b;
+                U(pi,0,pi) c; U(pi,0,pi) d; U(pi,0,pi) e; U(pi,0,pi) f;
+                U(pi,0,pi) g; U(pi,0,pi) h; U(pi,0,pi) i; U(pi,0,pi) j; U(pi,0,pi) k; }
+                qubit[11] q; pow(0.5) @ g q[0],q[1],q[2],q[3],q[4],q[5],q[6],q[7],q[8],q[9],q[10];`,
+			want: "at most 10",
+		},
+		{
+			name: "non-integer index",
+			text: `qubit[2] q; U(0,0,0) q[0.5];`,
+			want: "integer",
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		if _, err := executor.Execute(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got=%v, want=%q", c.name, err, c.want)
+		}
+	}
+}
+
 func TestExecute_invalidCircuit(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -883,4 +869,18 @@ func TestExecute_invalidCircuit(t *testing.T) {
 			t.Errorf("%s: got=%v, want=%q", c.name, err, c.want)
 		}
 	}
+}
+
+func closeAmplitudes(got, want []complex128) bool {
+	if len(got) != len(want) {
+		return false
+	}
+
+	for i := range got {
+		if cmplx.Abs(got[i]-want[i]) > 1e-8 {
+			return false
+		}
+	}
+
+	return true
 }
