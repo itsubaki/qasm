@@ -277,6 +277,13 @@ func printEnviron(out io.Writer, result *executor.Result, ops []ir.Op) {
 	variables := maps.Clone(result.Variables)
 	bits, bitArrays := make(map[string]bool), make(map[string][]bool)
 	qubits, qubitArrays := make(map[string]q.Qubit), make(map[string][]q.Qubit)
+	for name, value := range result.Qubits {
+		if slices.Contains(result.QubitArrays, name) || len(value) != 1 {
+			qubitArrays[name] = value
+		} else {
+			qubits[name] = value[0]
+		}
+	}
 
 	var gates, subroutines []string
 	for _, op := range ops {
@@ -292,14 +299,6 @@ func printEnviron(out io.Writer, result *executor.Result, ops []ir.Op) {
 					bits[op.Name] = value[0]
 				} else {
 					bitArrays[op.Name] = value
-				}
-			}
-
-			if value, ok := result.Qubits[op.Name]; ok {
-				if op.Type.Size == nil && len(value) == 1 {
-					qubits[op.Name] = value[0]
-				} else {
-					qubitArrays[op.Name] = value
 				}
 			}
 		case *ir.GateDefinition:

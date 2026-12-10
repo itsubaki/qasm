@@ -52,12 +52,16 @@ func (s *Session) Result() *Result {
 	return s.executor.result()
 }
 
-// Index groups global registers in declaration order for simulator output.
+// Index groups global registers in declaration order for simulator output,
+// followed by hardware qubits in physical label order.
 // Aliases are excluded so that overlapping wires are not printed twice.
 func (r *Result) Index() [][]int {
 	var index [][]int
 	for _, name := range r.QubitOrder {
 		index = append(index, q.Index(r.Qubits[name]...))
+	}
+	for _, label := range slices.Sorted(maps.Keys(r.HardwareQubits)) {
+		index = append(index, q.Index(r.HardwareQubits[label]))
 	}
 
 	return index

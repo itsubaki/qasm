@@ -49,6 +49,8 @@ type Result struct {
 	HardwareQubits map[int64]q.Qubit
 	// QubitOrder lists global quantum declarations in allocation order, excluding aliases.
 	QubitOrder []string
+	// QubitArrays lists global quantum array names, including aliases.
+	QubitArrays []string
 	// Names lists global symbols, including definitions and built-in constants.
 	Names []string
 }
@@ -167,6 +169,7 @@ func newExecutor(options ...Option) *executor {
 func (e *executor) result() *Result {
 	result := e.state.result
 	result.Names = slices.Sorted(maps.Keys(e.env.symbols))
+	result.QubitArrays = nil
 
 	for name, cells := range e.state.resolvedClbits {
 		result.Clbits[name] = (register{
@@ -174,11 +177,15 @@ func (e *executor) result() *Result {
 		}).bits()
 	}
 
-	for name, sym := range e.env.symbols {
+	for _, name := range result.Names {
+		sym := e.env.symbols[name]
 		switch value := sym.value.(type) {
 		case register:
 			if value.qubits != nil {
 				result.Qubits[name] = slices.Clone(value.qubits)
+				if value.array {
+					result.QubitArrays = append(result.QubitArrays, name)
+				}
 			} else {
 				result.Clbits[name] = value.bits()
 			}

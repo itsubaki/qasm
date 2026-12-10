@@ -365,6 +365,16 @@ func TestResultIndex(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "logical and hardware qubits excluding aliases",
+			text: `U(0,0,0) $7; qubit q; U(0,0,0) $2; let alias = $7;`,
+			want: [][]int{{1}, {2}, {0}},
+		},
+		{
+			name: "hardware qubits excluding aliases",
+			text: `U(0,0,0) $7; U(0,0,0) $2; let alias = $7;`,
+			want: [][]int{{1}, {0}},
+		},
 	}
 
 	for _, c := range cases {
