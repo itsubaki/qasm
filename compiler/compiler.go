@@ -579,22 +579,22 @@ func (c *compiler) include(ctx *parser.IncludeStatementContext) ([]ir.Op, error)
 		return nil, fmt.Errorf("include %q: %w", name, err)
 	}
 
-	path, err = filepath.Abs(path)
+	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
 
-	path, err = filepath.EvalSymlinks(path)
+	symlinks, err := filepath.EvalSymlinks(absPath)
 	if err != nil {
 		return nil, err
 	}
 
-	if c.includes[path] {
+	if c.includes[symlinks] {
 		return nil, fmt.Errorf("cyclic include %q", name)
 	}
 
-	c.includes[path] = true
-	defer delete(c.includes, path)
+	c.includes[symlinks] = true
+	defer delete(c.includes, symlinks)
 
 	program, err := xparser.Parse(string(text))
 	if err != nil {
@@ -606,7 +606,7 @@ func (c *compiler) include(ctx *parser.IncludeStatementContext) ([]ir.Op, error)
 	}
 
 	included := *c
-	included.dir = filepath.Dir(path)
+	included.dir = filepath.Dir(symlinks)
 	return included.statements(program.AllStatementOrScope())
 }
 
