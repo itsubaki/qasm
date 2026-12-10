@@ -256,6 +256,16 @@ func TestCompile(t *testing.T) {
 			},
 		},
 		{
+			name: "recursive function in single statement body",
+			text: `if (true) def f(int n) -> int { return f(n); }`,
+			check: func(t *testing.T, circuit *ir.Circuit) {
+				function := circuit.Ops[0].(*ir.If).Then[0].(*ir.FunctionDefinition)
+				if call := function.Body[0].(*ir.Return).Value.(*ir.CallExpr); call.Name != "f" || len(call.Args) != 1 {
+					t.Errorf("lost recursive call: %#v", call)
+				}
+			},
+		},
+		{
 			name: "arrays, aliases and switch",
 			text: `
 				OPENQASM 3.1;

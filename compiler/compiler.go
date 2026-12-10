@@ -36,10 +36,9 @@ var functions = map[string]int{
 }
 
 type symbol struct {
-	kind       string
-	params     int
-	qubits     int
-	definition *parser.DefStatementContext
+	kind   string
+	params int
+	qubits int
 }
 
 type scope struct {
@@ -231,7 +230,7 @@ func (c *compiler) body(ctx parser.IStatementOrScopeContext) ([]ir.Op, error) {
 		return enclosed.statements(ctx.Scope().AllStatementOrScope())
 	}
 
-	return enclosed.statement(ctx)
+	return enclosed.statements([]parser.IStatementOrScopeContext{ctx})
 }
 
 func (c *compiler) statement(ctx parser.IStatementOrScopeContext) ([]ir.Op, error) {
@@ -843,10 +842,6 @@ func (c *compiler) functionDefinition(ctx *parser.DefStatementContext) (ir.Op, e
 		params = ctx.ArgumentDefinitionList().AllArgumentDefinition()
 	}
 
-	if err := c.declareFunction(ctx); err != nil {
-		return nil, err
-	}
-
 	enclosed := c.enclosed()
 	enclosed.inFunction = true
 	enclosed.inGate = false
@@ -1063,24 +1058,14 @@ func (c *compiler) quantum(expr ir.Expr) bool {
 }
 
 func (c *compiler) declareFunction(ctx *parser.DefStatementContext) error {
-	name := ctx.Identifier().GetText()
-	if sym, ok := c.env.symbols[name]; ok {
-		if sym.definition == ctx {
-			return nil
-		}
-
-		return fmt.Errorf("%q redeclared", name)
-	}
-
 	var params int
 	if ctx.ArgumentDefinitionList() != nil {
 		params = len(ctx.ArgumentDefinitionList().AllArgumentDefinition())
 	}
 
-	return c.env.declare(name, symbol{
-		kind:       "function",
-		params:     params,
-		definition: ctx,
+	return c.env.declare(ctx.Identifier().GetText(), symbol{
+		kind:   "function",
+		params: params,
 	})
 }
 

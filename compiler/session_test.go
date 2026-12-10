@@ -76,6 +76,10 @@ func TestSession_invalid(t *testing.T) {
 			name: "redeclared register",
 			text: `qubit q;`,
 		},
+		{
+			name: "redeclared function",
+			text: `def f(int x) -> int { return x; }`,
+		},
 	}
 
 	for _, c := range cases {
