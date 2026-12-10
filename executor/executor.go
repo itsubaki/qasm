@@ -4,6 +4,7 @@ package executor
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -46,6 +47,10 @@ type Result struct {
 	Clbits         map[string][]bool
 	Variables      map[string]any
 	HardwareQubits map[int64]q.Qubit
+	// QubitOrder lists global quantum declarations in allocation order, excluding aliases.
+	QubitOrder []string
+	// Names lists global symbols, including definitions and built-in constants.
+	Names []string
 }
 
 type binding struct {
@@ -104,6 +109,19 @@ func Execute(circuit *ir.Circuit, options ...Option) (*Result, error) {
 		return nil, err
 	}
 
+	e := newExecutor(options...)
+	if err := e.resolvedWires(circuit); err != nil {
+		return nil, err
+	}
+
+	if err := e.run(circuit.Ops); err != nil && !errors.Is(err, errEnd) {
+		return nil, err
+	}
+
+	return e.result(), nil
+}
+
+func newExecutor(options ...Option) *executor {
 	result := &Result{
 		Q:              q.New(),
 		Qubits:         make(map[string][]q.Qubit),
@@ -114,11 +132,11 @@ func Execute(circuit *ir.Circuit, options ...Option) (*Result, error) {
 
 	result.Q.Qubit().Set(vector.New(1))
 	e := &executor{
+		env: newScope(nil),
 		state: &state{
 			result:         result,
 			resolvedClbits: make(map[string][]*bool),
 		},
-		env: newScope(nil),
 	}
 
 	for _, option := range options {
@@ -143,13 +161,12 @@ func Execute(circuit *ir.Circuit, options ...Option) (*Result, error) {
 		}
 	}
 
-	if err := e.resolvedWires(circuit); err != nil {
-		return nil, err
-	}
+	return e
+}
 
-	if err := e.run(circuit.Ops); err != nil && !errors.Is(err, errEnd) {
-		return nil, err
-	}
+func (e *executor) result() *Result {
+	result := e.state.result
+	result.Names = slices.Sorted(maps.Keys(e.env.symbols))
 
 	for name, cells := range e.state.resolvedClbits {
 		result.Clbits[name] = (register{
@@ -173,7 +190,7 @@ func Execute(circuit *ir.Circuit, options ...Option) (*Result, error) {
 		}
 	}
 
-	return result, nil
+	return result
 }
 
 func newScope(outer *scope) *scope {
@@ -1620,6 +1637,9 @@ func (e *executor) cast(val any, typ ir.Type) (any, error) {
 }
 
 func (e *executor) declaration(op *ir.Declaration) error {
+	if _, ok := e.env.symbols[op.Name]; ok {
+		return fmt.Errorf("%q redeclared", op.Name)
+	}
 	typ, err := e.resolveType(op.Type)
 	if err != nil {
 		return err
@@ -1641,7 +1661,7 @@ func (e *executor) declaration(op *ir.Declaration) error {
 			return err
 		}
 
-		return e.env.declare(op.Name, &binding{
+		err = e.env.declare(op.Name, &binding{
 			value: register{
 				qubits: qubits,
 				array:  typ.Size != nil,
@@ -1649,6 +1669,10 @@ func (e *executor) declaration(op *ir.Declaration) error {
 			typ:      typ,
 			constant: true,
 		})
+		if err == nil && e.env.outer == nil {
+			e.state.result.QubitOrder = append(e.state.result.QubitOrder, op.Name)
+		}
+		return err
 	}
 
 	var val any
@@ -1926,6 +1950,23 @@ func (e *executor) call(expr *ir.CallExpr) (any, error) {
 			return nil, fmt.Errorf("mod expects two arguments")
 		}
 
+		_, leftFloat := args[0].(float64)
+		_, rightFloat := args[1].(float64)
+		if leftFloat || rightFloat {
+			left, err := number(args[0])
+			if err != nil {
+				return nil, err
+			}
+			right, err := number(args[1])
+			if err != nil {
+				return nil, err
+			}
+			result := math.Mod(left, right)
+			if math.IsNaN(result) {
+				return nil, fmt.Errorf("mod produced a non-finite result")
+			}
+			return result, nil
+		}
 		return binary(args[0], args[1], "%")
 	}
 

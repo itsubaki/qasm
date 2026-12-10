@@ -187,6 +187,7 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 
 	delete(r.values, op.Name)
 	delete(r.registers, op.Name)
+
 	size := int64(1)
 	if op.Type.Size != nil {
 		s, err := r.integer(op.Type.Size)
@@ -201,30 +202,35 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 		size = s
 	}
 
-	reg := register{
-		array: op.Type.Size != nil,
-	}
+	array := op.Type.Size != nil
+	var qubits []ir.Qubit
+	var clbits []ir.Clbit
 
 	for i := range int(size) {
 		wire := ir.Wire{
 			Name: op.Name,
 		}
 
-		if reg.array {
+		if array {
 			wire.Index = &i
 		}
 
 		if op.Type.Kind == "qubit" {
-			reg.qubits = append(reg.qubits, ir.Qubit(len(r.qubits)))
+			qubits = append(qubits, ir.Qubit(len(r.qubits)))
 			r.qubits = append(r.qubits, wire)
 			continue
 		}
 
-		reg.clbits = append(reg.clbits, ir.Clbit(len(r.clbits)))
+		clbits = append(clbits, ir.Clbit(len(r.clbits)))
 		r.clbits = append(r.clbits, wire)
 	}
 
-	r.registers[op.Name] = reg
+	r.registers[op.Name] = register{
+		array:  op.Type.Size != nil,
+		qubits: qubits,
+		clbits: clbits,
+	}
+
 	if measure, ok := op.Value.(*ir.MeasureExpr); ok {
 		return r.measure(measure, &ir.Identifier{
 			Name: op.Name,
@@ -253,7 +259,9 @@ func (r *resolver) operand(expr ir.Expr) (register, error) {
 			})
 		}
 
-		return register{qubits: []ir.Qubit{id}}, nil
+		return register{
+			qubits: []ir.Qubit{id},
+		}, nil
 	case *ir.IndexExpr:
 		reg, err := r.operand(expr.Value)
 		if err != nil {
@@ -269,39 +277,41 @@ func (r *resolver) operand(expr ir.Expr) (register, error) {
 			return register{}, err
 		}
 
-		selected := register{
-			array: array,
-		}
-
+		var qubits []ir.Qubit
+		var clbits []ir.Clbit
 		for _, i := range indices {
 			if i < 0 || i >= int64(reg.size()) {
 				return register{}, fmt.Errorf("register index %d out of range for size %d", i, reg.size())
 			}
 
 			if reg.qubits != nil {
-				selected.qubits = append(selected.qubits, reg.qubits[i])
+				qubits = append(qubits, reg.qubits[i])
 				continue
 			}
 
-			selected.clbits = append(selected.clbits, reg.clbits[i])
+			clbits = append(clbits, reg.clbits[i])
 		}
 
-		return selected, nil
+		return register{
+			array:  array,
+			qubits: qubits,
+			clbits: clbits,
+		}, nil
 	case *ir.ConcatExpr:
-		reg := register{
-			array: true,
-		}
-
+		var qubits []ir.Qubit
 		for _, expr := range expr.Values {
 			part, err := r.quantum(expr)
 			if err != nil {
 				return register{}, err
 			}
 
-			reg.qubits = append(reg.qubits, part.qubits...)
+			qubits = append(qubits, part.qubits...)
 		}
 
-		return reg, nil
+		return register{
+			array:  true,
+			qubits: qubits,
+		}, nil
 	default:
 		return register{}, fmt.Errorf("unsupported SVG operand %T", expr)
 	}
@@ -392,6 +402,7 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 	var operands []register
 	var arraySize int
 	size := 1
+
 	for _, operand := range op.Operands {
 		reg, err := r.quantum(operand)
 		if err != nil {
@@ -560,7 +571,10 @@ func (r *resolver) measurement(qubits []ir.Qubit, clbits []ir.Clbit) error {
 	}
 
 	for i, qubit := range qubits {
-		m := &ir.Measurement{Qubits: []ir.Qubit{qubit}}
+		m := &ir.Measurement{
+			Qubits: []ir.Qubit{qubit},
+		}
+
 		if len(clbits) > 0 {
 			m.Clbits = []ir.Clbit{clbits[i]}
 		}
@@ -621,7 +635,11 @@ func (r *resolver) call(expr *ir.CallExpr) error {
 		return fmt.Errorf("SVG subroutine %q has no quantum operands", expr.Name)
 	}
 
-	r.ops = append(r.ops, &subroutine{Name: strings.ToUpper(expr.Name), Qubits: qubits})
+	r.ops = append(r.ops, &subroutine{
+		Name:   strings.ToUpper(expr.Name),
+		Qubits: qubits,
+	})
+
 	return nil
 }
 

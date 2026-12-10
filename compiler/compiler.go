@@ -85,6 +85,15 @@ func CompileFile(path string) (*ir.Circuit, error) {
 }
 
 func compile(text, dir, path string) (*ir.Circuit, error) {
+	c := newCompiler(dir)
+	if path != "" {
+		c.includes[path] = true
+	}
+
+	return c.compile(text)
+}
+
+func (c *compiler) compile(text string) (*ir.Circuit, error) {
 	program, err := xparser.Parse(text)
 	if err != nil {
 		return nil, err
@@ -98,6 +107,24 @@ func compile(text, dir, path string) (*ir.Circuit, error) {
 		}
 	}
 
+	ops, err := c.statements(program.AllStatementOrScope())
+	if err != nil {
+		return nil, err
+	}
+
+	circuit := &ir.Circuit{
+		Version: version,
+		Ops:     ops,
+	}
+
+	if err := ir.Validate(circuit); err != nil {
+		return nil, err
+	}
+
+	return circuit, nil
+}
+
+func newCompiler(dir string) *compiler {
 	c := &compiler{
 		env:      newScope(nil),
 		dir:      dir,
@@ -135,25 +162,7 @@ func compile(text, dir, path string) (*ir.Circuit, error) {
 		}
 	}
 
-	if path != "" {
-		c.includes[path] = true
-	}
-
-	ops, err := c.statements(program.AllStatementOrScope())
-	if err != nil {
-		return nil, err
-	}
-
-	circuit := &ir.Circuit{
-		Version: version,
-		Ops:     ops,
-	}
-
-	if err := ir.Validate(circuit); err != nil {
-		return nil, err
-	}
-
-	return circuit, nil
+	return c
 }
 
 func newScope(outer *scope) *scope {

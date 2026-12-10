@@ -5,6 +5,10 @@
 
 A quantum computing simulator for OpenQASM.
 
+Source is compiled to circuit IR and executed by `executor`. The REPL keeps
+quantum state, classical bindings, and definitions between inputs. `:reset`
+starts a new session; an input that fails leaves the previous session state intact.
+
 ## Installation
 
 ```shell
@@ -75,7 +79,7 @@ subroutine: []
 qasm> OPENQASM 3.0;
 qasm> 
 qasm> const float ratio = pi;
-qasm> int n = 2;
+qasm> float n = 2;
 qasm> if (n > 0) { n = n*ratio; }
 qasm> 
 qasm> :print
