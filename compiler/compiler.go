@@ -1063,7 +1063,6 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 		var value any
 		var err error
 		var kind string
-
 		switch {
 		case ctx.DecimalIntegerLiteral() != nil:
 			value, err = strconv.ParseInt(text, 10, 64)
@@ -1157,14 +1156,13 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 			Args: args,
 		}, nil
 	case *parser.CastExpressionContext:
-		var typ ir.Type
-		var err error
-		if ctx.ScalarType() != nil {
-			typ, err = c.typ(ctx.ScalarType())
-		} else {
-			typ, err = c.typ(ctx.ArrayType())
-		}
+		typ, err := func(ctx *parser.CastExpressionContext) (ir.Type, error) {
+			if ctx.ScalarType() != nil {
+				return c.typ(ctx.ScalarType())
+			}
 
+			return c.typ(ctx.ArrayType())
+		}(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -1216,11 +1214,12 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 		var cursor int
 		for _, child := range ctx.GetChildren() {
 			if expr, ok := child.(parser.IExpressionContext); ok {
-				var err error
-				fields[cursor], err = c.expr(expr)
+				field, err := c.expr(expr)
 				if err != nil {
 					return nil, err
 				}
+
+				fields[cursor] = field
 			}
 
 			if token, ok := child.(antlr.TerminalNode); ok && token.GetText() == ":" {
