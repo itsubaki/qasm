@@ -555,17 +555,20 @@ func (c *compiler) include(ctx *parser.IncludeStatementContext) ([]ir.Op, error)
 		return nil, err
 	}
 
-	path := name
-	if !filepath.IsAbs(name) {
-		path = filepath.Join(c.dir, name)
-	}
+	text, path, err := func(dir, name string) ([]byte, string, error) {
+		path := name
+		if !filepath.IsAbs(name) {
+			path = filepath.Join(dir, name)
+		}
 
-	text, err := os.ReadFile(path)
-	if err != nil && !filepath.IsAbs(name) && path != name {
-		path = name
-		text, err = os.ReadFile(path)
-	}
+		text, err := os.ReadFile(path)
+		if err != nil && path != name {
+			text, err := os.ReadFile(name)
+			return text, name, err
+		}
 
+		return text, path, err
+	}(c.dir, name)
 	if errors.Is(err, os.ErrNotExist) && name == "stdgates.inc" {
 		program, err := xparser.Parse(standardGates)
 		if err != nil {
