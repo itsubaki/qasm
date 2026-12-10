@@ -241,12 +241,12 @@ func (e *executor) allocate(size int) ([]q.Qubit, error) {
 		return nil, fmt.Errorf("cannot allocate qubits in a gate")
 	}
 
-	sim := e.state.result.Q
-	if size < 0 || size > math.MaxInt-sim.NumQubits() {
+	qsim := e.state.result.Q
+	if size < 0 || size > math.MaxInt-qsim.NumQubits() {
 		return nil, fmt.Errorf("invalid qubit allocation %d", size)
 	}
 
-	need := sim.NumQubits() + size
+	need := qsim.NumQubits() + size
 	if e.state.maxQubits > 0 && need > e.state.maxQubits {
 		return nil, fmt.Errorf("need=%d, max=%d: %w", need, e.state.maxQubits, ErrTooManyQubits)
 	}
@@ -260,14 +260,14 @@ func (e *executor) allocate(size int) ([]q.Qubit, error) {
 	}
 
 	phase := complex(1, 0)
-	if sim.NumQubits() == 0 {
-		phase = sim.Amplitude()[0]
+	if qsim.NumQubits() == 0 {
+		phase = qsim.Amplitude()[0]
 	}
 
-	qubits := sim.Zeros(size)
+	qubits := qsim.Zeros(size)
 	if phase != 1 {
-		for i := range sim.Amplitude() {
-			sim.Amplitude()[i] *= phase
+		for i := range qsim.Amplitude() {
+			qsim.Amplitude()[i] *= phase
 		}
 	}
 
@@ -636,10 +636,10 @@ func (e *executor) measure(qubits []q.Qubit) []bool {
 		return bits
 	}
 
-	sim := e.state.result.Q
-	sim.Measure(qubits...)
+	qsim := e.state.result.Q
+	qsim.Measure(qubits...)
 	for i, qb := range qubits {
-		bits[i] = sim.State(qb)[0].BinaryString()[0] == "1"
+		bits[i] = qsim.State(qb)[0].BinaryString()[0] == "1"
 	}
 
 	return bits
@@ -2052,8 +2052,8 @@ func (e *executor) emit(plan *unitary) error {
 		return nil
 	}
 
-	sim := e.state.result.Q
-	return plan.apply(sim.Amplitude(), sim.NumQubits(), nil, e.tick)
+	qsim := e.state.result.Q
+	return plan.apply(qsim.Amplitude(), qsim.NumQubits(), nil, e.tick)
 }
 
 func (e *executor) gateCall(op *ir.GateCall) error {
