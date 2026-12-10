@@ -9,6 +9,12 @@ import (
 	"github.com/itsubaki/qasm/ir"
 )
 
+type unknownOp struct{}
+
+func (*unknownOp) QubitIDs() []ir.Qubit {
+	return nil
+}
+
 func ExampleValidate() {
 	circuit := &ir.Circuit{
 		Ops: []ir.Op{
@@ -633,12 +639,6 @@ func TestValidate_invalidRecursive(t *testing.T) {
 			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
 		}
 	}
-}
-
-type unknownOp struct{}
-
-func (*unknownOp) QubitIDs() []ir.Qubit {
-	return nil
 }
 
 func TestValidate_invalidStructuredCycles(t *testing.T) {
