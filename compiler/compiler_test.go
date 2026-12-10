@@ -403,6 +403,61 @@ func TestCompile(t *testing.T) {
 	}
 }
 
+func TestCompile_unsupported(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want error
+	}{
+		{
+			name: "version",
+			text: `OPENQASM 2.0;`,
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "future minor version",
+			text: `OPENQASM 3.2;`,
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "future major version",
+			text: `OPENQASM 4.0;`,
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "pragma",
+			text: `pragma custom`,
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "box",
+			text: `box {}`,
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "annotation",
+			text: "@custom\nqubit q;",
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "OpenQASM 3.1 delay",
+			text: `OPENQASM 3.1; delay[10ns] $0;`,
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "OpenQASM 3.1 extern",
+			text: `OPENQASM 3.1; extern f(int) -> int;`,
+			want: compiler.ErrNotSupported,
+		},
+	}
+
+	for _, c := range cases {
+		if _, err := compiler.Compile(c.text); !errors.Is(err, c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
+		}
+	}
+}
+
 func TestCompileFile_includes(t *testing.T) {
 	dir := t.TempDir()
 	cases := []struct {
@@ -541,6 +596,46 @@ func TestCompileFile_fixtures(t *testing.T) {
 	}
 }
 
+func TestCompileFile_invalid(t *testing.T) {
+	dir := t.TempDir()
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "cycle",
+			text: `include "cycle.qasm";`,
+			want: "cyclic include",
+		},
+		{
+			name: "missing",
+			text: `include "missing.inc";`,
+			want: "include",
+		},
+		{
+			name: "version",
+			text: `include "version.inc";`,
+			want: "version declaration",
+		},
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "version.inc"), []byte("OPENQASM 3;"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range cases {
+		path := filepath.Join(dir, c.name+".qasm")
+		if err := os.WriteFile(path, []byte(c.text), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := compiler.CompileFile(path); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
+		}
+	}
+}
+
 func TestCompile_invalid(t *testing.T) {
 	cases := []struct {
 		text string
@@ -640,101 +735,6 @@ func TestCompile_invalid(t *testing.T) {
 
 		if circuit != nil {
 			t.Errorf("returned partial circuit: %s", c.text)
-		}
-	}
-}
-
-func TestCompile_invalidUnsupported(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-		want error
-	}{
-		{
-			name: "version",
-			text: `OPENQASM 2.0;`,
-			want: compiler.ErrNotSupported,
-		},
-		{
-			name: "future minor version",
-			text: `OPENQASM 3.2;`,
-			want: compiler.ErrNotSupported,
-		},
-		{
-			name: "future major version",
-			text: `OPENQASM 4.0;`,
-			want: compiler.ErrNotSupported,
-		},
-		{
-			name: "pragma",
-			text: `pragma custom`,
-			want: compiler.ErrNotSupported,
-		},
-		{
-			name: "box",
-			text: `box {}`,
-			want: compiler.ErrNotSupported,
-		},
-		{
-			name: "annotation",
-			text: "@custom\nqubit q;",
-			want: compiler.ErrNotSupported,
-		},
-		{
-			name: "OpenQASM 3.1 delay",
-			text: `OPENQASM 3.1; delay[10ns] $0;`,
-			want: compiler.ErrNotSupported,
-		},
-		{
-			name: "OpenQASM 3.1 extern",
-			text: `OPENQASM 3.1; extern f(int) -> int;`,
-			want: compiler.ErrNotSupported,
-		},
-	}
-
-	for _, c := range cases {
-		if _, err := compiler.Compile(c.text); !errors.Is(err, c.want) {
-			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
-		}
-	}
-}
-
-func TestCompileFile_invalidIncludes(t *testing.T) {
-	dir := t.TempDir()
-	cases := []struct {
-		name string
-		text string
-		want string
-	}{
-		{
-			name: "cycle",
-			text: `include "cycle.qasm";`,
-			want: "cyclic include",
-		},
-		{
-			name: "missing",
-			text: `include "missing.inc";`,
-			want: "include",
-		},
-		{
-			name: "version",
-			text: `include "version.inc";`,
-			want: "version declaration",
-		},
-	}
-
-	if err := os.WriteFile(filepath.Join(dir, "version.inc"), []byte("OPENQASM 3;"), 0600); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, c := range cases {
-		path := filepath.Join(dir, c.name+".qasm")
-		if err := os.WriteFile(path, []byte(c.text), 0600); err != nil {
-			t.Fatal(err)
-		}
-
-		if _, err := compiler.CompileFile(path); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
 		}
 	}
 }
