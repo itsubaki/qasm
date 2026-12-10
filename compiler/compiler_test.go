@@ -543,10 +543,6 @@ func TestCompile_invalid(t *testing.T) {
 			text: `{ int n = 1; } qubit[n] q;`,
 			want: "undefined value",
 		},
-		{
-			text: `qubit q; bit b; b += measure q;`,
-			want: "plain assignment",
-		},
 	}
 
 	for _, c := range cases {

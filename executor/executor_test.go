@@ -45,6 +45,32 @@ func ExampleExecute() {
 	// [1 0]
 }
 
+func ExampleExecute_compoundMeasurement() {
+	circuit, err := compiler.Compile(`
+		OPENQASM 3.0;
+		qubit q;
+		reset q;
+		U(pi, 0, pi) q;
+		bit parity = "1";
+		parity ^= measure q;
+	`)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	result, err := executor.Execute(circuit)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(result.Clbits["parity"])
+
+	// Output:
+	// [false]
+}
+
 func TestExecute(t *testing.T) {
 	cases := []struct {
 		name string
@@ -283,6 +309,384 @@ func TestExecute(t *testing.T) {
 			if got := result.Clbits[name]; !reflect.DeepEqual(got, want) {
 				t.Errorf("%s: %s: got=%v, want=%v", c.name, name, got, want)
 			}
+		}
+	}
+}
+
+func TestExecute_evaluationOrder(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want map[string]any
+		bits map[string][]bool
+	}{
+		{
+			name: "compound integer value before right operand",
+			text: `
+				OPENQASM 3.0;
+				def rhs(mutable array[int[64], 1] a) -> int[64] {
+					a[0] = 9;
+					return 2;
+				}
+				array[int[64], 1] a = {5};
+				a[0] += rhs(a);
+			`,
+			want: map[string]any{
+				"a": []any{
+					int64(7),
+				},
+			},
+		},
+		{
+			name: "compound scalar bit value before right operand",
+			text: `
+				OPENQASM 3.0;
+				def rhs(mutable array[bit, 1] a) -> bit {
+					a[0] = "0";
+					return "1";
+				}
+				array[bit, 1] a = {"1"};
+				a[0] ^= rhs(a);
+			`,
+			want: map[string]any{
+				"a": []any{
+					false,
+				},
+			},
+		},
+		{
+			name: "compound bit register copied before right operand",
+			text: `
+				OPENQASM 3.0;
+				def rhs(mutable array[bit[2], 1] a) -> bit[2] {
+					a[0] = "00";
+					return "01";
+				}
+				array[bit[2], 1] a = {"10"};
+				a[0] ^= rhs(a);
+			`,
+			want: map[string]any{
+				"a": []any{
+					[]bool{
+						true,
+						true,
+					},
+				},
+			},
+		},
+		{
+			name: "binary scalar bit value before right operand",
+			text: `
+				OPENQASM 3.0;
+				def rhs(mutable array[bit, 1] a) -> bit {
+					a[0] = "0";
+					return "1";
+				}
+				array[bit, 1] a = {"1"};
+				bit result = a[0] ^ rhs(a);
+			`,
+			want: map[string]any{
+				"a": []any{
+					false,
+				},
+			},
+			bits: map[string][]bool{
+				"result": {
+					false,
+				},
+			},
+		},
+		{
+			name: "binary bit register copied before right operand",
+			text: `
+				OPENQASM 3.0;
+				def rhs(mutable array[bit[2], 1] a) -> bit[2] {
+					a[0] = "00";
+					return "01";
+				}
+				array[bit[2], 1] a = {"10"};
+				bit[2] result = a[0] ^ rhs(a);
+			`,
+			want: map[string]any{
+				"a": []any{
+					[]bool{
+						false,
+						false,
+					},
+				},
+			},
+			bits: map[string][]bool{
+				"result": {
+					true,
+					true,
+				},
+			},
+		},
+		{
+			name: "scalar bit argument copied before later argument",
+			text: `
+				OPENQASM 3.0;
+				def rhs(mutable array[bit, 1] a) -> bit {
+					a[0] = "0";
+					return "1";
+				}
+				def combine(bit left, bit right) -> bit {
+					return left ^ right;
+				}
+				array[bit, 1] a = {"1"};
+				bit result = combine(a[0], rhs(a));
+			`,
+			want: map[string]any{
+				"a": []any{
+					false,
+				},
+			},
+			bits: map[string][]bool{
+				"result": {
+					false,
+				},
+			},
+		},
+		{
+			name: "bit register argument copied before later argument",
+			text: `
+				OPENQASM 3.0;
+				def rhs(mutable array[bit[2], 1] a) -> bit[2] {
+					a[0] = "00";
+					return "01";
+				}
+				def combine(bit[2] left, bit[2] right) -> bit[2] {
+					return left ^ right;
+				}
+				array[bit[2], 1] a = {"10"};
+				bit[2] result = combine(a[0], rhs(a));
+			`,
+			want: map[string]any{
+				"a": []any{
+					[]bool{
+						false,
+						false,
+					},
+				},
+			},
+			bits: map[string][]bool{
+				"result": {
+					true,
+					true,
+				},
+			},
+		},
+		{
+			name: "short circuit skips right operand",
+			text: `
+				OPENQASM 3.0;
+				def rhs(mutable array[int[64], 1] a) -> bool {
+					a[0] += 1;
+					return true;
+				}
+				array[int[64], 1] a = {0};
+				bool conjunction = false && rhs(a);
+				bool disjunction = true || rhs(a);
+			`,
+			want: map[string]any{
+				"a": []any{
+					int64(0),
+				},
+				"conjunction": false,
+				"disjunction": true,
+			},
+		},
+		{
+			name: "compound target index evaluated once",
+			text: `
+				OPENQASM 3.0;
+				def index(mutable array[int[64], 2] a) -> int[64] {
+					a[1] += 1;
+					return 0;
+				}
+				def rhs(mutable array[int[64], 2] a) -> int[64] {
+					a[0] = 9;
+					return 2;
+				}
+				array[int[64], 2] a = {5, 0};
+				a[index(a)] += rhs(a);
+			`,
+			want: map[string]any{
+				"a": []any{
+					int64(7),
+					int64(1),
+				},
+			},
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		result, err := executor.Execute(circuit)
+		if err != nil {
+			t.Errorf("%s: execute: %v", c.name, err)
+			continue
+		}
+
+		for name, want := range c.want {
+			if got := result.Variables[name]; !reflect.DeepEqual(got, want) {
+				t.Errorf("%s: %s: got=%v, want=%v", c.name, name, got, want)
+			}
+		}
+
+		for name, want := range c.bits {
+			if got := result.Clbits[name]; !slices.Equal(got, want) {
+				t.Errorf("%s: %s: got=%v, want=%v", c.name, name, got, want)
+			}
+		}
+	}
+}
+
+func TestExecute_compoundMeasurement(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want []bool
+	}{
+		{
+			name: "scalar xor",
+			text: `
+				OPENQASM 3.0;
+				qubit q;
+				reset q;
+				U(pi, 0, pi) q;
+				bit b = "1";
+				b ^= measure q;
+			`,
+			want: []bool{
+				false,
+			},
+		},
+		{
+			name: "scalar and",
+			text: `
+				OPENQASM 3.0;
+				qubit q;
+				reset q;
+				bit b = "1";
+				b &= measure q;
+			`,
+			want: []bool{
+				false,
+			},
+		},
+		{
+			name: "scalar or",
+			text: `
+				OPENQASM 3.0;
+				qubit q;
+				reset q;
+				U(pi, 0, pi) q;
+				bit b = "0";
+				b |= measure q;
+			`,
+			want: []bool{
+				true,
+			},
+		},
+		{
+			name: "register xor",
+			text: `
+				OPENQASM 3.0;
+				qubit[2] q;
+				reset q;
+				U(pi, 0, pi) q[0];
+				bit[2] b = "11";
+				b ^= measure q;
+			`,
+			want: []bool{
+				false,
+				true,
+			},
+		},
+		{
+			name: "register and",
+			text: `
+				OPENQASM 3.0;
+				qubit[2] q;
+				reset q;
+				U(pi, 0, pi) q[0];
+				bit[2] b = "11";
+				b &= measure q;
+			`,
+			want: []bool{
+				true,
+				false,
+			},
+		},
+		{
+			name: "register or",
+			text: `
+				OPENQASM 3.0;
+				qubit[2] q;
+				reset q;
+				U(pi, 0, pi) q[0];
+				bit[2] b = "01";
+				b |= measure q;
+			`,
+			want: []bool{
+				true,
+				true,
+			},
+		},
+		{
+			name: "indexed bit",
+			text: `
+				OPENQASM 3.0;
+				qubit q;
+				reset q;
+				U(pi, 0, pi) q;
+				bit[2] b = "11";
+				b[1] ^= measure q;
+			`,
+			want: []bool{
+				true,
+				false,
+			},
+		},
+		{
+			name: "register slice",
+			text: `
+				OPENQASM 3.0;
+				qubit[2] q;
+				reset q;
+				U(pi, 0, pi) q[0];
+				bit[3] b = "111";
+				b[1:2] ^= measure q;
+			`,
+			want: []bool{
+				true,
+				false,
+				true,
+			},
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		result, err := executor.Execute(circuit)
+		if err != nil {
+			t.Errorf("%s: execute: %v", c.name, err)
+			continue
+		}
+
+		if got := result.Clbits["b"]; !slices.Equal(got, c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
 		}
 	}
 }
@@ -949,6 +1353,17 @@ func TestExecute_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "measurement with unsupported bit arithmetic",
+			text: `
+				OPENQASM 3.0;
+				qubit q;
+				reset q;
+				bit b = "0";
+				b += measure q;
+			`,
+			want: "unexpected bool + bool",
+		},
 		{
 			name: "index",
 			text: `qubit q; U(0,0,0) q[1];`,

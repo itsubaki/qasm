@@ -672,10 +672,6 @@ func (c *compiler) assignment(ctx *parser.AssignmentStatementContext) (ir.Op, er
 
 	value, err := func(ctx *parser.AssignmentStatementContext) (ir.Expr, error) {
 		if ctx.MeasureExpression() != nil {
-			if ctx.GetOp().GetText() != "=" {
-				return nil, fmt.Errorf("measurement requires plain assignment")
-			}
-
 			return c.expr(ctx.MeasureExpression())
 		}
 

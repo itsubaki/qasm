@@ -734,6 +734,8 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 			return nil, err
 		}
 
+		// Read classical cells before the right operand can mutate them.
+		left = read(left)
 		if expr.Operator == "&&" || expr.Operator == "||" {
 			condition, err := boolean(left)
 			if err != nil {
@@ -1758,13 +1760,18 @@ func (e *executor) assignment(op *ir.Assignment) error {
 		return err
 	}
 
+	var left any
+	if op.Operator != "=" {
+		left = read(target.value)
+	}
+
 	val, err := e.expr(op.Value)
 	if err != nil {
 		return err
 	}
 
 	if op.Operator != "=" {
-		updated, err := binary(target.value, val, strings.TrimSuffix(op.Operator, "="))
+		updated, err := binary(left, val, strings.TrimSuffix(op.Operator, "="))
 		if err != nil {
 			return err
 		}
@@ -1875,7 +1882,9 @@ func (e *executor) call(expr *ir.CallExpr) (any, error) {
 				return nil, err
 			}
 
-			args[i] = val
+			// Classical register parameters are passed by value; arrays and
+			// quantum registers retain their references.
+			args[i] = read(val)
 		}
 
 		child := *e
