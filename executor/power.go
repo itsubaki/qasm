@@ -9,10 +9,10 @@ import (
 	"github.com/itsubaki/q/math/matrix"
 )
 
-// spectralPower uses the principal eigenphases in (-pi, pi]. The Hermitian
+// Pow uses the principal eigenphases in (-pi, pi]. The Hermitian
 // real and imaginary parts commute. Diagonalizing both resolves equal cosine
 // eigenvalues, including conjugate pairs and the completely degenerate X gate.
-func spectralPower(u *matrix.Matrix, exponent float64) (*matrix.Matrix, error) {
+func Pow(u *matrix.Matrix, exponent float64) (*matrix.Matrix, error) {
 	if !u.IsUnitary(1e-8) {
 		return nil, fmt.Errorf("gate is not unitary")
 	}

@@ -2319,7 +2319,7 @@ func (e *executor) power(plan *unitary, exponent float64) (*unitary, error) {
 		}
 	}
 
-	powered, err := spectralPower(m, exponent)
+	powered, err := Pow(m, exponent)
 	if err != nil {
 		return nil, err
 	}
