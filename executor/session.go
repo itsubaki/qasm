@@ -84,9 +84,10 @@ func (e *executor) clone() *executor {
 		return cell
 	}
 
-	var cloneValue func(any) any
-	var cloneBinding func(*binding) *binding
 	var cloneScope func(*scope) *scope
+	var cloneBinding func(*binding) *binding
+	var cloneValue func(any) any
+
 	cloneScope = func(old *scope) *scope {
 		if old == nil {
 			return nil

@@ -5,10 +5,6 @@
 
 A quantum computing simulator for OpenQASM.
 
-Source is compiled to circuit IR and executed by `executor`. The REPL keeps
-quantum state, classical bindings, and definitions between inputs. `:reset`
-starts a new session; an input that fails leaves the previous session state intact.
-
 ## Installation
 
 ```shell

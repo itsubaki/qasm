@@ -43,6 +43,8 @@ func Promote(a, b *Value) (*Value, *Value, error) {
 			return a, New(float64(right)), nil
 		case int64:
 			return a, New(float64(right)), nil
+		case uint:
+			return a, New(float64(right)), nil
 		case float64:
 			return a, b, nil
 		}
@@ -50,6 +52,8 @@ func Promote(a, b *Value) (*Value, *Value, error) {
 		switch b.v.(type) {
 		case uint:
 			return a, b, nil
+		case float64:
+			return New(float64(left)), b, nil
 		}
 	case bool:
 		switch b.v.(type) {

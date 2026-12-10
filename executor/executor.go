@@ -73,9 +73,64 @@ type register struct {
 	array  bool
 }
 
+type arraySelection struct {
+	indices  []int
+	multiple bool
+}
+
 type array struct {
 	items []*binding
 	typ   ir.Type
+}
+
+// selectIndices builds a view, retaining each sliced axis and sharing cells
+// with the original array so assignments and mutable arguments update it.
+func (a *array) selectIndices(selections []arraySelection) *binding {
+	first := selections[0]
+	if !first.multiple {
+		item := a.items[first.indices[0]]
+		if len(selections) == 1 {
+			return item
+		}
+
+		return item.value.(*array).selectIndices(selections[1:])
+	}
+
+	items := make([]*binding, len(first.indices))
+	for i, index := range first.indices {
+		item := a.items[index]
+		if len(selections) > 1 {
+			item = item.value.(*array).selectIndices(selections[1:])
+		}
+
+		items[i] = item
+	}
+
+	var dimensions []ir.Expr
+	for _, selection := range selections {
+		if selection.multiple {
+			dimensions = append(dimensions, &ir.Literal{
+				Value: int64(len(selection.indices)),
+			})
+		}
+	}
+
+	typ := ir.Type{
+		Kind:       a.typ.Kind,
+		Size:       a.typ.Size,
+		Element:    a.typ.Element,
+		Dimensions: append(dimensions, a.typ.Dimensions[len(selections):]...),
+		Rank:       a.typ.Rank,
+		ReadOnly:   a.typ.ReadOnly,
+	}
+
+	return &binding{
+		typ: typ,
+		value: &array{
+			items: items,
+			typ:   typ,
+		},
+	}
 }
 
 type state struct {
@@ -685,7 +740,12 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 			return nil, err
 		}
 
-		v := value.New(read(val))
+		operand := read(val)
+		if phase, ok := operand.(*angle.Angle); ok {
+			operand = phase.Radian()
+		}
+
+		v := value.New(operand)
 		var result *value.Value
 		switch expr.Operator {
 		case "-":
@@ -734,16 +794,12 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 			return nil, err
 		}
 
-		for _, index := range expr.Indices {
-			item, err := e.index(val, index)
-			if err != nil {
-				return nil, err
-			}
-
-			val = item.value
+		item, err := e.index(val, expr.Indices...)
+		if err != nil {
+			return nil, err
 		}
 
-		return val, nil
+		return item.value, nil
 	case *ir.ArrayExpr:
 		return e.values(expr.Values)
 	case *ir.SetExpr:
@@ -923,7 +979,50 @@ func (e *executor) indices(expr ir.Expr, length int) ([]int, bool, error) {
 	}
 }
 
-func (e *executor) index(val any, expr ir.Expr) (*binding, error) {
+func (e *executor) indexArray(a *array, exprs []ir.Expr) (*binding, error) {
+	if len(exprs) > len(a.typ.Dimensions) {
+		return nil, fmt.Errorf("too many array indices: got=%d, rank=%d", len(exprs), len(a.typ.Dimensions))
+	}
+
+	selections := make([]arraySelection, len(exprs))
+	for i, expr := range exprs {
+		size, err := e.size(a.typ.Dimensions[i])
+		if err != nil {
+			return nil, err
+		}
+
+		indices, multiple, err := e.indices(expr, size)
+		if err != nil {
+			return nil, err
+		}
+
+		selections[i] = arraySelection{
+			indices:  indices,
+			multiple: multiple,
+		}
+	}
+
+	return a.selectIndices(selections), nil
+}
+
+func (e *executor) index(val any, exprs ...ir.Expr) (*binding, error) {
+	if len(exprs) == 0 {
+		return nil, fmt.Errorf("index expression has no indices")
+	}
+
+	if a, ok := val.(*array); ok {
+		return e.indexArray(a, exprs)
+	}
+
+	if len(exprs) > 1 {
+		item, err := e.index(val, exprs[0])
+		if err != nil {
+			return nil, err
+		}
+
+		return e.index(item.value, exprs[1:]...)
+	}
+
 	var length int
 	switch val := val.(type) {
 	case register:
@@ -931,8 +1030,6 @@ func (e *executor) index(val any, expr ir.Expr) (*binding, error) {
 		if val.qubits != nil {
 			length = len(val.qubits)
 		}
-	case *array:
-		length = len(val.items)
 	case []any:
 		length = len(val)
 	case []bool:
@@ -941,7 +1038,7 @@ func (e *executor) index(val any, expr ir.Expr) (*binding, error) {
 		return nil, fmt.Errorf("cannot index %T", val)
 	}
 
-	indices, multiple, err := e.indices(expr, length)
+	indices, multiple, err := e.indices(exprs[0], length)
 	if err != nil {
 		return nil, err
 	}
@@ -972,31 +1069,6 @@ func (e *executor) index(val any, expr ir.Expr) (*binding, error) {
 			},
 			typ: ir.Type{
 				Kind: kind,
-			},
-		}, nil
-	case *array:
-		if !multiple {
-			return val.items[indices[0]], nil
-		}
-
-		typ := val.typ
-		typ.Dimensions = slices.Clone(typ.Dimensions)
-		typ.Dimensions[0] = &ir.Literal{
-			Value: int64(len(indices)),
-		}
-
-		var items []*binding
-		for _, i := range indices {
-			items = append(items, val.items[i])
-		}
-
-		return &binding{
-			value: &array{
-				typ:   typ,
-				items: items,
-			},
-			typ: ir.Type{
-				Kind: "array",
 			},
 		}, nil
 	case []any:
@@ -1177,6 +1249,28 @@ func (e *executor) cast(val any, typ ir.Type) (any, error) {
 	}
 
 	if typ.Kind == "bit" {
+		if phase, ok := val.(*angle.Angle); ok {
+			if typ.Size == nil {
+				return nil, fmt.Errorf("angle to bit requires an explicit width")
+			}
+
+			size, err := e.size(typ.Size)
+			if err != nil {
+				return nil, err
+			}
+
+			if size != int(phase.Bits) {
+				return nil, fmt.Errorf("angle to bit width mismatch: got=%d, want=%d", phase.Bits, size)
+			}
+
+			bits := make([]bool, size)
+			for i := range size {
+				bits[size-1-i] = phase.K>>i&1 != 0
+			}
+
+			return bits, nil
+		}
+
 		if typ.Size == nil {
 			if val == nil {
 				return false, nil
@@ -1262,6 +1356,29 @@ func (e *executor) cast(val any, typ ir.Type) (any, error) {
 			}
 
 			if typ.Kind == "angle" {
+				if bits, ok := val.([]bool); ok {
+					if len(bits) != size {
+						return nil, fmt.Errorf("bit to angle width mismatch: got=%d, want=%d", len(bits), size)
+					}
+
+					encoded, err := bitInteger(bits)
+					if err != nil {
+						return nil, err
+					}
+
+					// Preserve all encoded bits, including those beyond float64's
+					// precision, through assignments and subroutine arguments.
+					return &angle.Angle{
+						Bits:      uint(size),
+						K:         encoded,
+						BitString: fmt.Sprintf("%0*b", size, encoded),
+					}, nil
+				}
+
+				if phase, ok := val.(*angle.Angle); ok && phase.Bits == uint(size) {
+					return phase, nil
+				}
+
 				return angle.New(uint(size), n).Radian(), nil
 			}
 		}
@@ -1413,16 +1530,7 @@ func (e *executor) target(expr ir.Expr) (*binding, error) {
 			return nil, err
 		}
 
-		for _, index := range expr.Indices {
-			item, err := e.index(sym.value, index)
-			if err != nil {
-				return nil, err
-			}
-
-			sym = item
-		}
-
-		return sym, nil
+		return e.index(sym.value, expr.Indices...)
 	default:
 		return nil, fmt.Errorf("invalid assignment target %T", expr)
 	}
@@ -2090,6 +2198,10 @@ func read(value any) any {
 }
 
 func snapshot(value any) any {
+	if phase, ok := value.(*angle.Angle); ok {
+		return phase.Radian()
+	}
+
 	if value, ok := value.(*array); ok {
 		items := make([]any, len(value.items))
 		for i, item := range value.items {
@@ -2104,6 +2216,8 @@ func snapshot(value any) any {
 
 func number(val any) (float64, error) {
 	switch val := read(val).(type) {
+	case *angle.Angle:
+		return val.Radian(), nil
 	case float64:
 		if math.IsNaN(val) || math.IsInf(val, 0) {
 			return 0, fmt.Errorf("non-finite number")
@@ -2169,6 +2283,14 @@ func boolean(val any) (bool, error) {
 
 func binary(left, right any, operator string) (any, error) {
 	left, right = read(left), read(right)
+	if phase, ok := left.(*angle.Angle); ok {
+		left = phase.Radian()
+	}
+
+	if phase, ok := right.(*angle.Angle); ok {
+		right = phase.Radian()
+	}
+
 	if operator == "&&" || operator == "||" {
 		a, err := boolean(left)
 		if err != nil {

@@ -71,6 +71,36 @@ func ExampleExecute_compoundMeasurement() {
 	// [false]
 }
 
+func ExampleExecute_classicalOperations() {
+	circuit, err := compiler.Compile(`
+		OPENQASM 3.0;
+		uint[32] count = 2;
+		float[64] sum = count + 1.5;
+		array[int[64], 2, 2] data = {{1, 2}, {3, 4}};
+		array[int[64], 2] column = data[0:1, 0];
+		angle[4] phase = angle[4]("1000");
+	`)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	result, err := executor.Execute(circuit)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(result.Variables["sum"])
+	fmt.Println(result.Variables["column"])
+	fmt.Println(result.Variables["phase"] == math.Pi)
+
+	// Output:
+	// 3.5
+	// [1 3]
+	// true
+}
+
 func TestExecute(t *testing.T) {
 	cases := []struct {
 		name string
@@ -687,6 +717,660 @@ func TestExecute_compoundMeasurement(t *testing.T) {
 
 		if got := result.Clbits["b"]; !slices.Equal(got, c.want) {
 			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestExecute_unsignedFloatPromotion(t *testing.T) {
+	cases := []struct {
+		name       string
+		expression string
+		typ        string
+		want       any
+	}{
+		{
+			name:       "unsigned plus float",
+			expression: "u + f",
+			typ:        "float[64]",
+			want:       3.5,
+		},
+		{
+			name:       "float plus unsigned",
+			expression: "f + u",
+			typ:        "float[64]",
+			want:       3.5,
+		},
+		{
+			name:       "unsigned minus float",
+			expression: "u - f",
+			typ:        "float[64]",
+			want:       0.5,
+		},
+		{
+			name:       "float minus unsigned",
+			expression: "f - u",
+			typ:        "float[64]",
+			want:       -0.5,
+		},
+		{
+			name:       "unsigned times float",
+			expression: "u * f",
+			typ:        "float[64]",
+			want:       3.0,
+		},
+		{
+			name:       "float times unsigned",
+			expression: "f * u",
+			typ:        "float[64]",
+			want:       3.0,
+		},
+		{
+			name:       "unsigned divided by float",
+			expression: "u / f",
+			typ:        "float[64]",
+			want:       4.0 / 3.0,
+		},
+		{
+			name:       "float divided by unsigned",
+			expression: "f / u",
+			typ:        "float[64]",
+			want:       0.75,
+		},
+		{
+			name:       "unsigned less than float",
+			expression: "u < f",
+			typ:        "bool",
+			want:       false,
+		},
+		{
+			name:       "float less than unsigned",
+			expression: "f < u",
+			typ:        "bool",
+			want:       true,
+		},
+		{
+			name:       "unsigned less than or equal to float",
+			expression: "u <= f",
+			typ:        "bool",
+			want:       false,
+		},
+		{
+			name:       "float less than or equal to unsigned",
+			expression: "f <= u",
+			typ:        "bool",
+			want:       true,
+		},
+		{
+			name:       "unsigned greater than float",
+			expression: "u > f",
+			typ:        "bool",
+			want:       true,
+		},
+		{
+			name:       "float greater than unsigned",
+			expression: "f > u",
+			typ:        "bool",
+			want:       false,
+		},
+		{
+			name:       "unsigned greater than or equal to float",
+			expression: "u >= f",
+			typ:        "bool",
+			want:       true,
+		},
+		{
+			name:       "float greater than or equal to unsigned",
+			expression: "f >= u",
+			typ:        "bool",
+			want:       false,
+		},
+		{
+			name:       "unsigned equal to float",
+			expression: "u == f",
+			typ:        "bool",
+			want:       false,
+		},
+		{
+			name:       "float equal to unsigned",
+			expression: "f == u",
+			typ:        "bool",
+			want:       false,
+		},
+		{
+			name:       "unsigned not equal to float",
+			expression: "u != f",
+			typ:        "bool",
+			want:       true,
+		},
+		{
+			name:       "float not equal to unsigned",
+			expression: "f != u",
+			typ:        "bool",
+			want:       true,
+		},
+	}
+
+	for _, c := range cases {
+		text := `OPENQASM 3.0; uint[32] u = 2; float[64] f = 1.5; ` + c.typ + ` result = ` + c.expression + `;`
+		circuit, err := compiler.Compile(text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		result, err := executor.Execute(circuit)
+		if err != nil {
+			t.Errorf("%s: execute: %v", c.name, err)
+			continue
+		}
+
+		if got := result.Variables["result"]; !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got=%v (%T), want=%v (%T)", c.name, got, got, c.want, c.want)
+		}
+	}
+}
+
+func TestExecute_multidimensionalSlice(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want map[string]any
+	}{
+		{
+			name: "column read",
+			text: `
+				OPENQASM 3.0;
+				array[int[64], 2, 2] a = {{1, 2}, {3, 4}};
+				array[int[64], 2] result = a[0:1, 0];
+			`,
+			want: map[string]any{
+				"result": []any{
+					int64(1),
+					int64(3),
+				},
+				"a": []any{
+					[]any{
+						int64(1),
+						int64(2),
+					},
+					[]any{
+						int64(3),
+						int64(4),
+					},
+				},
+			},
+		},
+		{
+			name: "column assignment",
+			text: `
+				OPENQASM 3.0;
+				array[int[64], 3, 2] a = {{1, 2}, {3, 4}, {5, 6}};
+				array[int[64], 3, 2] b = {{7, 8}, {9, 10}, {11, 12}};
+				a[1:2, 0] = b[0:1, 1];
+			`,
+			want: map[string]any{
+				"a": []any{
+					[]any{
+						int64(1),
+						int64(2),
+					},
+					[]any{
+						int64(8),
+						int64(4),
+					},
+					[]any{
+						int64(10),
+						int64(6),
+					},
+				},
+			},
+		},
+		{
+			name: "reversed column",
+			text: `
+				OPENQASM 3.0;
+				array[int[64], 3, 2] a = {{1, 2}, {3, 4}, {5, 6}};
+				array[int[64], 3] result = a[2:-1:0, 1];
+			`,
+			want: map[string]any{
+				"result": []any{
+					int64(6),
+					int64(4),
+					int64(2),
+				},
+			},
+		},
+		{
+			name: "rectangular slice",
+			text: `
+				OPENQASM 3.0;
+				array[int[64], 3, 3] a = {{1, 2, 3}, {4, 5, 6}, {7, 8, 9}};
+				array[int[64], 2, 2] result = a[0:1, 1:2];
+			`,
+			want: map[string]any{
+				"result": []any{
+					[]any{
+						int64(2),
+						int64(3),
+					},
+					[]any{
+						int64(5),
+						int64(6),
+					},
+				},
+			},
+		},
+		{
+			name: "three dimensions",
+			text: `
+				OPENQASM 3.0;
+				array[int[64], 2, 2, 2] a = {{{1, 2}, {3, 4}}, {{5, 6}, {7, 8}}};
+				array[int[64], 2] result = a[0:1, 1, 0];
+			`,
+			want: map[string]any{
+				"result": []any{
+					int64(3),
+					int64(7),
+				},
+			},
+		},
+		{
+			name: "mutable column argument",
+			text: `
+				OPENQASM 3.0;
+				def update(mutable array[int[64], 2] column) {
+				    column[0] = 9;
+				    column[1] = 8;
+				}
+				array[int[64], 2, 2] a = {{1, 2}, {3, 4}};
+				update(a[0:1, 1]);
+			`,
+			want: map[string]any{
+				"a": []any{
+					[]any{
+						int64(1),
+						int64(9),
+					},
+					[]any{
+						int64(3),
+						int64(8),
+					},
+				},
+			},
+		},
+		{
+			name: "overlapping column assignment",
+			text: `
+				OPENQASM 3.0;
+				array[int[64], 3, 2] a = {{1, 2}, {3, 4}, {5, 6}};
+				a[1:2, 0] = a[0:1, 0];
+			`,
+			want: map[string]any{
+				"a": []any{
+					[]any{
+						int64(1),
+						int64(2),
+					},
+					[]any{
+						int64(1),
+						int64(4),
+					},
+					[]any{
+						int64(3),
+						int64(6),
+					},
+				},
+			},
+		},
+		{
+			name: "column index evaluated once",
+			text: `
+				OPENQASM 3.0;
+				def column(mutable array[int[64], 1] calls) -> int[64] {
+				    calls[0] += 1;
+				    return 0;
+				}
+				array[int[64], 1] calls = {0};
+				array[int[64], 2, 2] a = {{1, 2}, {3, 4}};
+				array[int[64], 2] result = a[0:1, column(calls)];
+			`,
+			want: map[string]any{
+				"result": []any{
+					int64(1),
+					int64(3),
+				},
+				"calls": []any{
+					int64(1),
+				},
+			},
+		},
+		{
+			name: "separate brackets retain their meaning",
+			text: `
+				OPENQASM 3.0;
+				array[int[64], 2, 2] a = {{1, 2}, {3, 4}};
+				array[int[64], 2] result = a[0:1][0];
+				array[int[64], 2] column = a[0:1, 0];
+			`,
+			want: map[string]any{
+				"result": []any{
+					int64(1),
+					int64(2),
+				},
+				"column": []any{
+					int64(1),
+					int64(3),
+				},
+			},
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		result, err := executor.Execute(circuit)
+		if err != nil {
+			t.Errorf("%s: execute: %v", c.name, err)
+			continue
+		}
+
+		for name, want := range c.want {
+			if got := result.Variables[name]; !reflect.DeepEqual(got, want) {
+				t.Errorf("%s: %s: got=%v, want=%v", c.name, name, got, want)
+			}
+		}
+	}
+}
+
+func TestExecute_bitToAngle(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want float64
+	}{
+		{
+			name: "literal bits",
+			text: `
+				OPENQASM 3.0;
+				angle[4] a = angle[4]("1000");
+			`,
+			want: math.Pi,
+		},
+		{
+			name: "register bits",
+			text: `
+				OPENQASM 3.0;
+				bit[4] b = "0100";
+				angle[4] a = angle[4](b);
+			`,
+			want: math.Pi / 2,
+		},
+		{
+			name: "upper half turn",
+			text: `
+				OPENQASM 3.0;
+				bit[4] b = "1100";
+				angle[4] a = angle[4](b);
+			`,
+			want: 3 * math.Pi / 2,
+		},
+		{
+			name: "zero",
+			text: `
+				OPENQASM 3.0;
+				angle[4] a = angle[4]("0000");
+			`,
+			want: 0,
+		},
+		{
+			name: "largest four bit angle",
+			text: `
+				OPENQASM 3.0;
+				angle[4] a = angle[4]("1111");
+			`,
+			want: 15 * math.Pi / 8,
+		},
+		{
+			name: "single bit register",
+			text: `
+				OPENQASM 3.0;
+				bit[1] b = "1";
+				angle[1] a = angle[1](b);
+			`,
+			want: math.Pi,
+		},
+		{
+			name: "sixty four bit register",
+			text: `
+				OPENQASM 3.0;
+				bit[64] b = "1000000000000000000000000000000000000000000000000000000000000000";
+				angle[64] a = angle[64](b);
+			`,
+			want: math.Pi,
+		},
+		{
+			name: "constant width",
+			text: `
+				OPENQASM 3.0;
+				const int[64] width = 8;
+				bit[width] b = "01100000";
+				angle[width] a = angle[width](b);
+			`,
+			want: 3 * math.Pi / 4,
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		result, err := executor.Execute(circuit)
+		if err != nil {
+			t.Errorf("%s: execute: %v", c.name, err)
+			continue
+		}
+
+		if got, ok := result.Variables["a"].(float64); !ok || math.IsNaN(got) || math.Abs(got-c.want) > 1e-12 {
+			t.Errorf("%s: got=%v, want=%v", c.name, result.Variables["a"], c.want)
+		}
+	}
+}
+
+func TestExecute_bitToAngleRoundTrip(t *testing.T) {
+	cases := []struct {
+		name  string
+		width int
+		want  string
+	}{
+		{
+			name:  "four bit half turn",
+			width: 4,
+			want:  "1000",
+		},
+		{
+			name:  "four bit upper angle",
+			width: 4,
+			want:  "1111",
+		},
+		{
+			name:  "sixty four bit maximum",
+			width: 64,
+			want:  "1111111111111111111111111111111111111111111111111111111111111111",
+		},
+		{
+			name:  "sixty four bit low bit",
+			width: 64,
+			want:  "0000000000000000000000000000000000000000000000000000000000000001",
+		},
+		{
+			name:  "sixty four bit exact pattern",
+			width: 64,
+			want:  "1010101010101010101010101010101010101010101010101010101010101010",
+		},
+	}
+
+	for _, c := range cases {
+		text := fmt.Sprintf(`
+			OPENQASM 3.0;
+			def echo(angle[%[1]d] phase) -> angle[%[1]d] { return phase; }
+			bit[%[1]d] source = "%[2]s";
+			angle[%[1]d] phase = angle[%[1]d](source);
+			bit[%[1]d] result = bit[%[1]d](echo(phase));
+		`, c.width, c.want)
+		circuit, err := compiler.Compile(text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		result, err := executor.Execute(circuit)
+		if err != nil {
+			t.Errorf("%s: execute: %v", c.name, err)
+			continue
+		}
+
+		var got strings.Builder
+		for _, bit := range result.Clbits["result"] {
+			if bit {
+				got.WriteByte('1')
+			} else {
+				got.WriteByte('0')
+			}
+		}
+
+		if got.String() != c.want {
+			t.Errorf("%s: got=%s, want=%s", c.name, got.String(), c.want)
+		}
+	}
+}
+
+func TestExecute_bitToAngleOperations(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want bool
+	}{
+		{
+			name: "gate parameter through subroutine",
+			text: `
+				OPENQASM 3.0;
+				def rotate(angle[4] phase, qubit q) { U(phase, 0, pi) q; }
+				angle[4] phase = angle[4]("1000");
+				qubit q;
+				reset q;
+				rotate(phase, q);
+				bit measured = measure q;
+				bool result = bool(measured);
+			`,
+			want: true,
+		},
+		{
+			name: "unary and binary expressions",
+			text: `
+				OPENQASM 3.0;
+				angle[4] a = angle[4]("0100");
+				angle[4] b = -a;
+				angle[4] c = a + a;
+				bool result = (b == 3*pi/2) && (c == pi);
+			`,
+			want: true,
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		result, err := executor.Execute(circuit)
+		if err != nil {
+			t.Errorf("%s: execute: %v", c.name, err)
+			continue
+		}
+
+		if got := result.Variables["result"]; got != c.want {
+			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestExecute_invalidBitToAngle(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "wider target",
+			text: `OPENQASM 3.0; bit[4] b = "1000"; angle[8] a = angle[8](b);`,
+			want: "width mismatch",
+		},
+		{
+			name: "narrower target",
+			text: `OPENQASM 3.0; bit[8] b = "10000000"; angle[4] a = angle[4](b);`,
+			want: "width mismatch",
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		if _, err := executor.Execute(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got=%v, want=%q", c.name, err, c.want)
+		}
+	}
+}
+
+func TestExecute_invalidMultidimensionalSlice(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "column out of bounds",
+			text: `OPENQASM 3.0; array[int[64], 2, 2] a = {{1, 2}, {3, 4}}; a[0:1, 2];`,
+			want: "out of range",
+		},
+		{
+			name: "too many indices",
+			text: `OPENQASM 3.0; array[int[64], 2, 2] a = {{1, 2}, {3, 4}}; a[0:1, 0, 0];`,
+			want: "too many array indices",
+		},
+		{
+			name: "slice assignment size mismatch",
+			text: `
+				OPENQASM 3.0;
+				array[int[64], 2, 2] a = {{1, 2}, {3, 4}};
+				array[int[64], 1] b = {5};
+				a[0:1, 0] = b;
+			`,
+			want: "size mismatch",
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		if _, err := executor.Execute(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got=%v, want=%q", c.name, err, c.want)
 		}
 	}
 }
