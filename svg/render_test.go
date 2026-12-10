@@ -3,50 +3,34 @@ package svg_test
 import (
 	"fmt"
 
+	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/svg"
 )
 
 func ExampleRender() {
-	circuit := &svg.Circuit{
-		Wires: []svg.Wire{
-			{
-				Name: "q0",
-			},
-			{
-				Name: "q1",
-			},
-			{
-				Name: "c0",
-			},
-		},
-		Ops: []svg.Op{
-			&svg.Gate{
-				Name:   "H",
-				Target: []svg.WireID{0},
-			},
-			&svg.Gate{
-				Name:    "CNOT",
-				Control: []svg.WireID{0},
-				Target:  []svg.WireID{1},
-			},
-			&svg.Barrier{
-				Wire: []svg.WireID{0, 1},
-			},
-			&svg.Barrier{
-				Wire: []svg.WireID{0, 2},
-			},
-			&svg.Subroutine{
-				Name: "oracle",
-				Wire: []svg.WireID{0, 1},
-			},
-			&svg.Measurement{
-				Wire:   []svg.WireID{0},
-				Target: []svg.WireID{2},
-			},
-		},
+	circuit, err := compiler.Compile(`
+		include "stdgates.inc";
+		def oracle(qubit[3] q) {}
+		qubit[3] q; bit c;
+		h q[0]; ctrl @ x q[0], q[1];
+		barrier q; barrier q[0], q[2];
+		oracle(q);
+		measure q[0] -> c;
+	`)
+	if err != nil {
+		panic(err)
 	}
 
-	diagram := svg.Render(svg.NewLayout(circuit), svg.DefaultConfig)
+	layout, err := svg.NewLayout(circuit)
+	if err != nil {
+		panic(err)
+	}
+
+	diagram, err := svg.Render(layout, svg.DefaultConfig)
+	if err != nil {
+		panic(err)
+	}
+
 	fmt.Printf("%s ... %s", diagram[:4], diagram[len(diagram)-6:])
 
 	// Output:
