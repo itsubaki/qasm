@@ -581,7 +581,7 @@ func TestValidate_invalid(t *testing.T) {
 	}
 }
 
-func TestValidate_invalidRecursive(t *testing.T) {
+func TestValidate_recursive(t *testing.T) {
 	cases := []struct {
 		name    string
 		circuit *ir.Circuit
@@ -641,7 +641,7 @@ func TestValidate_invalidRecursive(t *testing.T) {
 	}
 }
 
-func TestValidate_invalidStructuredCycles(t *testing.T) {
+func TestValidate_cycles(t *testing.T) {
 	cases := []struct {
 		name    string
 		circuit *ir.Circuit
@@ -705,7 +705,7 @@ func TestValidate_invalidStructuredCycles(t *testing.T) {
 	}
 }
 
-func TestValidate_invalidStructured(t *testing.T) {
+func TestValidate_structured(t *testing.T) {
 	cases := []struct {
 		op   ir.Op
 		want string
@@ -807,7 +807,7 @@ func TestValidate_invalidStructured(t *testing.T) {
 	}
 }
 
-func TestValidate_structuredSharedNodes(t *testing.T) {
+func TestValidate_sharedNodes(t *testing.T) {
 	cases := []struct {
 		name    string
 		circuit *ir.Circuit
