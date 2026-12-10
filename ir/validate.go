@@ -127,6 +127,7 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
 			if len(op.Qubits) > 0 {
 				return fmt.Errorf("reset mixes resolved and symbolic operands")
 			}
+
 			return walk(op.Operand, numQubits, numClbits, make(map[any]bool), false)
 		}
 
