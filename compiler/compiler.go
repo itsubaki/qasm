@@ -232,7 +232,11 @@ func (c *compiler) statement(ctx parser.IStatementOrScopeContext) ([]ir.Op, erro
 			return nil, err
 		}
 
-		return []ir.Op{&ir.Block{Body: body}}, nil
+		return []ir.Op{
+			&ir.Block{
+				Body: body,
+			},
+		}, nil
 	}
 
 	s := ctx.Statement()
@@ -702,9 +706,10 @@ func (c *compiler) forLoop(ctx *parser.ForStatementContext) (ir.Op, error) {
 
 	enclosed := c.enclosed()
 	enclosed.inLoop = true
-
 	name := ctx.Identifier().GetText()
-	if err := enclosed.env.declare(name, symbol{kind: "constant"}); err != nil {
+	if err := enclosed.env.declare(name, symbol{
+		kind: "constant",
+	}); err != nil {
 		return nil, err
 	}
 
@@ -727,7 +732,7 @@ func (c *compiler) switchStatement(ctx *parser.SwitchStatementContext) (ir.Op, e
 		return nil, err
 	}
 
-	op := &ir.Switch{Value: value}
+	var cases []ir.SwitchCase
 	for _, item := range ctx.AllSwitchCaseItem() {
 		values, err := c.expressions(item.ExpressionList())
 		if err != nil {
@@ -739,14 +744,17 @@ func (c *compiler) switchStatement(ctx *parser.SwitchStatementContext) (ir.Op, e
 			return nil, err
 		}
 
-		op.Cases = append(op.Cases, ir.SwitchCase{
+		cases = append(cases, ir.SwitchCase{
 			Values:  values,
 			Default: item.DEFAULT() != nil,
 			Body:    body,
 		})
 	}
 
-	return op, nil
+	return &ir.Switch{
+		Value: value,
+		Cases: cases,
+	}, nil
 }
 
 // gateScope excludes mutable globals and registers while retaining visible gate
@@ -780,7 +788,9 @@ func (c *compiler) gateDefinition(ctx *parser.GateStatementContext) (ir.Op, erro
 	var params []string
 	if ctx.GetParams() != nil {
 		for _, id := range ctx.GetParams().AllIdentifier() {
-			if err := enclosed.env.declare(id.GetText(), symbol{kind: "parameter"}); err != nil {
+			if err := enclosed.env.declare(id.GetText(), symbol{
+				kind: "parameter",
+			}); err != nil {
 				return nil, err
 			}
 
@@ -790,7 +800,9 @@ func (c *compiler) gateDefinition(ctx *parser.GateStatementContext) (ir.Op, erro
 
 	var qubits []string
 	for _, id := range ctx.GetQubits().AllIdentifier() {
-		if err := enclosed.env.declare(id.GetText(), symbol{kind: "qubit"}); err != nil {
+		if err := enclosed.env.declare(id.GetText(), symbol{
+			kind: "qubit",
+		}); err != nil {
 			return nil, err
 		}
 
@@ -851,7 +863,9 @@ func (c *compiler) functionDefinition(ctx *parser.DefStatementContext) (ir.Op, e
 			kind = "constant"
 		}
 
-		if err := enclosed.env.declare(param.Identifier().GetText(), symbol{kind: kind}); err != nil {
+		if err := enclosed.env.declare(param.Identifier().GetText(), symbol{
+			kind: kind,
+		}); err != nil {
 			return nil, err
 		}
 
@@ -912,23 +926,34 @@ func (c *compiler) gateCall(ctx *parser.GateCallStatementContext) (ir.Op, error)
 	controls, known := int64(0), true
 	var modifiers []ir.GateModifier
 	for _, modifier := range ctx.AllGateModifier() {
-		mod := ir.GateModifier{Kind: ir.Inv}
 		switch {
 		case modifier.POW() != nil:
-			mod.Kind = ir.Pow
-			mod.Argument, err = c.expr(modifier.Expression())
+			arg, err := c.expr(modifier.Expression())
+			if err != nil {
+				return nil, err
+			}
+
+			modifiers = append(modifiers, ir.GateModifier{
+				Kind:     ir.Pow,
+				Argument: arg,
+			})
 		case modifier.CTRL() != nil || modifier.NEGCTRL() != nil:
-			mod.Kind = ir.Ctrl
+			kind := ir.Ctrl
 			if modifier.NEGCTRL() != nil {
-				mod.Kind = ir.NegCtrl
+				kind = ir.NegCtrl
 			}
 
-			mod.Argument = &ir.Literal{Value: int64(1)}
+			var arg ir.Expr = &ir.Literal{Value: int64(1)}
 			if modifier.Expression() != nil {
-				mod.Argument, err = c.expr(modifier.Expression())
+				x, err := c.expr(modifier.Expression())
+				if err != nil {
+					return nil, err
+				}
+
+				arg = x
 			}
 
-			if literal, ok := mod.Argument.(*ir.Literal); ok {
+			if literal, ok := arg.(*ir.Literal); ok {
 				count, ok := literal.Value.(int64)
 				if !ok || count < 1 || count > int64(len(operands))-controls {
 					return nil, fmt.Errorf("invalid control count for %q", name)
@@ -938,13 +963,18 @@ func (c *compiler) gateCall(ctx *parser.GateCallStatementContext) (ir.Op, error)
 			} else {
 				known = false
 			}
-		}
 
-		if err != nil {
-			return nil, err
+			modifiers = append(modifiers, ir.GateModifier{
+				Kind:     kind,
+				Argument: arg,
+			})
+		case modifier.INV() != nil:
+			modifiers = append(modifiers, ir.GateModifier{
+				Kind: ir.Inv,
+			})
+		default:
+			return nil, fmt.Errorf("unknown gate modifier for %q", name)
 		}
-
-		modifiers = append(modifiers, mod)
 	}
 
 	if known && int64(len(operands)) != int64(sym.qubits)+controls {
@@ -1059,52 +1089,111 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 				return nil, fmt.Errorf("undefined value %q", name)
 			}
 
-			return &ir.Identifier{Name: name}, nil
+			return &ir.Identifier{
+				Name: name,
+			}, nil
 		}
 
 		text := strings.ReplaceAll(ctx.GetText(), "_", "")
-		var value any
-		var err error
-		var kind string
 		switch {
 		case ctx.DecimalIntegerLiteral() != nil:
-			value, err = strconv.ParseInt(text, 10, 64)
+			value, err := strconv.ParseInt(text, 10, 64)
+			if err != nil {
+				return nil, err
+			}
+
+			return &ir.Literal{
+				Value: value,
+			}, nil
 		case ctx.BinaryIntegerLiteral() != nil:
-			value, err = strconv.ParseInt(text[2:], 2, 64)
+			value, err := strconv.ParseInt(text[2:], 2, 64)
+			if err != nil {
+				return nil, err
+			}
+
+			return &ir.Literal{
+				Value: value,
+			}, nil
 		case ctx.OctalIntegerLiteral() != nil:
-			value, err = strconv.ParseInt(text[2:], 8, 64)
+			value, err := strconv.ParseInt(text[2:], 8, 64)
+			if err != nil {
+				return nil, err
+			}
+
+			return &ir.Literal{
+				Value: value,
+			}, nil
 		case ctx.HexIntegerLiteral() != nil:
-			value, err = strconv.ParseInt(text[2:], 16, 64)
+			value, err := strconv.ParseInt(text[2:], 16, 64)
+			if err != nil {
+				return nil, err
+			}
+
+			return &ir.Literal{
+				Value: value,
+			}, nil
 		case ctx.FloatLiteral() != nil:
-			value, err = strconv.ParseFloat(text, 64)
+			value, err := strconv.ParseFloat(text, 64)
+			if err != nil {
+				return nil, err
+			}
+
+			return &ir.Literal{
+				Value: value,
+			}, nil
 		case ctx.BooleanLiteral() != nil:
-			value, err = strconv.ParseBool(text)
+			value, err := strconv.ParseBool(text)
+			if err != nil {
+				return nil, err
+			}
+
+			return &ir.Literal{
+				Value: value,
+			}, nil
 		case ctx.BitstringLiteral() != nil:
-			kind = "bitstring"
-			value, err = strconv.Unquote(text)
+			value, err := strconv.Unquote(text)
+			if err != nil {
+				return nil, err
+			}
+
+			return &ir.Literal{
+				Kind:  "bitstring",
+				Value: value,
+			}, nil
 		case ctx.TimingLiteral() != nil:
-			kind, value = "duration", text
+			return &ir.Literal{
+				Kind:  "duration",
+				Value: text,
+			}, nil
 		case ctx.ImaginaryLiteral() != nil:
-			kind, value = "imaginary", text
+			return &ir.Literal{
+				Kind:  "imaginary",
+				Value: text,
+			}, nil
 		case ctx.HardwareQubit() != nil:
 			index, err := strconv.ParseInt(text[1:], 10, 64)
-			return &ir.HardwareQubit{Index: index}, err
+			if err != nil {
+				return nil, err
+			}
+
+			return &ir.HardwareQubit{
+				Index: index,
+			}, nil
 		default:
 			return nil, fmt.Errorf("literal %q: %w", ctx.GetText(), ErrNotSupported)
 		}
-
-		return &ir.Literal{
-			Kind:  kind,
-			Value: value,
-		}, err
 	case *parser.ParenthesisExpressionContext:
 		return c.expr(ctx.Expression())
 	case *parser.UnaryExpressionContext:
 		value, err := c.expr(ctx.Expression())
+		if err != nil {
+			return nil, err
+		}
+
 		return &ir.UnaryExpr{
 			Operator: ctx.GetOp().GetText(),
 			Value:    value,
-		}, err
+		}, nil
 	case *parser.AdditiveExpressionContext:
 		return c.binary(ctx.Expression(0), ctx.Expression(1), ctx.GetOp().GetText())
 	case *parser.MultiplicativeExpressionContext:
@@ -1134,10 +1223,14 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 		}
 
 		indices, err := c.indices(ctx.IndexOperator())
+		if err != nil {
+			return nil, err
+		}
+
 		return &ir.IndexExpr{
 			Value:   value,
 			Indices: indices,
-		}, err
+		}, nil
 	case *parser.CallExpressionContext:
 		name := ctx.Identifier().GetText()
 		sym, ok := c.env.get(name)
@@ -1171,13 +1264,23 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 		}
 
 		value, err := c.expr(ctx.Expression())
+		if err != nil {
+			return nil, err
+		}
+
 		return &ir.CastExpr{
 			Type:  typ,
 			Value: value,
-		}, err
+		}, nil
 	case *parser.MeasureExpressionContext:
 		operand, err := c.operand(ctx.GateOperand())
-		return &ir.MeasureExpr{Operand: operand}, err
+		if err != nil {
+			return nil, err
+		}
+
+		return &ir.MeasureExpr{
+			Operand: operand,
+		}, nil
 	case *parser.DeclarationExpressionContext:
 		switch {
 		case ctx.Expression() != nil:
@@ -1354,67 +1457,97 @@ func (c *compiler) indexed(ctx parser.IIndexedIdentifierContext) (ir.Expr, error
 }
 
 func (c *compiler) typ(tree antlr.ParseTree) (ir.Type, error) {
-	var typ ir.Type
-	var designator parser.IDesignatorContext
 	switch ctx := tree.(type) {
 	case parser.IQubitTypeContext:
-		typ.Kind = "qubit"
-		designator = ctx.Designator()
-	case parser.IScalarTypeContext:
-		typ.Kind = ctx.GetChild(0).(antlr.TerminalNode).GetText()
-		designator = ctx.Designator()
-		if ctx.ScalarType() != nil {
-			element, err := c.typ(ctx.ScalarType())
+		var size ir.Expr
+		if ctx.Designator() != nil {
+			x, err := c.expr(ctx.Designator().Expression())
 			if err != nil {
 				return ir.Type{}, err
 			}
 
-			typ.Element = &element
+			size = x
 		}
+
+		return ir.Type{
+			Kind: "qubit",
+			Size: size,
+		}, nil
+
+	case parser.IScalarTypeContext:
+		var size ir.Expr
+		if ctx.Designator() != nil {
+			x, err := c.expr(ctx.Designator().Expression())
+			if err != nil {
+				return ir.Type{}, err
+			}
+
+			size = x
+		}
+
+		var element *ir.Type
+		if ctx.ScalarType() != nil {
+			ele, err := c.typ(ctx.ScalarType())
+			if err != nil {
+				return ir.Type{}, err
+			}
+
+			element = &ele
+		}
+
+		return ir.Type{
+			Kind:    ctx.GetChild(0).(antlr.TerminalNode).GetText(),
+			Size:    size,
+			Element: element,
+		}, nil
 	case parser.IArrayTypeContext:
-		typ.Kind = "array"
 		element, err := c.typ(ctx.ScalarType())
 		if err != nil {
 			return ir.Type{}, err
 		}
 
-		typ.Element = &element
-		typ.Dimensions, err = c.expressions(ctx.ExpressionList())
+		dims, err := c.expressions(ctx.ExpressionList())
 		if err != nil {
 			return ir.Type{}, err
 		}
+
+		return ir.Type{
+			Kind:       "array",
+			Element:    &element,
+			Dimensions: dims,
+		}, nil
 	case parser.IArrayReferenceTypeContext:
-		typ.Kind = "array"
-		typ.ReadOnly = ctx.READONLY() != nil
 		element, err := c.typ(ctx.ScalarType())
 		if err != nil {
 			return ir.Type{}, err
 		}
 
-		typ.Element = &element
-		if ctx.Expression() != nil {
-			typ.Rank, err = c.expr(ctx.Expression())
-		} else {
-			typ.Dimensions, err = c.expressions(ctx.ExpressionList())
+		typ := ir.Type{
+			Kind:     "array",
+			ReadOnly: ctx.READONLY() != nil,
+			Element:  &element,
 		}
 
+		if ctx.Expression() != nil {
+			rank, err := c.expr(ctx.Expression())
+			if err != nil {
+				return ir.Type{}, err
+			}
+
+			typ.Rank = rank
+			return typ, nil
+		}
+
+		dims, err := c.expressions(ctx.ExpressionList())
 		if err != nil {
 			return ir.Type{}, err
 		}
+
+		typ.Dimensions = dims
+		return typ, nil
 	default:
 		return ir.Type{}, fmt.Errorf("unsupported type")
 	}
-
-	if designator != nil {
-		size, err := c.expr(designator.Expression())
-		if err != nil {
-			return ir.Type{}, err
-		}
-
-		typ.Size = size
-	}
-
-	return typ, nil
 }
 
 func (c *compiler) parameterType(ctx parser.IArgumentDefinitionContext) (ir.Type, error) {
