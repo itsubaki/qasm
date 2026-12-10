@@ -47,6 +47,34 @@ type scope struct {
 	symbols map[string]symbol
 }
 
+func (s *scope) get(name string) (symbol, bool) {
+	if sym, ok := s.symbols[name]; ok {
+		return sym, true
+	}
+
+	if s.outer != nil {
+		return s.outer.get(name)
+	}
+
+	return symbol{}, false
+}
+
+func (s *scope) declare(name string, sym symbol) error {
+	if _, ok := s.symbols[name]; ok {
+		return fmt.Errorf("%q redeclared", name)
+	}
+
+	s.symbols[name] = sym
+	return nil
+}
+
+func newScope(outer *scope) *scope {
+	return &scope{
+		outer:   outer,
+		symbols: make(map[string]symbol),
+	}
+}
+
 type compiler struct {
 	env        *scope
 	dir        string
@@ -93,37 +121,6 @@ func compile(text, dir, path string) (*ir.Circuit, error) {
 	return c.compile(text)
 }
 
-func (c *compiler) compile(text string) (*ir.Circuit, error) {
-	program, err := xparser.Parse(text)
-	if err != nil {
-		return nil, err
-	}
-
-	var version string
-	if program.Version() != nil {
-		version = program.Version().VersionSpecifier().GetText()
-		if version != "3" && version != "3.0" && version != "3.1" {
-			return nil, fmt.Errorf("OpenQASM version %q: %w", version, ErrNotSupported)
-		}
-	}
-
-	ops, err := c.statements(program.AllStatementOrScope())
-	if err != nil {
-		return nil, err
-	}
-
-	circuit := &ir.Circuit{
-		Version: version,
-		Ops:     ops,
-	}
-
-	if err := ir.Validate(circuit); err != nil {
-		return nil, err
-	}
-
-	return circuit, nil
-}
-
 func newCompiler(dir string) *compiler {
 	c := &compiler{
 		env:      newScope(nil),
@@ -165,32 +162,35 @@ func newCompiler(dir string) *compiler {
 	return c
 }
 
-func newScope(outer *scope) *scope {
-	return &scope{
-		outer:   outer,
-		symbols: make(map[string]symbol),
-	}
-}
-
-func (s *scope) get(name string) (symbol, bool) {
-	if sym, ok := s.symbols[name]; ok {
-		return sym, true
+func (c *compiler) compile(text string) (*ir.Circuit, error) {
+	program, err := xparser.Parse(text)
+	if err != nil {
+		return nil, err
 	}
 
-	if s.outer != nil {
-		return s.outer.get(name)
+	var version string
+	if program.Version() != nil {
+		version = program.Version().VersionSpecifier().GetText()
+		if version != "3" && version != "3.0" && version != "3.1" {
+			return nil, fmt.Errorf("OpenQASM version %q: %w", version, ErrNotSupported)
+		}
 	}
 
-	return symbol{}, false
-}
-
-func (s *scope) declare(name string, sym symbol) error {
-	if _, ok := s.symbols[name]; ok {
-		return fmt.Errorf("%q redeclared", name)
+	ops, err := c.statements(program.AllStatementOrScope())
+	if err != nil {
+		return nil, err
 	}
 
-	s.symbols[name] = sym
-	return nil
+	circuit := &ir.Circuit{
+		Version: version,
+		Ops:     ops,
+	}
+
+	if err := ir.Validate(circuit); err != nil {
+		return nil, err
+	}
+
+	return circuit, nil
 }
 
 func (c *compiler) enclosed() *compiler {

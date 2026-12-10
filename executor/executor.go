@@ -61,11 +61,6 @@ type binding struct {
 	constant bool
 }
 
-type scope struct {
-	outer   *scope
-	symbols map[string]*binding
-}
-
 type definition struct {
 	gate     *ir.GateDefinition
 	function *ir.FunctionDefinition
@@ -93,6 +88,39 @@ type state struct {
 	maxSteps                 uint64
 	steps                    uint64
 	rand                     func() float64
+}
+
+type scope struct {
+	outer   *scope
+	symbols map[string]*binding
+}
+
+func (s *scope) get(name string) (*binding, bool) {
+	if sym, ok := s.symbols[name]; ok {
+		return sym, true
+	}
+
+	if s.outer != nil {
+		return s.outer.get(name)
+	}
+
+	return nil, false
+}
+
+func (s *scope) declare(name string, sym *binding) error {
+	if _, ok := s.symbols[name]; ok {
+		return fmt.Errorf("%q redeclared", name)
+	}
+
+	s.symbols[name] = sym
+	return nil
+}
+
+func newScope(outer *scope) *scope {
+	return &scope{
+		outer:   outer,
+		symbols: make(map[string]*binding),
+	}
 }
 
 type executor struct {
@@ -201,34 +229,6 @@ func (e *executor) result() *Result {
 	}
 
 	return result
-}
-
-func newScope(outer *scope) *scope {
-	return &scope{
-		outer:   outer,
-		symbols: make(map[string]*binding),
-	}
-}
-
-func (s *scope) get(name string) (*binding, bool) {
-	if sym, ok := s.symbols[name]; ok {
-		return sym, true
-	}
-
-	if s.outer != nil {
-		return s.outer.get(name)
-	}
-
-	return nil, false
-}
-
-func (s *scope) declare(name string, sym *binding) error {
-	if _, ok := s.symbols[name]; ok {
-		return fmt.Errorf("%q redeclared", name)
-	}
-
-	s.symbols[name] = sym
-	return nil
 }
 
 func (e *executor) enclosed() *executor {
@@ -601,31 +601,6 @@ func (r register) bits() []bool {
 	return bits
 }
 
-func read(value any) any {
-	if reg, ok := value.(register); ok && reg.qubits == nil {
-		if !reg.array {
-			return *reg.clbits[0]
-		}
-
-		return reg.bits()
-	}
-
-	return value
-}
-
-func snapshot(value any) any {
-	if value, ok := value.(*array); ok {
-		items := make([]any, len(value.items))
-		for i, item := range value.items {
-			items[i] = snapshot(item.value)
-		}
-
-		return items
-	}
-
-	return read(value)
-}
-
 func (e *executor) quantum(expr ir.Expr) (register, error) {
 	value, err := e.expr(expr)
 	if err != nil {
@@ -836,71 +811,6 @@ func (e *executor) values(exprs []ir.Expr) ([]any, error) {
 	return values, nil
 }
 
-func number(val any) (float64, error) {
-	switch val := read(val).(type) {
-	case float64:
-		if math.IsNaN(val) || math.IsInf(val, 0) {
-			return 0, fmt.Errorf("non-finite number")
-		}
-
-		return val, nil
-	case int:
-		return float64(val), nil
-	case int64:
-		return float64(val), nil
-	case uint:
-		return float64(val), nil
-	case bool:
-		if val {
-			return 1, nil
-		}
-
-		return 0, nil
-	case []bool:
-		var n float64
-		for _, bit := range val {
-			n *= 2
-			if bit {
-				n++
-			}
-		}
-
-		return n, nil
-	default:
-		return 0, fmt.Errorf("expected a number, got %T", val)
-	}
-}
-
-func integer(val any) (int64, error) {
-	switch val := read(val).(type) {
-	case int64:
-		return val, nil
-	case int:
-		return int64(val), nil
-	case uint:
-		if val > math.MaxInt64 {
-			return 0, fmt.Errorf("integer out of range")
-		}
-
-		return int64(val), nil
-	default:
-		return 0, fmt.Errorf("expected an integer, got %T", val)
-	}
-}
-
-func boolean(val any) (bool, error) {
-	if val, ok := read(val).(bool); ok {
-		return val, nil
-	}
-
-	if bits, ok := read(val).([]bool); ok {
-		return slices.Contains(bits, true), nil
-	}
-
-	n, err := number(val)
-	return n != 0, err
-}
-
 func (e *executor) condition(expr ir.Expr) (bool, error) {
 	value, err := e.expr(expr)
 	if err != nil {
@@ -908,242 +818,6 @@ func (e *executor) condition(expr ir.Expr) (bool, error) {
 	}
 
 	return boolean(value)
-}
-
-func binary(left, right any, operator string) (any, error) {
-	left, right = read(left), read(right)
-	if operator == "&&" || operator == "||" {
-		a, err := boolean(left)
-		if err != nil {
-			return nil, err
-		}
-
-		b, err := boolean(right)
-		if err != nil {
-			return nil, err
-		}
-
-		if operator == "&&" {
-			return a && b, nil
-		}
-
-		return a || b, nil
-	}
-
-	if operator == "==" || operator == "!=" {
-		if _, ok := left.([]bool); ok {
-			if bits, ok := right.([]bool); ok {
-				return reflect.DeepEqual(left, bits) == (operator == "=="), nil
-			}
-
-			n, err := bitInteger(left.([]bool))
-			if err != nil {
-				return nil, err
-			}
-
-			left = n
-		}
-
-		if _, ok := right.([]bool); ok {
-			n, err := bitInteger(right.([]bool))
-			if err != nil {
-				return nil, err
-			}
-
-			right = n
-		}
-	}
-
-	if operator == "==" || operator == "!=" {
-		if x, ok := left.(bool); ok {
-			if _, ok := right.(bool); !ok {
-				left = int64(0)
-				if x {
-					left = int64(1)
-				}
-			}
-		}
-
-		if x, ok := right.(bool); ok {
-			if _, ok := left.(bool); !ok {
-				right = int64(0)
-				if x {
-					right = int64(1)
-				}
-			}
-		}
-	}
-
-	if _, ok := left.(uint); ok {
-		if n, ok := right.(int64); ok && n >= 0 {
-			right = uint(n)
-		}
-	}
-
-	if _, ok := right.(uint); ok {
-		if n, ok := left.(int64); ok && n >= 0 {
-			left = uint(n)
-		}
-	}
-
-	a, b := value.New(left), value.New(right)
-	switch operator {
-	case "+":
-		result, err := a.Add(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "-":
-		result, err := a.Sub(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "*":
-		result, err := a.Mul(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "/", "%":
-		if n, err := number(right); err == nil && n == 0 {
-			return nil, fmt.Errorf("division by zero")
-		}
-
-		if operator == "/" {
-			result, err := a.Div(b)
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		}
-
-		result, err := a.Mod(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "**":
-		if x, ok := left.(int64); ok {
-			if y, ok := right.(int64); ok && y >= 0 {
-				var result int64 = 1
-				for y > 0 {
-					if y&1 == 1 {
-						result *= x
-					}
-					x *= x
-					y >>= 1
-				}
-				return result, nil
-			}
-		}
-
-		x, err := number(left)
-		if err != nil {
-			return nil, err
-		}
-
-		y, err := number(right)
-		if err != nil {
-			return nil, err
-		}
-
-		power := math.Pow(x, y)
-		if math.IsNaN(power) || math.IsInf(power, 0) {
-			return nil, fmt.Errorf("invalid power")
-		}
-
-		if _, ok := left.(int64); ok && y >= 0 && math.Trunc(y) == y && power < math.MaxInt64 && power >= math.MinInt64 {
-			return int64(power), nil
-		}
-
-		return power, nil
-	case "==":
-		result, err := a.Eq(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "!=":
-		result, err := a.NotEq(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "<":
-		result, err := a.LessThan(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "<=":
-		result, err := a.LessThanOrEqual(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case ">":
-		result, err := a.GreaterThan(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case ">=":
-		result, err := a.GreaterThanOrEqual(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "&":
-		result, err := a.BitAnd(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "|":
-		result, err := a.BitOr(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "^":
-		result, err := a.BitXor(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "<<":
-		result, err := a.ShiftLeft(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case ">>":
-		result, err := a.ShiftRight(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	default:
-		return nil, fmt.Errorf("unsupported binary operator %q", operator)
-	}
 }
 
 func (e *executor) rangeBounds(expr *ir.RangeExpr, length int, indexed bool) (int64, int64, int64, error) {
@@ -2391,6 +2065,344 @@ func (e *executor) power(plan *unitary, exponent float64) (*unitary, error) {
 	}, nil
 }
 
+func (e *executor) readOnly(expr ir.Expr) bool {
+	switch expr := expr.(type) {
+	case *ir.Identifier:
+		sym, ok := e.env.get(expr.Name)
+		return ok && (sym.constant || sym.typ.ReadOnly)
+	case *ir.IndexExpr:
+		return e.readOnly(expr.Value)
+	default:
+		return false
+	}
+}
+
+func read(value any) any {
+	if reg, ok := value.(register); ok && reg.qubits == nil {
+		if !reg.array {
+			return *reg.clbits[0]
+		}
+
+		return reg.bits()
+	}
+
+	return value
+}
+
+func snapshot(value any) any {
+	if value, ok := value.(*array); ok {
+		items := make([]any, len(value.items))
+		for i, item := range value.items {
+			items[i] = snapshot(item.value)
+		}
+
+		return items
+	}
+
+	return read(value)
+}
+
+func number(val any) (float64, error) {
+	switch val := read(val).(type) {
+	case float64:
+		if math.IsNaN(val) || math.IsInf(val, 0) {
+			return 0, fmt.Errorf("non-finite number")
+		}
+
+		return val, nil
+	case int:
+		return float64(val), nil
+	case int64:
+		return float64(val), nil
+	case uint:
+		return float64(val), nil
+	case bool:
+		if val {
+			return 1, nil
+		}
+
+		return 0, nil
+	case []bool:
+		var n float64
+		for _, bit := range val {
+			n *= 2
+			if bit {
+				n++
+			}
+		}
+
+		return n, nil
+	default:
+		return 0, fmt.Errorf("expected a number, got %T", val)
+	}
+}
+
+func integer(val any) (int64, error) {
+	switch val := read(val).(type) {
+	case int64:
+		return val, nil
+	case int:
+		return int64(val), nil
+	case uint:
+		if val > math.MaxInt64 {
+			return 0, fmt.Errorf("integer out of range")
+		}
+
+		return int64(val), nil
+	default:
+		return 0, fmt.Errorf("expected an integer, got %T", val)
+	}
+}
+
+func boolean(val any) (bool, error) {
+	if val, ok := read(val).(bool); ok {
+		return val, nil
+	}
+
+	if bits, ok := read(val).([]bool); ok {
+		return slices.Contains(bits, true), nil
+	}
+
+	n, err := number(val)
+	return n != 0, err
+}
+
+func binary(left, right any, operator string) (any, error) {
+	left, right = read(left), read(right)
+	if operator == "&&" || operator == "||" {
+		a, err := boolean(left)
+		if err != nil {
+			return nil, err
+		}
+
+		b, err := boolean(right)
+		if err != nil {
+			return nil, err
+		}
+
+		if operator == "&&" {
+			return a && b, nil
+		}
+
+		return a || b, nil
+	}
+
+	if operator == "==" || operator == "!=" {
+		if _, ok := left.([]bool); ok {
+			if bits, ok := right.([]bool); ok {
+				return reflect.DeepEqual(left, bits) == (operator == "=="), nil
+			}
+
+			n, err := bitInteger(left.([]bool))
+			if err != nil {
+				return nil, err
+			}
+
+			left = n
+		}
+
+		if _, ok := right.([]bool); ok {
+			n, err := bitInteger(right.([]bool))
+			if err != nil {
+				return nil, err
+			}
+
+			right = n
+		}
+	}
+
+	if operator == "==" || operator == "!=" {
+		if x, ok := left.(bool); ok {
+			if _, ok := right.(bool); !ok {
+				left = int64(0)
+				if x {
+					left = int64(1)
+				}
+			}
+		}
+
+		if x, ok := right.(bool); ok {
+			if _, ok := left.(bool); !ok {
+				right = int64(0)
+				if x {
+					right = int64(1)
+				}
+			}
+		}
+	}
+
+	if _, ok := left.(uint); ok {
+		if n, ok := right.(int64); ok && n >= 0 {
+			right = uint(n)
+		}
+	}
+
+	if _, ok := right.(uint); ok {
+		if n, ok := left.(int64); ok && n >= 0 {
+			left = uint(n)
+		}
+	}
+
+	a, b := value.New(left), value.New(right)
+	switch operator {
+	case "+":
+		result, err := a.Add(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	case "-":
+		result, err := a.Sub(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	case "*":
+		result, err := a.Mul(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	case "/", "%":
+		if n, err := number(right); err == nil && n == 0 {
+			return nil, fmt.Errorf("division by zero")
+		}
+
+		if operator == "/" {
+			result, err := a.Div(b)
+			if err != nil {
+				return nil, err
+			}
+
+			return result.Value(), nil
+		}
+
+		result, err := a.Mod(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	case "**":
+		if x, ok := left.(int64); ok {
+			if y, ok := right.(int64); ok && y >= 0 {
+				var result int64 = 1
+				for y > 0 {
+					if y&1 == 1 {
+						result *= x
+					}
+					x *= x
+					y >>= 1
+				}
+				return result, nil
+			}
+		}
+
+		x, err := number(left)
+		if err != nil {
+			return nil, err
+		}
+
+		y, err := number(right)
+		if err != nil {
+			return nil, err
+		}
+
+		power := math.Pow(x, y)
+		if math.IsNaN(power) || math.IsInf(power, 0) {
+			return nil, fmt.Errorf("invalid power")
+		}
+
+		if _, ok := left.(int64); ok && y >= 0 && math.Trunc(y) == y && power < math.MaxInt64 && power >= math.MinInt64 {
+			return int64(power), nil
+		}
+
+		return power, nil
+	case "==":
+		result, err := a.Eq(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	case "!=":
+		result, err := a.NotEq(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	case "<":
+		result, err := a.LessThan(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	case "<=":
+		result, err := a.LessThanOrEqual(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	case ">":
+		result, err := a.GreaterThan(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	case ">=":
+		result, err := a.GreaterThanOrEqual(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	case "&":
+		result, err := a.BitAnd(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	case "|":
+		result, err := a.BitOr(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	case "^":
+		result, err := a.BitXor(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	case "<<":
+		result, err := a.ShiftLeft(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	case ">>":
+		result, err := a.ShiftRight(b)
+		if err != nil {
+			return nil, err
+		}
+
+		return result.Value(), nil
+	default:
+		return nil, fmt.Errorf("unsupported binary operator %q", operator)
+	}
+}
+
 func classical(val any, multiple bool) register {
 	bits, ok := val.([]bool)
 	if !ok {
@@ -2424,16 +2436,4 @@ func bitInteger(bits []bool) (uint, error) {
 	}
 
 	return n, nil
-}
-
-func (e *executor) readOnly(expr ir.Expr) bool {
-	switch expr := expr.(type) {
-	case *ir.Identifier:
-		sym, ok := e.env.get(expr.Name)
-		return ok && (sym.constant || sym.typ.ReadOnly)
-	case *ir.IndexExpr:
-		return e.readOnly(expr.Value)
-	default:
-		return false
-	}
 }
