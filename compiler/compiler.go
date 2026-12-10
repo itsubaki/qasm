@@ -1,6 +1,7 @@
-// Package compiler translates OpenQASM 3 into structured circuit IR. Expressions,
-// control flow, register broadcasting, and gate definitions are preserved for
-// later optimization or execution; compilation does not evaluate the program.
+// Package compiler translates a subset of OpenQASM 3.0 and 3.1 into structured
+// circuit IR. Expressions, control flow, register broadcasting, and gate
+// definitions are preserved for later optimization or execution; compilation
+// does not evaluate the program.
 package compiler
 
 import (
@@ -55,8 +56,9 @@ type compiler struct {
 	inLoop     bool
 }
 
-// Compile parses source and builds IR. Relative includes use the current
-// directory; CompileFile additionally supports source-relative include paths.
+// Compile parses source and builds IR. Version declarations may specify 3,
+// 3.0, or 3.1, or be omitted. Relative includes use the current directory;
+// CompileFile additionally supports source-relative include paths.
 func Compile(text string) (*ir.Circuit, error) {
 	return compile(text, ".", "")
 }
@@ -91,7 +93,7 @@ func compile(text, dir, path string) (*ir.Circuit, error) {
 	var version string
 	if program.Version() != nil {
 		version = program.Version().VersionSpecifier().GetText()
-		if version != "3" && version != "3.0" {
+		if version != "3" && version != "3.0" && version != "3.1" {
 			return nil, fmt.Errorf("OpenQASM version %q: %w", version, ErrNotSupported)
 		}
 	}

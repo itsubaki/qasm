@@ -258,6 +258,7 @@ func TestCompile(t *testing.T) {
 		{
 			name: "arrays, aliases and switch",
 			text: `
+				OPENQASM 3.1;
 				qubit[4] q;
 				let a = q[0:2] ++ q[{3, 1}];
 				bit[2] m;
@@ -271,6 +272,10 @@ func TestCompile(t *testing.T) {
 				}
 			`,
 			check: func(t *testing.T, circuit *ir.Circuit) {
+				if circuit.Version != "3.1" {
+					t.Errorf("version=%q, want=3.1", circuit.Version)
+				}
+
 				if alias := circuit.Ops[1].(*ir.Alias); len(alias.Value.(*ir.ConcatExpr).Values) != 2 {
 					t.Errorf("lost alias operands: %#v", alias)
 				}
@@ -317,6 +322,7 @@ func TestCompile(t *testing.T) {
 		{
 			name: "types and expressions",
 			text: `
+				OPENQASM 3.1;
 				output bit out;
 				duration dt = 10ns;
 				stretch st;
@@ -400,14 +406,22 @@ func TestCompile(t *testing.T) {
 func TestCompileFile_includes(t *testing.T) {
 	dir := t.TempDir()
 	cases := []struct {
-		name string
-		path string
-		want int
+		name        string
+		path        string
+		want        int
+		wantVersion string
 	}{
 		{
-			name: "source relative",
-			path: filepath.Join(dir, "main.qasm"),
-			want: 4,
+			name:        "source relative",
+			path:        filepath.Join(dir, "main.qasm"),
+			want:        4,
+			wantVersion: "3",
+		},
+		{
+			name:        "OpenQASM 3.1",
+			path:        filepath.Join(dir, "main31.qasm"),
+			want:        4,
+			wantVersion: "3.1",
 		},
 		{
 			name: "absolute include",
@@ -423,6 +437,10 @@ func TestCompileFile_includes(t *testing.T) {
 		{
 			name: "main.qasm",
 			text: `OPENQASM 3; include "lib/gates.inc"; qubit q; h q;`,
+		},
+		{
+			name: "main31.qasm",
+			text: `OPENQASM 3.1; include "lib/gates.inc"; qubit q; h q;`,
 		},
 		{
 			name: "lib/gates.inc",
@@ -457,6 +475,10 @@ func TestCompileFile_includes(t *testing.T) {
 
 		if got := len(circuit.Ops); got != c.want {
 			t.Errorf("%s: got=%d operations, want=%d", c.name, got, c.want)
+		}
+
+		if circuit.Version != c.wantVersion {
+			t.Errorf("%s: version=%q, want=%q", c.name, circuit.Version, c.wantVersion)
 		}
 	}
 }
@@ -634,6 +656,16 @@ func TestCompile_invalidUnsupported(t *testing.T) {
 			want: compiler.ErrNotSupported,
 		},
 		{
+			name: "future minor version",
+			text: `OPENQASM 3.2;`,
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "future major version",
+			text: `OPENQASM 4.0;`,
+			want: compiler.ErrNotSupported,
+		},
+		{
 			name: "pragma",
 			text: `pragma custom`,
 			want: compiler.ErrNotSupported,
@@ -646,6 +678,16 @@ func TestCompile_invalidUnsupported(t *testing.T) {
 		{
 			name: "annotation",
 			text: "@custom\nqubit q;",
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "OpenQASM 3.1 delay",
+			text: `OPENQASM 3.1; delay[10ns] $0;`,
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "OpenQASM 3.1 extern",
+			text: `OPENQASM 3.1; extern f(int) -> int;`,
 			want: compiler.ErrNotSupported,
 		},
 	}
