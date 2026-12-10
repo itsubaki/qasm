@@ -84,14 +84,15 @@ type array struct {
 }
 
 type state struct {
-	result         *Result
-	clbits         []*bool
-	resolvedClbits map[string][]*bool
-	inputs         map[string]any
-	maxQubits      int
-	maxSteps       uint64
-	steps          uint64
-	rand           func() float64
+	result                   *Result
+	clbits                   []*bool
+	resolvedClbits           map[string][]*bool
+	inputs                   map[string]any
+	maxQubits                int
+	maxFractionalPowerQubits int
+	maxSteps                 uint64
+	steps                    uint64
+	rand                     func() float64
 }
 
 type executor struct {
@@ -104,7 +105,8 @@ type executor struct {
 // Execute evaluates a structured or resolved circuit on a fresh state-vector
 // simulator without modifying circuit. Each call starts with zeroed registers.
 // Complex values, timing types, and explicit gate durations are unsupported.
-// Fractional powers use principal eigenphases and at most 10 local qubits;
+// Fractional powers use principal eigenphases and default to at most 10 local
+// qubits, configurable with WithMaxFractionalPowerQubits;
 // inverse and integer powers execute the original instructions directly.
 func Execute(circuit *ir.Circuit, options ...Option) (*Result, error) {
 	if err := ir.Validate(circuit); err != nil {
@@ -136,8 +138,9 @@ func newExecutor(options ...Option) *executor {
 	e := &executor{
 		env: newScope(nil),
 		state: &state{
-			result:         result,
-			resolvedClbits: make(map[string][]*bool),
+			result:                   result,
+			resolvedClbits:           make(map[string][]*bool),
+			maxFractionalPowerQubits: 10,
 		},
 	}
 
@@ -2343,8 +2346,8 @@ func (e *executor) power(plan *unitary, exponent float64) (*unitary, error) {
 	qubits := plan.qubits()
 	// Fractional composite powers require a dense local matrix, unlike
 	// ordinary execution, which applies each instruction to the state vector.
-	if len(qubits) > 10 {
-		return nil, fmt.Errorf("fractional power supports at most 10 local qubits")
+	if limit := e.state.maxFractionalPowerQubits; limit > 0 && len(qubits) > limit {
+		return nil, fmt.Errorf("fractional power supports at most %d local qubits", limit)
 	}
 
 	indices := make(map[q.Qubit]q.Qubit)

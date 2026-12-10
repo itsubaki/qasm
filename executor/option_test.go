@@ -3,6 +3,7 @@ package executor_test
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/itsubaki/qasm/compiler"
@@ -167,5 +168,49 @@ func TestWithMaxQubits_invalid(t *testing.T) {
 		if _, err := executor.Execute(circuit, executor.WithMaxQubits(c.limit)); !errors.Is(err, c.want) {
 			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
 		}
+	}
+}
+
+func TestWithMaxFractionalPowerQubits(t *testing.T) {
+	cases := []struct {
+		name    string
+		power   string
+		options []executor.Option
+		want    string
+	}{
+		{name: "default", power: "0.5"},
+		{name: "at limit", power: "0.5", options: []executor.Option{executor.WithMaxFractionalPowerQubits(2)}},
+		{name: "over limit", power: "0.5", options: []executor.Option{executor.WithMaxFractionalPowerQubits(1)}, want: "at most 1 local qubits"},
+		{name: "zero limit", power: "0.5", options: []executor.Option{executor.WithMaxFractionalPowerQubits(0)}},
+		{name: "negative limit", power: "0.5", options: []executor.Option{executor.WithMaxFractionalPowerQubits(-1)}},
+		{name: "raised limit", power: "0.5", options: []executor.Option{executor.WithMaxFractionalPowerQubits(1), executor.WithMaxFractionalPowerQubits(2)}},
+		{name: "integer power", power: "2", options: []executor.Option{executor.WithMaxFractionalPowerQubits(1)}},
+		{name: "negative integer power", power: "-1", options: []executor.Option{executor.WithMaxFractionalPowerQubits(1)}},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			// Only two of the three allocated qubits participate in the power.
+			circuit, err := compiler.Compile(fmt.Sprintf(`gate g a,b { U(pi,0,pi) a; U(pi,0,pi) b; }
+				qubit[3] q; pow(%s) @ g q[0],q[1];`, c.power))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, session := range []bool{false, true} {
+				if session {
+					_, err = executor.NewSession(c.options...).Execute(circuit)
+				} else {
+					_, err = executor.Execute(circuit, c.options...)
+				}
+				if c.want == "" {
+					if err != nil {
+						t.Errorf("session=%v: %v", session, err)
+					}
+				} else if err == nil || !strings.Contains(err.Error(), c.want) {
+					t.Errorf("session=%v: got=%v, want=%q", session, err, c.want)
+				}
+			}
+		})
 	}
 }

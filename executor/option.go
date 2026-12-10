@@ -10,6 +10,14 @@ func WithMaxQubits(n int) Option {
 	}
 }
 
+// WithMaxFractionalPowerQubits limits the local qubits in dense matrices for
+// fractional gate powers. The default is 10. Non-positive values leave it unlimited.
+func WithMaxFractionalPowerQubits(n int) Option {
+	return func(e *executor) {
+		e.state.maxFractionalPowerQubits = n
+	}
+}
+
 // WithMaxSteps limits executed operations, loop iterations, and gate applications.
 // Zero leaves execution unlimited.
 func WithMaxSteps(n uint64) Option {
