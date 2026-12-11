@@ -1576,6 +1576,28 @@ func TestExecute_gates(t *testing.T) {
 			},
 		},
 		{
+			name: "controlled fractional swap with nonadjacent targets",
+			text: `qubit[3] q; h q[1]; x q[2];
+				ctrl @ pow(0.5) @ swap q[1],q[2],q[0];`,
+			want: []complex128{
+				1: complex(1/math.Sqrt2, 0),
+				3: complex(1, 1) / complex(2*math.Sqrt2, 0),
+				6: complex(1, -1) / complex(2*math.Sqrt2, 0),
+				7: 0,
+			},
+		},
+		{
+			name: "negative controlled fractional swap with nonadjacent targets",
+			text: `qubit[3] q; h q[1]; x q[2];
+				negctrl @ pow(0.5) @ swap q[1],q[2],q[0];`,
+			want: []complex128{
+				1: complex(1, 1) / complex(2*math.Sqrt2, 0),
+				3: complex(1/math.Sqrt2, 0),
+				4: complex(1, -1) / complex(2*math.Sqrt2, 0),
+				7: 0,
+			},
+		},
+		{
 			name: "modifier order",
 			text: `qubit q; x q; inv @ pow(0.5) @ z q;`,
 			want: []complex128{
@@ -1639,6 +1661,23 @@ func TestExecute_gates(t *testing.T) {
 			},
 		},
 		{
+			name: "zero qubits fractional phase",
+			text: `pow(0.5) @ gphase(pi/2);`,
+			want: []complex128{
+				cmplx.Exp(1i * math.Pi / 4),
+			},
+		},
+		{
+			name: "global phase on entangled state",
+			text: `qubit[2] q; h q[0]; cx q[0],q[1]; gphase(pi/2);`,
+			want: []complex128{
+				complex(0, 1/math.Sqrt2),
+				0,
+				0,
+				complex(0, 1/math.Sqrt2),
+			},
+		},
+		{
 			name: "empty register",
 			text: `qubit[0] q; x q; bit[0] m = measure q; reset q;`,
 			want: []complex128{
@@ -1666,6 +1705,95 @@ func TestExecute_gates(t *testing.T) {
 			want: []complex128{
 				0,
 				1,
+			},
+		},
+		{
+			name: "composite with controls and phase",
+			text: `gate g a,b,c {
+				h a;
+				ctrl @ x a,c;
+				negctrl @ x c,b;
+				ctrl @ gphase(pi/2) a;
+				swap b,c;
+			}
+			qubit[3] q; g q[0],q[1],q[2];`,
+			want: []complex128{
+				0,
+				complex(1/math.Sqrt2, 0),
+				0,
+				0,
+				0,
+				0,
+				complex(0, 1/math.Sqrt2),
+				0,
+			},
+		},
+		{
+			name: "inherited control with nonadjacent targets and controlled swap",
+			text: `gate g a,b,c {
+				h a;
+				ctrl @ x a,c;
+				negctrl @ x c,b;
+				ctrl @ gphase(pi/2) a;
+				swap b,c;
+			}
+			qubit[4] q; h q[3]; ctrl @ g q[3],q[2],q[0],q[1];`,
+			want: []complex128{
+				0:  complex(1/math.Sqrt2, 0),
+				5:  0.5,
+				11: 0.5i,
+				15: 0,
+			},
+		},
+		{
+			name: "fractional composite matrix with remapped targets",
+			text: `gate g a,b {
+				h a;
+				cx a,b;
+				gphase(pi/2);
+				swap a,b;
+				negctrl @ x a,b;
+			}
+			qubit[4] q;
+			pow(0.5) @ g q[3],q[1];
+			pow(0.5) @ g q[3],q[1];`,
+			want: []complex128{
+				4:  complex(0, 1/math.Sqrt2),
+				5:  complex(0, 1/math.Sqrt2),
+				15: 0,
+			},
+		},
+		{
+			name: "inverse and repeated swap",
+			text: `qubit[3] q; x q[2];
+			inv @ swap q[2],q[0];
+			pow(2) @ swap q[0],q[2];`,
+			want: []complex128{
+				4: 1,
+				7: 0,
+			},
+		},
+		{
+			name: "mixed controls with multiple negative controls in superposition",
+			text: `qubit[4] q; h q[0]; h q[2]; x q[3];
+				ctrl @ negctrl(2) @ y q[3],q[2],q[0],q[1];`,
+			want: []complex128{
+				3:  0.5,
+				5:  0.5i,
+				9:  0.5,
+				11: 0.5,
+				15: 0,
+			},
+		},
+		{
+			name: "negative control restored between decomposed swap gates",
+			text: `qubit[3] q; h q[0]; x q[1];
+				negctrl @ swap q[0],q[2],q[1];
+				p(pi/2) q[0];`,
+			want: []complex128{
+				1: complex(1/math.Sqrt2, 0),
+				6: complex(0, 1/math.Sqrt2),
+				7: 0,
 			},
 		},
 	}
@@ -3534,6 +3662,18 @@ func TestExecute_controlledGphase(t *testing.T) {
 			text: `ctrl @ negctrl @ gphase(pi/2) q[0], q[1];`,
 			active: func(i int) bool {
 				return i&0b110 == 0b100
+			},
+		},
+		{
+			text: `negctrl @ ctrl @ gphase(pi/2) q[2], q[0];`,
+			active: func(i int) bool {
+				return i&0b101 == 0b100
+			},
+		},
+		{
+			text: `negctrl(2) @ gphase(pi/2) q[2], q[0];`,
+			active: func(i int) bool {
+				return i&0b101 == 0
 			},
 		},
 		{

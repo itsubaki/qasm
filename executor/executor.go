@@ -1967,8 +1967,7 @@ func (e *executor) emit(plan *unitary) error {
 		return nil
 	}
 
-	qsim := e.state.result.Q
-	return plan.apply(qsim.Amplitude(), qsim.NumQubits(), nil, e.tick)
+	return plan.apply(e.state.result.Q, nil, e.tick)
 }
 
 func (e *executor) gateCall(op *ir.GateCall) error {
@@ -2263,14 +2262,16 @@ func (e *executor) power(plan *unitary, exponent float64) (*unitary, error) {
 	local := plan.remap(indices)
 	dim := 1 << len(qubits)
 	m := matrix.Zero(dim, dim)
+	qsim := q.New()
 	for col := range dim {
 		amplitude := make([]complex128, dim)
 		amplitude[col] = 1
-		if err := local.apply(amplitude, len(qubits), nil, e.tick); err != nil {
+		qsim.Qubit().Set(vector.New(amplitude...))
+		if err := local.apply(qsim, nil, e.tick); err != nil {
 			return nil, err
 		}
 
-		for row, value := range amplitude {
+		for row, value := range qsim.Amplitude() {
 			m.Set(row, col, value)
 		}
 	}

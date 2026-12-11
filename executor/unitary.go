@@ -51,7 +51,7 @@ func (u *unitary) qubits() []q.Qubit {
 	return slices.Compact(out)
 }
 
-func (u *unitary) apply(amplitude []complex128, numQubits int, inherited []ir.Control, tick func() error) error {
+func (u *unitary) apply(qsim *q.Q, inherited []ir.Control, tick func() error) error {
 	controls := append(slices.Clone(inherited), u.controls...)
 	for range u.repeat {
 		if err := tick(); err != nil {
@@ -60,7 +60,7 @@ func (u *unitary) apply(amplitude []complex128, numQubits int, inherited []ir.Co
 
 		if u.matrix == nil {
 			for _, child := range u.body {
-				if err := child.apply(amplitude, numQubits, controls, tick); err != nil {
+				if err := child.apply(qsim, controls, tick); err != nil {
 					return err
 				}
 			}
@@ -68,46 +68,18 @@ func (u *unitary) apply(amplitude []complex128, numQubits int, inherited []ir.Co
 			continue
 		}
 
-		var targetMask, controlMask, controlValue int
-		for _, target := range u.targets {
-			targetMask |= 1 << (numQubits - 1 - int(target))
-		}
-
-		for _, control := range controls {
-			mask := 1 << (numQubits - 1 - int(control.Qubit))
-			controlMask |= mask
-			if !control.Negative {
-				controlValue |= mask
+		ids := make([]q.Qubit, len(controls))
+		for i, control := range controls {
+			ids[i] = q.Qubit(control.Qubit)
+			if control.Negative {
+				qsim.X(ids[i])
 			}
 		}
 
-		dim := u.matrix.Rows
-		offsets := make([]int, dim)
-		for i := range dim {
-			for j, target := range u.targets {
-				if i&(1<<(len(u.targets)-1-j)) != 0 {
-					offsets[i] |= 1 << (numQubits - 1 - int(target))
-				}
-			}
-		}
-
-		input := make([]complex128, dim)
-		for base := range amplitude {
-			if base&targetMask != 0 || base&controlMask != controlValue {
-				continue
-			}
-
-			for i, offset := range offsets {
-				input[i] = amplitude[base|offset]
-			}
-
-			for i, offset := range offsets {
-				var result complex128
-				for j, value := range input {
-					result += u.matrix.At(i, j) * value
-				}
-
-				amplitude[base|offset] = result
+		qsim.ControlledApply(u.matrix, ids, u.targets)
+		for i, control := range controls {
+			if control.Negative {
+				qsim.X(ids[i])
 			}
 		}
 	}
@@ -174,12 +146,24 @@ func primitive(name string, params []float64, targets []q.Qubit) (*unitary, erro
 	}
 
 	if name == "swap" {
-		m = matrix.New(
-			[]complex128{1, 0, 0, 0},
-			[]complex128{0, 0, 1, 0},
-			[]complex128{0, 1, 0, 0},
-			[]complex128{0, 0, 0, 1},
-		)
+		u := &unitary{
+			repeat: 1,
+		}
+
+		for _, pair := range [][]q.Qubit{
+			{targets[0], targets[1]},
+			{targets[1], targets[0]},
+			{targets[0], targets[1]},
+		} {
+			child, err := primitive("cx", nil, pair)
+			if err != nil {
+				return nil, err
+			}
+
+			u.body = append(u.body, child)
+		}
+
+		return u, nil
 	} else if name == "cu" {
 		u, err := primitive("U", params[:3], targets[1:])
 		if err != nil {
@@ -192,6 +176,7 @@ func primitive(name string, params []float64, targets []q.Qubit) (*unitary, erro
 				Qubit: ir.Qubit(targets[0]),
 			},
 		}
+
 		return u, nil
 	} else if numTargets > 1 {
 		base, count := name[1:], 1
