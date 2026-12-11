@@ -55,41 +55,10 @@ type Result struct {
 	Names []string
 }
 
-func (r *Result) clone() *Result {
-	next := *r
-	next.Q = r.Q.Clone()
-	// Binding snapshots are rebuilt by executor.result after execution.
-	next.Qubits = make(map[string][]q.Qubit)
-	next.Clbits = make(map[string][]bool)
-	next.Variables = make(map[string]any)
-	next.HardwareQubits = maps.Clone(r.HardwareQubits)
-	next.QubitOrder = slices.Clone(r.QubitOrder)
-	return &next
-}
-
 type binding struct {
 	value    any
 	typ      ir.Type
 	constant bool
-}
-
-func (b *binding) clone(c *cloner) *binding {
-	if sym, ok := c.bindings[b]; ok {
-		return sym
-	}
-
-	next := *b
-	c.bindings[b] = &next
-	switch value := b.value.(type) {
-	case register:
-		next.value = value.clone(c)
-	case *array:
-		next.value = value.clone(c)
-	case *definition:
-		next.value = value.clone(c)
-	}
-
-	return &next
 }
 
 type definition struct {
@@ -98,29 +67,10 @@ type definition struct {
 	env      *scope
 }
 
-func (d *definition) clone(c *cloner) *definition {
-	next := *d
-	next.env = d.env.clone(c)
-	return &next
-}
-
 type register struct {
 	qubits []q.Qubit
 	clbits []*bool
 	array  bool
-}
-
-func (r register) clone(c *cloner) register {
-	next := r
-	next.qubits = slices.Clone(r.qubits)
-	if r.clbits != nil {
-		next.clbits = make([]*bool, len(r.clbits))
-		for i, cell := range r.clbits {
-			next.clbits[i] = c.cell(cell)
-		}
-	}
-
-	return next
 }
 
 type arraySelection struct {
@@ -183,24 +133,6 @@ func (a *array) selectIndices(selections []arraySelection) *binding {
 	}
 }
 
-func (a *array) clone(c *cloner) *array {
-	if next, ok := c.arrays[a]; ok {
-		return next
-	}
-
-	next := &array{
-		typ:   a.typ,
-		items: make([]*binding, len(a.items)),
-	}
-
-	c.arrays[a] = next
-	for i, sym := range a.items {
-		next.items[i] = sym.clone(c)
-	}
-
-	return next
-}
-
 type state struct {
 	result                   *Result
 	clbits                   []*bool
@@ -213,41 +145,9 @@ type state struct {
 	rand                     func() float64
 }
 
-func (s *state) clone(c *cloner) *state {
-	next := *s
-	next.result = s.result.clone()
-	next.clbits = make([]*bool, len(s.clbits))
-	next.resolvedClbits = make(map[string][]*bool)
-
-	for i, cell := range s.clbits {
-		next.clbits[i] = c.cell(cell)
-	}
-
-	return &next
-}
-
 type scope struct {
 	outer   *scope
 	symbols map[string]*binding
-}
-
-func (s *scope) clone(c *cloner) *scope {
-	if s == nil {
-		return nil
-	}
-
-	if scope, ok := c.scopes[s]; ok {
-		return scope
-	}
-
-	next := newScope(nil)
-	c.scopes[s] = next
-	next.outer = s.outer.clone(c)
-	for name, sym := range s.symbols {
-		next.symbols[name] = sym.clone(c)
-	}
-
-	return next
 }
 
 func (s *scope) get(name string) (*binding, bool) {
@@ -286,17 +186,7 @@ type executor struct {
 }
 
 func (e *executor) clone() *executor {
-	c := &cloner{
-		cells:    make(map[*bool]*bool),
-		bindings: make(map[*binding]*binding),
-		arrays:   make(map[*array]*array),
-		scopes:   make(map[*scope]*scope),
-	}
-
-	next := *e
-	next.state = e.state.clone(c)
-	next.env = e.env.clone(c)
-	return &next
+	return newCloner().executor(e)
 }
 
 // Execute evaluates a structured or resolved circuit on a fresh state-vector
