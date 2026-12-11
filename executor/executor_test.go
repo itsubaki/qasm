@@ -1786,7 +1786,7 @@ func TestExecute_gates(t *testing.T) {
 			},
 		},
 		{
-			name: "negative control restored between decomposed swap gates",
+			name: "negative controlled swap preserves control state",
 			text: `qubit[3] q; h q[0]; x q[1];
 				negctrl @ swap q[0],q[2],q[1];
 				p(pi/2) q[0];`,

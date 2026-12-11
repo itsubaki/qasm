@@ -146,24 +146,7 @@ func primitive(name string, params []float64, targets []q.Qubit) (*unitary, erro
 	}
 
 	if name == "swap" {
-		u := &unitary{
-			repeat: 1,
-		}
-
-		for _, pair := range [][]q.Qubit{
-			{targets[0], targets[1]},
-			{targets[1], targets[0]},
-			{targets[0], targets[1]},
-		} {
-			child, err := primitive("cx", nil, pair)
-			if err != nil {
-				return nil, err
-			}
-
-			u.body = append(u.body, child)
-		}
-
-		return u, nil
+		m = gate.Swap(2, 0, 1)
 	} else if name == "cu" {
 		u, err := primitive("U", params[:3], targets[1:])
 		if err != nil {
