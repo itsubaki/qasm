@@ -73,7 +73,7 @@ type binding struct {
 	constant bool
 }
 
-func (b *binding) clone(c *cloneContext) *binding {
+func (b *binding) clone(c *cloner) *binding {
 	if sym, ok := c.bindings[b]; ok {
 		return sym
 	}
@@ -98,7 +98,7 @@ type definition struct {
 	env      *scope
 }
 
-func (d *definition) clone(c *cloneContext) *definition {
+func (d *definition) clone(c *cloner) *definition {
 	next := *d
 	next.env = d.env.clone(c)
 	return &next
@@ -110,7 +110,7 @@ type register struct {
 	array  bool
 }
 
-func (r register) clone(c *cloneContext) register {
+func (r register) clone(c *cloner) register {
 	next := r
 	next.qubits = slices.Clone(r.qubits)
 	if r.clbits != nil {
@@ -183,7 +183,7 @@ func (a *array) selectIndices(selections []arraySelection) *binding {
 	}
 }
 
-func (a *array) clone(c *cloneContext) *array {
+func (a *array) clone(c *cloner) *array {
 	if next, ok := c.arrays[a]; ok {
 		return next
 	}
@@ -213,7 +213,7 @@ type state struct {
 	rand                     func() float64
 }
 
-func (s *state) clone(c *cloneContext) *state {
+func (s *state) clone(c *cloner) *state {
 	next := *s
 	next.result = s.result.clone()
 	next.clbits = make([]*bool, len(s.clbits))
@@ -231,7 +231,7 @@ type scope struct {
 	symbols map[string]*binding
 }
 
-func (s *scope) clone(c *cloneContext) *scope {
+func (s *scope) clone(c *cloner) *scope {
 	if s == nil {
 		return nil
 	}
@@ -286,7 +286,7 @@ type executor struct {
 }
 
 func (e *executor) clone() *executor {
-	c := &cloneContext{
+	c := &cloner{
 		cells:    make(map[*bool]*bool),
 		bindings: make(map[*binding]*binding),
 		arrays:   make(map[*array]*array),
