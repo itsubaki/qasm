@@ -1,16 +1,31 @@
-package visitor_test
+package executor_test
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
 	"github.com/itsubaki/q/math/epsilon"
 	"github.com/itsubaki/q/math/matrix"
 	"github.com/itsubaki/q/quantum/gate"
-	"github.com/itsubaki/qasm/visitor"
+	"github.com/itsubaki/qasm/executor"
 )
 
-func TestPow2x2(t *testing.T) {
+func ExamplePow() {
+	root, err := executor.Pow(gate.X(), 0.5)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	squared := root.MatMul(root)
+	fmt.Println(squared.Equal(gate.X()))
+
+	// Output:
+	// true
+}
+
+func TestPow(t *testing.T) {
 	cases := []struct {
 		in   *matrix.Matrix
 		p    float64
@@ -46,8 +61,14 @@ func TestPow2x2(t *testing.T) {
 			in: gate.X(),
 			p:  0.5,
 			want: gate.New(
-				[]complex128{complex(0.5, 0.5), complex(0.5, -0.5)},
-				[]complex128{complex(0.5, -0.5), complex(0.5, 0.5)},
+				[]complex128{
+					complex(0.5, 0.5),
+					complex(0.5, -0.5),
+				},
+				[]complex128{
+					complex(0.5, -0.5),
+					complex(0.5, 0.5),
+				},
 			),
 		},
 		{
@@ -59,13 +80,13 @@ func TestPow2x2(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		if got := visitor.Pow2x2(c.in, c.p); !got.Equal(c.want) {
+		if got := mustPow(t, c.in, c.p); !got.Equal(c.want) {
 			t.Errorf("got=%v, want=%v", got, c.want)
 		}
 	}
 }
 
-func TestPow2x2_compose(t *testing.T) {
+func TestPow_compose(t *testing.T) {
 	cases := []struct {
 		in *matrix.Matrix
 		a  float64
@@ -125,15 +146,16 @@ func TestPow2x2_compose(t *testing.T) {
 
 	for _, c := range cases {
 		// U^a * U^b = U^(a+b)
-		a := visitor.Pow2x2(c.in, c.a)
-		b := visitor.Pow2x2(c.in, c.b)
-		if ab := visitor.Pow2x2(c.in, c.a+c.b); !a.MatMul(b).Equal(ab) {
+		a := mustPow(t, c.in, c.a)
+		b := mustPow(t, c.in, c.b)
+
+		if ab := mustPow(t, c.in, c.a+c.b); !a.MatMul(b).Equal(ab) {
 			t.Fatalf("a=%v b=%v", c.a, c.b)
 		}
 	}
 }
 
-func FuzzPow2x2(f *testing.F) {
+func FuzzPow(f *testing.F) {
 	cases := []struct {
 		p      float64
 		theta  float64
@@ -183,18 +205,28 @@ func FuzzPow2x2(f *testing.F) {
 			return
 		}
 
+		p = math.Mod(p, 4)
 		theta = math.Mod(theta, math.Pi)
-
 		phi = math.Mod(phi, 2*math.Pi)
-
 		lambda = math.Mod(lambda, 2*math.Pi)
-
 		u := gate.U(theta, phi, lambda)
+		up := mustPow(t, u, p)
 
-		up := visitor.Pow2x2(u, p)
-
-		if back := visitor.Pow2x2(up, 1/p); !back.Equal(u) {
+		if inverse := mustPow(t, u, -p); !up.
+			MatMul(inverse).
+			Equal(matrix.Identity(2)) {
 			t.Errorf("p=%v, theta=%v, phi=%v, lambda=%v", p, theta, phi, lambda)
 		}
 	})
+}
+
+func mustPow(t *testing.T, u *matrix.Matrix, p float64) *matrix.Matrix {
+	t.Helper()
+
+	got, err := executor.Pow(u, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return got
 }

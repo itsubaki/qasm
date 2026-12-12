@@ -1,0 +1,841 @@
+package compiler_test
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/itsubaki/qasm/compiler"
+	"github.com/itsubaki/qasm/ir"
+)
+
+func ExampleCompile() {
+	circuit, err := compiler.Compile(`qubit q; bit m = measure q; if (m) { reset q; }`)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	for _, op := range circuit.Ops {
+		fmt.Printf("%T\n", op)
+	}
+
+	// Output:
+	// *ir.Declaration
+	// *ir.Declaration
+	// *ir.If
+}
+
+func TestCompile(t *testing.T) {
+	cases := []struct {
+		name  string
+		text  string
+		want  *ir.Circuit
+		check func(*testing.T, *ir.Circuit)
+	}{
+		{
+			name: "feedback",
+			text: `
+				OPENQASM 3.0;
+				qubit q;
+				bit m = measure q;
+				if (m) { U(pi, 0, pi) q; } else { reset q; }
+				while (m) {
+					m = measure q;
+					if (!m) { break; }
+					continue;
+				}
+				end;
+			`,
+			want: &ir.Circuit{
+				Version: "3.0",
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "q",
+						Type: ir.Type{
+							Kind: "qubit",
+						},
+					},
+					&ir.Declaration{
+						Name: "m",
+						Type: ir.Type{
+							Kind: "bit",
+						},
+						Value: &ir.MeasureExpr{
+							Operand: &ir.Identifier{
+								Name: "q",
+							},
+						},
+					},
+					&ir.If{
+						Condition: &ir.Identifier{
+							Name: "m",
+						},
+						Then: []ir.Op{
+							&ir.GateCall{
+								Name: "U",
+								Params: []ir.Expr{
+									&ir.Identifier{
+										Name: "pi",
+									},
+									&ir.Literal{
+										Value: int64(0),
+									},
+									&ir.Identifier{
+										Name: "pi",
+									},
+								},
+								Operands: []ir.Expr{
+									&ir.Identifier{
+										Name: "q",
+									},
+								},
+							},
+						},
+						Else: []ir.Op{
+							&ir.Reset{
+								Operand: &ir.Identifier{
+									Name: "q",
+								},
+							},
+						},
+					},
+					&ir.While{
+						Condition: &ir.Identifier{
+							Name: "m",
+						},
+						Body: []ir.Op{
+							&ir.Assignment{
+								Target: &ir.Identifier{
+									Name: "m",
+								},
+								Operator: "=",
+								Value: &ir.MeasureExpr{
+									Operand: &ir.Identifier{
+										Name: "q",
+									},
+								},
+							},
+							&ir.If{
+								Condition: &ir.UnaryExpr{
+									Operator: "!",
+									Value: &ir.Identifier{
+										Name: "m",
+									},
+								},
+								Then: []ir.Op{
+									&ir.Break{},
+								},
+							},
+							&ir.Continue{},
+						},
+					},
+					&ir.End{},
+				},
+			},
+		},
+		{
+			name: "gate modifiers",
+			text: `
+				gate g(theta) a, b {
+					U(theta, 0, pi) a;
+					ctrl @ U(pi, 0, pi) a, b;
+					gphase(-theta/2);
+					barrier a, b;
+				}
+				qubit[3] q;
+				pow(0.5) @ ctrl @ inv @ g(pi/2) q[0], q[1], q[2];
+				pow(2) @ negctrl @ U(pi, 0, pi) q[0], q[1];
+			`,
+			check: func(t *testing.T, circuit *ir.Circuit) {
+				definition := circuit.Ops[0].(*ir.GateDefinition)
+				if definition.Name != "g" || len(definition.Body) != 4 || !reflect.DeepEqual(definition.Qubits, []string{"a", "b"}) {
+					t.Fatalf("unexpected gate definition: %#v", definition)
+				}
+
+				if got := definition.Body[0].(*ir.GateCall).Params[0]; !reflect.DeepEqual(got, &ir.Identifier{
+					Name: "theta",
+				}) {
+					t.Errorf("resolved gate parameter prematurely: %#v", got)
+				}
+
+				call := circuit.Ops[2].(*ir.GateCall)
+				if want := []ir.GateModifier{
+					{
+						Kind: ir.Pow,
+						Argument: &ir.Literal{
+							Value: 0.5,
+						},
+					},
+					{
+						Kind: ir.Ctrl,
+						Argument: &ir.Literal{
+							Value: int64(1),
+						},
+					},
+					{
+						Kind: ir.Inv,
+					},
+				}; !reflect.DeepEqual(call.Modifiers, want) {
+					t.Errorf("modifiers=%#v, want=%#v", call.Modifiers, want)
+				}
+
+				if len(call.Operands) != 3 || call.Operands[2].(*ir.IndexExpr).Indices[0].(*ir.Literal).Value != int64(2) {
+					t.Errorf("unexpected operands: %#v", call.Operands)
+				}
+
+				if negative := circuit.Ops[3].(*ir.GateCall); negative.Modifiers[0].Kind != ir.Pow || negative.Modifiers[1].Kind != ir.NegCtrl {
+					t.Errorf("changed modifier order: %#v", negative.Modifiers)
+				}
+			},
+		},
+		{
+			name: "preserves expressions and loops",
+			text: `
+				input uint n;
+				qubit[1<<40] q;
+				float theta = pi/4 * sqrt(float(n));
+				for int i in [n:-1:0] {
+					pow(theta) @ U(theta, 0, 0) q[i];
+				}
+				while (true) { continue; }
+			`,
+			check: func(t *testing.T, circuit *ir.Circuit) {
+				if len(circuit.Qubits) != 0 || len(circuit.Ops) != 5 {
+					t.Fatalf("program was allocated or unrolled: %#v", circuit)
+				}
+
+				if circuit.Ops[1].(*ir.Declaration).Type.Size.(*ir.BinaryExpr).Operator != "<<" {
+					t.Error("register size was evaluated")
+				}
+
+				loop := circuit.Ops[3].(*ir.For)
+				if loop.Variable != "i" || len(loop.Body) != 1 {
+					t.Fatalf("unexpected loop: %#v", loop)
+				}
+
+				if bounds := loop.Iterable.(*ir.RangeExpr); bounds.Start.(*ir.Identifier).Name != "n" || bounds.Step.(*ir.UnaryExpr).Operator != "-" {
+					t.Errorf("changed range: %#v", bounds)
+				}
+
+				if gate := loop.Body[0].(*ir.GateCall); gate.Modifiers[0].Argument.(*ir.Identifier).Name != "theta" || gate.Operands[0].(*ir.IndexExpr).Indices[0].(*ir.Identifier).Name != "i" {
+					t.Errorf("lost runtime expressions: %#v", gate)
+				}
+			},
+		},
+		{
+			name: "functions and scope",
+			text: `
+				def first(qubit[2] q) -> bit { return later(q[0]); }
+				def later(qubit q) -> bit { return measure q; }
+				qubit[2] q;
+				bit b = first(q);
+				{ int n = 2; for int i in {0, 1} { reset q[i]; } }
+			`,
+			check: func(t *testing.T, circuit *ir.Circuit) {
+				first := circuit.Ops[0].(*ir.FunctionDefinition)
+				if first.ReturnType.Kind != "bit" || first.Params[0].Type.Kind != "qubit" {
+					t.Errorf("unexpected signature: %#v", first)
+				}
+
+				if first.Body[0].(*ir.Return).Value.(*ir.CallExpr).Name != "later" {
+					t.Error("function call was expanded")
+				}
+
+				if _, ok := circuit.Ops[1].(*ir.FunctionDefinition).Body[0].(*ir.Return).Value.(*ir.MeasureExpr); !ok {
+					t.Error("lost measurement return")
+				}
+
+				if _, ok := circuit.Ops[4].(*ir.Block); !ok {
+					t.Error("lost lexical block")
+				}
+			},
+		},
+		{
+			name: "recursive function in single statement body",
+			text: `if (true) def f(int n) -> int { return f(n); }`,
+			check: func(t *testing.T, circuit *ir.Circuit) {
+				function := circuit.Ops[0].(*ir.If).Then[0].(*ir.FunctionDefinition)
+				if call := function.Body[0].(*ir.Return).Value.(*ir.CallExpr); call.Name != "f" || len(call.Args) != 1 {
+					t.Errorf("lost recursive call: %#v", call)
+				}
+			},
+		},
+		{
+			name: "arrays, aliases and switch",
+			text: `
+				OPENQASM 3.1;
+				qubit[4] q;
+				let a = q[0:2] ++ q[{3, 1}];
+				bit[2] m;
+				measure q[0:1] -> m;
+				array[int[32], 2, 2] data = {{1, 2}, {3, 4}};
+				int x = 0b10 + 0o2 + 0x2;
+				x <<= 1;
+				switch (int(m)) {
+					case 0, 1 { barrier a; }
+					default { reset q[0]; }
+				}
+			`,
+			check: func(t *testing.T, circuit *ir.Circuit) {
+				if circuit.Version != "3.1" {
+					t.Errorf("version=%q, want=3.1", circuit.Version)
+				}
+
+				if alias := circuit.Ops[1].(*ir.Alias); len(alias.Value.(*ir.ConcatExpr).Values) != 2 {
+					t.Errorf("lost alias operands: %#v", alias)
+				}
+
+				if measurement := circuit.Ops[3].(*ir.Assignment); measurement.Target.(*ir.Identifier).Name != "m" || measurement.Value.(*ir.MeasureExpr).Operand.(*ir.IndexExpr).Indices[0].(*ir.RangeExpr).Stop.(*ir.Literal).Value != int64(1) {
+					t.Errorf("lost measurement operands: %#v", measurement)
+				}
+
+				if array := circuit.Ops[4].(*ir.Declaration); array.Type.Element.Kind != "int" || len(array.Type.Dimensions) != 2 || len(array.Value.(*ir.ArrayExpr).Values) != 2 {
+					t.Errorf("lost array structure: %#v", array)
+				}
+
+				if circuit.Ops[6].(*ir.Assignment).Operator != "<<=" {
+					t.Error("lost assignment operator")
+				}
+
+				if switchOp := circuit.Ops[7].(*ir.Switch); len(switchOp.Cases) != 2 || len(switchOp.Cases[0].Values) != 2 || !switchOp.Cases[1].Default {
+					t.Errorf("unexpected switch: %#v", switchOp)
+				}
+			},
+		},
+		{
+			name: "standard gates",
+			text: `
+				OPENQASM 3;
+				include "stdgates.inc";
+				qubit[3] q;
+				ctrl @ h q[0], q[1];
+				pow(0.5) @ negctrl @ swap q[0], q[1], q[2];
+			`,
+			check: func(t *testing.T, circuit *ir.Circuit) {
+				var definitions int
+				for _, op := range circuit.Ops {
+					if _, ok := op.(*ir.GateDefinition); ok {
+						definitions++
+					}
+				}
+
+				if definitions != 32 {
+					t.Errorf("got=%d standard gates, want=32", definitions)
+				}
+			},
+		},
+		{
+			name: "types and expressions",
+			text: `
+				OPENQASM 3.1;
+				output bit out;
+				duration dt = 10ns;
+				stretch st;
+				complex[float[64]] z = 2im;
+				def f(readonly array[int[32], #dim=2] a, mutable array[float, 2] b) -> int {
+					b[0] = float(a[0, 1]);
+					return ((~a[0, 0] & 3) ^ 2 | 1) >> 1;
+				}
+				array[int, 2, 2] a = {{1, 2}, {3, 4}};
+				array[float, 2] b = {0.0, 0.0};
+				int n = f(a, b);
+				bool condition = n >= 1 && n <= 8 || n != 0;
+				qubit[4] q;
+				let reversed = q[3:-1:0];
+				measure q[0] -> out;
+				U(pi, 0, pi) $0;
+			`,
+			check: func(t *testing.T, circuit *ir.Circuit) {
+				if !circuit.Ops[0].(*ir.Declaration).Output {
+					t.Error("lost output declaration")
+				}
+
+				if circuit.Ops[1].(*ir.Declaration).Value.(*ir.Literal).Kind != "duration" || circuit.Ops[3].(*ir.Declaration).Value.(*ir.Literal).Kind != "imaginary" {
+					t.Error("lost literal kind")
+				}
+
+				if function := circuit.Ops[4].(*ir.FunctionDefinition); !function.Params[0].Type.ReadOnly || function.Params[0].Type.Rank.(*ir.Literal).Value != int64(2) || len(function.Params[1].Type.Dimensions) != 1 {
+					t.Errorf("lost array parameter types: %#v", function.Params)
+				}
+
+				if call := circuit.Ops[len(circuit.Ops)-1].(*ir.GateCall); call.Operands[0].(*ir.HardwareQubit).Index != 0 {
+					t.Error("lost hardware operand")
+				}
+			},
+		},
+		{
+			name: "recursive function and gate loop",
+			text: `
+				def factorial(int n) -> int {
+					if (n == 0) { return 1; }
+					return n * factorial(n - 1);
+				}
+				gate repeat(theta) a {
+					for int i in [0:2] { U(theta * i, 0, 0) a; }
+				}
+				int n = factorial(10);
+				qubit q;
+				repeat(pi) q;
+				end;
+				int after = 1;
+			`,
+			check: func(t *testing.T, circuit *ir.Circuit) {
+				if _, ok := circuit.Ops[1].(*ir.GateDefinition).Body[0].(*ir.For); !ok {
+					t.Error("gate loop was expanded")
+				}
+
+				if _, ok := circuit.Ops[len(circuit.Ops)-1].(*ir.Declaration); !ok {
+					t.Error("compiler executed end")
+				}
+			},
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+
+		if c.want != nil && !reflect.DeepEqual(circuit, c.want) {
+			t.Errorf("%s: got=%#v, want=%#v", c.name, circuit, c.want)
+		}
+
+		if c.check != nil {
+			c.check(t, circuit)
+		}
+	}
+}
+
+func TestCompile_unsupported(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want error
+	}{
+		{
+			name: "version",
+			text: `OPENQASM 2.0;`,
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "future minor version",
+			text: `OPENQASM 3.2;`,
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "future major version",
+			text: `OPENQASM 4.0;`,
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "pragma",
+			text: `pragma custom`,
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "box",
+			text: `box {}`,
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "annotation",
+			text: "@custom\nqubit q;",
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "OpenQASM 3.1 delay",
+			text: `OPENQASM 3.1; delay[10ns] $0;`,
+			want: compiler.ErrNotSupported,
+		},
+		{
+			name: "OpenQASM 3.1 extern",
+			text: `OPENQASM 3.1; extern f(int) -> int;`,
+			want: compiler.ErrNotSupported,
+		},
+	}
+
+	for _, c := range cases {
+		if _, err := compiler.Compile(c.text); !errors.Is(err, c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
+		}
+	}
+}
+
+func TestCompile_invalid(t *testing.T) {
+	cases := []struct {
+		text string
+		want string
+	}{
+		{
+			text: `qubit[ q;`,
+			want: "mismatched",
+		},
+		{
+			text: `qubit q; qubit q;`,
+			want: "redeclared",
+		},
+		{
+			text: `qubit q; missing q;`,
+			want: "undefined gate",
+		},
+		{
+			text: `qubit q; U(pi, missing, 0) q;`,
+			want: "undefined value",
+		},
+		{
+			text: `qubit q; U(pi, 0) q;`,
+			want: "expects 3 parameters",
+		},
+		{
+			text: `qubit[2] q; U(pi, 0, 0) q[0], q[1];`,
+			want: "expects 1 operands",
+		},
+		{
+			text: `qubit[2] q; ctrl(0) @ U(pi, 0, 0) q[0], q[1];`,
+			want: "invalid control count",
+		},
+		{
+			text: `bit b; U(pi, 0, 0) b;`,
+			want: "quantum operand",
+		},
+		{
+			text: `bit b; let a = b;`,
+			want: "alias must refer to quantum",
+		},
+		{
+			text: `const int n = 1; n = 2;`,
+			want: "cannot assign",
+		},
+		{
+			text: `break;`,
+			want: "break outside",
+		},
+		{
+			text: `continue;`,
+			want: "continue outside",
+		},
+		{
+			text: `return 1;`,
+			want: "return outside",
+		},
+		{
+			text: `gate g a, a { }`,
+			want: "redeclared",
+		},
+		{
+			text: `gate g a { reset a; }`,
+			want: "non-unitary",
+		},
+		{
+			text: `def f(qubit a) { break; }`,
+			want: "break outside",
+		},
+		{
+			text: `def f() {} def f() {}`,
+			want: "redeclared",
+		},
+		{
+			text: `def f(qubit a) {} f();`,
+			want: "expects 1 arguments",
+		},
+		{
+			text: `qubit q; for int i in [0:2] { U(pi, 0, 0) q; } U(i, 0, 0) q;`,
+			want: "undefined value",
+		},
+		{
+			text: `{ int n = 1; } qubit[n] q;`,
+			want: "undefined value",
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.text, err, c.want)
+		}
+
+		if circuit != nil {
+			t.Errorf("returned partial circuit: %s", c.text)
+		}
+	}
+}
+
+func TestCompileFile_includes(t *testing.T) {
+	dir := t.TempDir()
+
+	cases := []struct {
+		name        string
+		path        string
+		want        int
+		wantVersion string
+	}{
+		{
+			name:        "source relative",
+			path:        filepath.Join(dir, "main.qasm"),
+			want:        4,
+			wantVersion: "3",
+		},
+		{
+			name:        "OpenQASM 3.1",
+			path:        filepath.Join(dir, "main31.qasm"),
+			want:        4,
+			wantVersion: "3.1",
+		},
+		{
+			name: "absolute include",
+			path: filepath.Join(dir, "absolute.qasm"),
+			want: 3,
+		},
+	}
+
+	files := []struct {
+		name string
+		text string
+	}{
+		{
+			name: "main.qasm",
+			text: `OPENQASM 3; include "lib/gates.inc"; qubit q; h q;`,
+		},
+		{
+			name: "main31.qasm",
+			text: `OPENQASM 3.1; include "lib/gates.inc"; qubit q; h q;`,
+		},
+		{
+			name: "lib/gates.inc",
+			text: `include "base.inc"; gate h q { U(pi/2, 0, pi) q; gphase(-pi/4); }`,
+		},
+		{
+			name: "lib/base.inc",
+			text: `gate x q { U(pi, 0, pi) q; gphase(-pi/2); }`,
+		},
+		{
+			name: "absolute.qasm",
+			text: fmt.Sprintf(`include %q; qubit q; x q;`, filepath.Join(dir, "lib", "base.inc")),
+		},
+	}
+
+	if err := os.Mkdir(filepath.Join(dir, "lib"), 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, file := range files {
+		if err := os.WriteFile(filepath.Join(dir, file.name), []byte(file.text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.CompileFile(c.path)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+
+		if got := len(circuit.Ops); got != c.want {
+			t.Errorf("%s: got=%d operations, want=%d", c.name, got, c.want)
+		}
+
+		if circuit.Version != c.wantVersion {
+			t.Errorf("%s: version=%q, want=%q", c.name, circuit.Version, c.wantVersion)
+		}
+	}
+}
+
+func TestCompileFile_withFileIncludes(t *testing.T) {
+	cases := []struct {
+		name    string
+		path    string
+		options []compiler.Option
+	}{
+		{
+			name: "built-in standard library overrides source relative file",
+			path: "builtin.qasm",
+			options: []compiler.Option{
+				compiler.WithFileIncludes(false),
+			},
+		},
+		{
+			name: "file includes enabled by default",
+			path: "file.qasm",
+		},
+	}
+
+	files := []struct {
+		name string
+		text string
+	}{
+		{
+			name: "stdgates.inc",
+			text: `include "private.inc";`,
+		},
+		{
+			name: "private.inc",
+			text: `gate private q {}`,
+		},
+		{
+			name: "builtin.qasm",
+			text: `include "stdgates.inc"; qubit q; h q;`,
+		},
+		{
+			name: "file.qasm",
+			text: `include "private.inc"; qubit q; private q;`,
+		},
+	}
+
+	dir := t.TempDir()
+	for _, file := range files {
+		if err := os.WriteFile(filepath.Join(dir, file.name), []byte(file.text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, c := range cases {
+		if _, err := compiler.CompileFile(filepath.Join(dir, c.path), c.options...); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+func TestCompileFile_invalidInclude(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want error
+	}{
+		{
+			name: "file include disabled",
+			text: `include "private.inc";`,
+			want: compiler.ErrIncludeNotAllowed,
+		},
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "private.inc"), []byte(`gate private q {}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range cases {
+		path := filepath.Join(dir, "main.qasm")
+		if err := os.WriteFile(path, []byte(c.text), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		circuit, err := compiler.CompileFile(path, compiler.WithFileIncludes(false))
+		if !errors.Is(err, c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
+		}
+
+		if circuit != nil {
+			t.Errorf("%s: returned partial circuit", c.name)
+		}
+	}
+}
+
+func TestCompileFile_fixtures(t *testing.T) {
+	t.Chdir("..")
+	paths, err := filepath.Glob("testdata/*.qasm")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		path string
+		want int
+	}{}
+
+	for _, path := range paths {
+		if strings.HasPrefix(filepath.Base(path), "invalid") {
+			continue
+		}
+
+		var want int
+		if filepath.Base(path) == "error_correction.qasm" {
+			want = 3
+		}
+
+		cases = append(cases, struct {
+			name string
+			path string
+			want int
+		}{
+			name: filepath.Base(path),
+			path: path,
+			want: want,
+		})
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.CompileFile(c.path)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+
+		if err := ir.Validate(circuit); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+
+		var branches int
+		for _, op := range circuit.Ops {
+			if _, ok := op.(*ir.If); ok {
+				branches++
+			}
+		}
+
+		if branches != c.want {
+			t.Errorf("%s: got=%d branches, want=%d", c.name, branches, c.want)
+		}
+	}
+}
+
+func TestCompileFile_invalid(t *testing.T) {
+	dir := t.TempDir()
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "cycle",
+			text: `include "cycle.qasm";`,
+			want: "cyclic include",
+		},
+		{
+			name: "missing",
+			text: `include "missing.inc";`,
+			want: "include",
+		},
+		{
+			name: "version",
+			text: `include "version.inc";`,
+			want: "version declaration",
+		},
+	}
+
+	if err := os.WriteFile(
+		filepath.Join(dir, "version.inc"),
+		[]byte("OPENQASM 3;"),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range cases {
+		path := filepath.Join(dir, c.name+".qasm")
+		if err := os.WriteFile(path, []byte(c.text), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := compiler.CompileFile(path); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
+		}
+	}
+}

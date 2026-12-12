@@ -4,20 +4,21 @@ import (
 	"bufio"
 	"flag"
 	"fmt"
-	"strings"
-
+	"io"
 	"maps"
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/itsubaki/q"
-	"github.com/itsubaki/qasm/environ"
+	"github.com/itsubaki/qasm/compiler"
+	"github.com/itsubaki/qasm/executor"
+	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/parser"
 	"github.com/itsubaki/qasm/scan"
 	renderer "github.com/itsubaki/qasm/svg"
-	"github.com/itsubaki/qasm/visitor"
 )
 
 func main() {
@@ -96,43 +97,34 @@ func main() {
 
 		fmt.Println(diagram)
 	case repl:
-		REPL(visitor.WithMaxQubits(maxQubits))
+		REPL(executor.WithMaxQubits(maxQubits))
 	default:
-		text, err := Read(filepath)
+		circuit, err := func() (*ir.Circuit, error) {
+			if filepath != "" {
+				return compiler.CompileFile(filepath)
+			}
+
+			text, err := Read("")
+			if err != nil {
+				return nil, err
+			}
+
+			return compiler.Compile(text)
+		}()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 
-		program, err := parser.Parse(text)
+		result, err := executor.Execute(circuit, executor.WithMaxQubits(maxQubits))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 
-		qsim := q.New()
-		env := environ.New()
-		v := visitor.New(qsim, env, visitor.WithMaxQubits(maxQubits))
-
-		if err := v.Run(program); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-
-		states := qsim.Qubit().State(env.Index()...)
-		for _, s := range q.Top(states, top) {
-			fmt.Println(s)
-		}
-
+		print(os.Stdout, result, top)
 		if verbose {
-			fmt.Printf("%-10s: %v\n", "const", env.Const)
-			fmt.Printf("%-10s: %v\n", "variable", env.Variable)
-			fmt.Printf("%-10s: %v\n", "bit", env.ClBit)
-			fmt.Printf("%-10s: %v\n", "bit[]", env.ClBitArray)
-			fmt.Printf("%-10s: %v\n", "qubit", env.Qubit)
-			fmt.Printf("%-10s: %v\n", "qubit[]", env.QubitArray)
-			fmt.Printf("%-10s: %v\n", "gate", slices.Sorted(maps.Keys(env.Gate)))
-			fmt.Printf("%-10s: %v\n", "subroutine", slices.Sorted(maps.Keys(env.Subroutine)))
+			printEnviron(os.Stdout, result, circuit.Ops)
 		}
 	}
 }
@@ -155,41 +147,67 @@ func Read(filepath string) (string, error) {
 	return text, nil
 }
 
-func REPL(opts ...visitor.Option) {
+// REPL runs an interactive compiler/executor session.
+func REPL(opts ...executor.Option) {
 	sigint := make(chan os.Signal, 2)
 	signal.Notify(sigint, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sigint)
 
-	input := make(chan string)
+	repl(os.Stdin, os.Stdout, sigint, opts...)
+}
+
+func repl(in io.Reader, out io.Writer, signals <-chan os.Signal, opts ...executor.Option) {
+	type line struct {
+		text string
+		err  error
+	}
+
+	input := make(chan line)
+	done := make(chan struct{})
+	defer close(done)
+
 	go func() {
 		defer close(input)
 
-		s := bufio.NewScanner(os.Stdin)
+		s := bufio.NewScanner(in)
 		for s.Scan() {
-			input <- s.Text()
+			select {
+			case input <- line{text: s.Text()}:
+			case <-done:
+				return
+			}
 		}
 
 		if err := s.Err(); err != nil {
-			fmt.Fprintln(os.Stderr, fmt.Errorf("read stdin: %w", err))
+			select {
+			case input <- line{err: err}:
+			case <-done:
+			}
 		}
 	}()
 
-	qsim := q.New()
-	env := environ.New()
-	v := visitor.New(qsim, env, opts...)
+	var compiled compiler.Session
+	var ops []ir.Op
+	session := executor.NewSession(opts...)
 
-	fmt.Println("qasm> OPENQASM 3.0;")
+	_, _ = fmt.Fprintln(out, "qasm> OPENQASM 3.0;")
 	for {
-		fmt.Printf("qasm> ")
-
+		_, _ = fmt.Fprint(out, "qasm> ")
 		select {
-		case <-sigint:
+		case <-signals:
 			return
-		case text, ok := <-input:
+		case line, ok := <-input:
 			if !ok {
 				return
 			}
 
-			if len(text) < 1 {
+			if line.err != nil {
+				_, _ = fmt.Fprintln(out, fmt.Errorf("read stdin: %w", line.err))
+				return
+			}
+
+			text := line.text
+			if strings.TrimSpace(text) == "" {
 				continue
 			}
 
@@ -197,39 +215,116 @@ func REPL(opts ...visitor.Option) {
 			case ":exit", ":quit", ":q":
 				return
 			case ":reset", ":r":
-				qsim = q.New()
-				env = environ.New()
-				v = visitor.New(qsim, env, opts...)
+				compiled = compiler.Session{}
+				ops = nil
+				session = executor.NewSession(opts...)
 				continue
 			case ":print", ":p":
-				fmt.Println("--- STATE ---")
-				states := qsim.Qubit().State(env.Index()...)
-				for _, s := range q.Top(states, -1) {
-					fmt.Println(s)
+				result := session.Result()
+				_, _ = fmt.Fprintln(out, "--- STATE ---")
+				print(out, result, -1)
+				_, _ = fmt.Fprintln(out, "--- ENVIRONMENT ---")
+				printEnviron(out, result, ops)
+				continue
+			}
+
+			next := compiled
+			circuit, err := next.Compile(text)
+			if err != nil {
+				_, _ = fmt.Fprintln(out, err)
+				continue
+			}
+
+			result, err := session.Execute(circuit)
+			if err != nil {
+				_, _ = fmt.Fprintln(out, err)
+				continue
+			}
+
+			next.Retain(result.Names)
+			compiled = next
+			for _, op := range circuit.Ops {
+				var name string
+				switch op := op.(type) {
+				case *ir.Declaration:
+					name = op.Name
+				case *ir.GateDefinition:
+					name = op.Name
+				case *ir.FunctionDefinition:
+					name = op.Name
 				}
 
-				fmt.Println("--- ENVIRONMENT ---")
-				fmt.Printf("%-10s: %v\n", "const", env.Const)
-				fmt.Printf("%-10s: %v\n", "variable", env.Variable)
-				fmt.Printf("%-10s: %v\n", "bit", env.ClBit)
-				fmt.Printf("%-10s: %v\n", "bit[]", env.ClBitArray)
-				fmt.Printf("%-10s: %v\n", "qubit", env.Qubit)
-				fmt.Printf("%-10s: %v\n", "qubit[]", env.QubitArray)
-				fmt.Printf("%-10s: %v\n", "gate", slices.Sorted(maps.Keys(env.Gate)))
-				fmt.Printf("%-10s: %v\n", "subroutine", slices.Sorted(maps.Keys(env.Subroutine)))
-				continue
-			}
-
-			program, err := parser.Parse(text)
-			if err != nil {
-				fmt.Println(err)
-				continue
-			}
-
-			if err := v.Run(program); err != nil {
-				fmt.Println(err)
-				continue
+				if slices.Contains(result.Names, name) {
+					ops = append(ops, op)
+				}
 			}
 		}
+	}
+}
+
+func print(out io.Writer, result *executor.Result, top int) {
+	if result.Q.NumQubits() == 0 {
+		return
+	}
+
+	for _, state := range q.Top(result.Q.Qubit().State(result.Index()...), top) {
+		_, _ = fmt.Fprintln(out, state)
+	}
+}
+
+func printEnviron(out io.Writer, result *executor.Result, ops []ir.Op) {
+	constants := make(map[string]any)
+	variables := maps.Clone(result.Variables)
+	bits, bitArrays := make(map[string]bool), make(map[string][]bool)
+	qubits, qubitArrays := make(map[string]q.Qubit), make(map[string][]q.Qubit)
+
+	for name, value := range result.Qubits {
+		if slices.Contains(result.QubitArrays, name) || len(value) != 1 {
+			qubitArrays[name] = value
+			continue
+		}
+
+		qubits[name] = value[0]
+	}
+
+	var gates, subroutines []string
+	for _, op := range ops {
+		switch op := op.(type) {
+		case *ir.Declaration:
+			if value, ok := result.Variables[op.Name]; ok && op.Constant {
+				constants[op.Name] = value
+				delete(variables, op.Name)
+			}
+
+			if value, ok := result.Clbits[op.Name]; ok {
+				if op.Type.Size == nil && len(value) == 1 {
+					bits[op.Name] = value[0]
+				} else {
+					bitArrays[op.Name] = value
+				}
+			}
+		case *ir.GateDefinition:
+			if slices.Contains(result.Names, op.Name) {
+				gates = append(gates, op.Name)
+			}
+		case *ir.FunctionDefinition:
+			if slices.Contains(result.Names, op.Name) {
+				subroutines = append(subroutines, op.Name)
+			}
+		}
+	}
+
+	slices.Sort(gates)
+	slices.Sort(subroutines)
+	_, _ = fmt.Fprintf(out, "%-10s: %v\n", "const", constants)
+	_, _ = fmt.Fprintf(out, "%-10s: %v\n", "variable", variables)
+	_, _ = fmt.Fprintf(out, "%-10s: %v\n", "bit", bits)
+	_, _ = fmt.Fprintf(out, "%-10s: %v\n", "bit[]", bitArrays)
+	_, _ = fmt.Fprintf(out, "%-10s: %v\n", "qubit", qubits)
+	_, _ = fmt.Fprintf(out, "%-10s: %v\n", "qubit[]", qubitArrays)
+	_, _ = fmt.Fprintf(out, "%-10s: %v\n", "gate", gates)
+	_, _ = fmt.Fprintf(out, "%-10s: %v\n", "subroutine", subroutines)
+	if len(result.HardwareQubits) > 0 {
+		_, _ = fmt.Fprintf(out, "%-10s: %v\n", "hardware", result.HardwareQubits)
 	}
 }

@@ -75,7 +75,7 @@ subroutine: []
 qasm> OPENQASM 3.0;
 qasm> 
 qasm> const float ratio = pi;
-qasm> int n = 2;
+qasm> float n = 2;
 qasm> if (n > 0) { n = n*ratio; }
 qasm> 
 qasm> :print

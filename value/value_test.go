@@ -106,6 +106,50 @@ func TestPromote(t *testing.T) {
 	}
 }
 
+func TestPromote_unsignedFloat(t *testing.T) {
+	cases := []struct {
+		name string
+		a    any
+		b    any
+		want [2]float64
+	}{
+		{
+			name: "unsigned left operand",
+			a:    uint(2),
+			b:    1.5,
+			want: [2]float64{
+				2,
+				1.5,
+			},
+		},
+		{
+			name: "unsigned right operand",
+			a:    1.5,
+			b:    uint(2),
+			want: [2]float64{
+				1.5,
+				2,
+			},
+		},
+	}
+
+	for _, c := range cases {
+		left, right, err := value.Promote(value.New(c.a), value.New(c.b))
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+
+		if got, ok := left.Value().(float64); !ok || got != c.want[0] {
+			t.Errorf("%s: left=%v (%T), want=%v", c.name, left.Value(), left.Value(), c.want[0])
+		}
+
+		if got, ok := right.Value().(float64); !ok || got != c.want[1] {
+			t.Errorf("%s: right=%v (%T), want=%v", c.name, right.Value(), right.Value(), c.want[1])
+		}
+	}
+}
+
 func TestPromote_invalid(t *testing.T) {
 	cases := []struct {
 		a any
