@@ -1,7 +1,9 @@
 package compiler_test
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"testing"
 
 	"github.com/itsubaki/qasm/compiler"
@@ -26,6 +28,25 @@ func ExampleSession() {
 	// *ir.Declaration
 }
 
+func ExampleNewSession() {
+	session := compiler.NewSession(compiler.WithFileIncludes(false))
+	if _, err := session.Compile(`include "stdgates.inc";`); err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	circuit, err := session.Compile(`qubit q; h q;`)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(len(circuit.Ops))
+
+	// Output:
+	// 2
+}
+
 func TestSession(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -45,12 +66,146 @@ func TestSession(t *testing.T) {
 
 	for _, c := range cases {
 		var session compiler.Session
-
 		for _, text := range c.texts {
 			if _, err := session.Compile(text); err != nil {
 				t.Errorf("%s: %s: %v", c.name, text, err)
 				break
 			}
+		}
+	}
+}
+
+func TestSession_withFileIncludes(t *testing.T) {
+	cases := []struct {
+		name    string
+		session *compiler.Session
+		texts   []string
+	}{
+		{
+			name:    "zero value enables file includes",
+			session: new(compiler.Session),
+			texts: []string{
+				`include "private.inc"; qubit q;`,
+				`private q;`,
+			},
+		},
+		{
+			name:    "constructor enables file includes by default",
+			session: compiler.NewSession(),
+			texts: []string{
+				`include "private.inc"; qubit q;`,
+				`private q;`,
+			},
+		},
+		{
+			name:    "file includes explicitly enabled",
+			session: compiler.NewSession(compiler.WithFileIncludes(true)),
+			texts: []string{
+				`include "private.inc"; qubit q;`,
+				`private q;`,
+			},
+		},
+		{
+			name:    "built-in standard library overrides local file",
+			session: compiler.NewSession(compiler.WithFileIncludes(false)),
+			texts: []string{
+				`include "stdgates.inc"; qubit q;`,
+				`h q;`,
+			},
+		},
+	}
+
+	t.Chdir(t.TempDir())
+	files := []struct {
+		name string
+		text string
+	}{
+		{
+			name: "stdgates.inc",
+			text: `include "private.inc";`,
+		},
+		{
+			name: "private.inc",
+			text: `gate private q {}`,
+		},
+	}
+
+	for _, file := range files {
+		if err := os.WriteFile(file.name, []byte(file.text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, c := range cases {
+		for _, text := range c.texts {
+			if _, err := c.session.Compile(text); err != nil {
+				t.Errorf("%s: %s: %v", c.name, text, err)
+				break
+			}
+		}
+	}
+}
+
+func TestSession_invalidInclude(t *testing.T) {
+	cases := []struct {
+		name       string
+		checkpoint bool
+		retain     []string
+		text       string
+		want       error
+	}{
+		{
+			name:       "checkpoint preserves include restriction",
+			checkpoint: true,
+			text:       `int temporary; include "private.inc";`,
+			want:       compiler.ErrIncludeNotAllowed,
+		},
+		{
+			name: "retain preserves include restriction",
+			retain: []string{
+				"q",
+				"h",
+			},
+			text: `int temporary; include "private.inc";`,
+			want: compiler.ErrIncludeNotAllowed,
+		},
+	}
+
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile(
+		"private.inc",
+		[]byte(`gate private q {}`),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range cases {
+		session := compiler.NewSession(compiler.WithFileIncludes(false))
+		if _, err := session.Compile(`include "stdgates.inc"; qubit q;`); err != nil {
+			t.Fatal(err)
+		}
+
+		if c.checkpoint {
+			checkpoint := *session
+			session = &checkpoint
+		}
+
+		if c.retain != nil {
+			session.Retain(c.retain)
+		}
+
+		circuit, err := session.Compile(c.text)
+		if !errors.Is(err, c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
+		}
+
+		if circuit != nil {
+			t.Errorf("%s: returned partial circuit", c.name)
+		}
+
+		if _, err := session.Compile(`int temporary; h q;`); err != nil {
+			t.Errorf("%s: failed include changed session: %v", c.name, err)
 		}
 	}
 }

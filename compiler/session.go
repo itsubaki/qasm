@@ -13,6 +13,12 @@ type Session struct {
 	compiler *compiler
 }
 
+// NewSession starts an empty compilation session with the given options.
+// Options apply to every fragment compiled in the session.
+func NewSession(options ...Option) *Session {
+	return &Session{compiler: newCompiler(".", options...)}
+}
+
 func (s *Session) Compile(text string) (*ir.Circuit, error) {
 	base := s.compiler
 	if base == nil {

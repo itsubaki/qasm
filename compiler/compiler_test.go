@@ -569,6 +569,7 @@ func TestCompile_invalid(t *testing.T) {
 
 func TestCompileFile_includes(t *testing.T) {
 	dir := t.TempDir()
+
 	cases := []struct {
 		name        string
 		path        string
@@ -647,37 +648,127 @@ func TestCompileFile_includes(t *testing.T) {
 	}
 }
 
-func TestCompileFile_fixtures(t *testing.T) {
+func TestCompileFile_withFileIncludes(t *testing.T) {
 	cases := []struct {
-		name         string
-		path         string
-		wantBranches int
-	}{}
+		name    string
+		path    string
+		options []compiler.Option
+	}{
+		{
+			name: "built-in standard library overrides source relative file",
+			path: "builtin.qasm",
+			options: []compiler.Option{
+				compiler.WithFileIncludes(false),
+			},
+		},
+		{
+			name: "file includes enabled by default",
+			path: "file.qasm",
+		},
+	}
 
+	files := []struct {
+		name string
+		text string
+	}{
+		{
+			name: "stdgates.inc",
+			text: `include "private.inc";`,
+		},
+		{
+			name: "private.inc",
+			text: `gate private q {}`,
+		},
+		{
+			name: "builtin.qasm",
+			text: `include "stdgates.inc"; qubit q; h q;`,
+		},
+		{
+			name: "file.qasm",
+			text: `include "private.inc"; qubit q; private q;`,
+		},
+	}
+
+	dir := t.TempDir()
+	for _, file := range files {
+		if err := os.WriteFile(filepath.Join(dir, file.name), []byte(file.text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, c := range cases {
+		if _, err := compiler.CompileFile(filepath.Join(dir, c.path), c.options...); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+func TestCompileFile_invalidInclude(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want error
+	}{
+		{
+			name: "file include disabled",
+			text: `include "private.inc";`,
+			want: compiler.ErrIncludeNotAllowed,
+		},
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "private.inc"), []byte(`gate private q {}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range cases {
+		path := filepath.Join(dir, "main.qasm")
+		if err := os.WriteFile(path, []byte(c.text), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		circuit, err := compiler.CompileFile(path, compiler.WithFileIncludes(false))
+		if !errors.Is(err, c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
+		}
+
+		if circuit != nil {
+			t.Errorf("%s: returned partial circuit", c.name)
+		}
+	}
+}
+
+func TestCompileFile_fixtures(t *testing.T) {
 	t.Chdir("..")
 	paths, err := filepath.Glob("testdata/*.qasm")
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	cases := []struct {
+		name string
+		path string
+		want int
+	}{}
+
 	for _, path := range paths {
 		if strings.HasPrefix(filepath.Base(path), "invalid") {
 			continue
 		}
 
-		var wantBranches int
+		var want int
 		if filepath.Base(path) == "error_correction.qasm" {
-			wantBranches = 3
+			want = 3
 		}
 
 		cases = append(cases, struct {
-			name         string
-			path         string
-			wantBranches int
+			name string
+			path string
+			want int
 		}{
-			name:         filepath.Base(path),
-			path:         path,
-			wantBranches: wantBranches,
+			name: filepath.Base(path),
+			path: path,
+			want: want,
 		})
 	}
 
@@ -699,8 +790,8 @@ func TestCompileFile_fixtures(t *testing.T) {
 			}
 		}
 
-		if branches != c.wantBranches {
-			t.Errorf("%s: got=%d branches, want=%d", c.name, branches, c.wantBranches)
+		if branches != c.want {
+			t.Errorf("%s: got=%d branches, want=%d", c.name, branches, c.want)
 		}
 	}
 }
@@ -729,7 +820,11 @@ func TestCompileFile_invalid(t *testing.T) {
 		},
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, "version.inc"), []byte("OPENQASM 3;"), 0600); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "version.inc"),
+		[]byte("OPENQASM 3;"),
+		0600,
+	); err != nil {
 		t.Fatal(err)
 	}
 

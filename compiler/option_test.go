@@ -1,0 +1,149 @@
+package compiler_test
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/itsubaki/qasm/compiler"
+)
+
+func ExampleWithFileIncludes() {
+	_, err := compiler.Compile(
+		`include "stdgates.inc"; qubit q; h q;`,
+		compiler.WithFileIncludes(false),
+	)
+	fmt.Println(err)
+
+	_, err = compiler.Compile(
+		`include "private.inc";`,
+		compiler.WithFileIncludes(false),
+	)
+	fmt.Println(errors.Is(err, compiler.ErrIncludeNotAllowed))
+
+	// Output:
+	// <nil>
+	// true
+}
+
+func TestWithFileIncludes(t *testing.T) {
+	cases := []struct {
+		name    string
+		text    string
+		options []compiler.Option
+	}{
+		{
+			name: "built-in standard library overrides local file",
+			text: `include "stdgates.inc"; qubit q; h q;`,
+			options: []compiler.Option{
+				compiler.WithFileIncludes(false),
+			},
+		},
+		{
+			name: "file includes enabled by default",
+			text: `include "stdgates.inc"; qubit q; local q;`,
+		},
+		{
+			name: "file includes explicitly enabled",
+			text: `include "stdgates.inc"; qubit q; local q;`,
+			options: []compiler.Option{
+				compiler.WithFileIncludes(true),
+			},
+		},
+	}
+
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile(
+		"stdgates.inc",
+		[]byte(`gate local q { U(0, 0, 0) q; }`),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range cases {
+		if _, err := compiler.Compile(c.text, c.options...); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+func TestWithFileIncludes_invalid(t *testing.T) {
+	dir := t.TempDir()
+
+	cases := []struct {
+		name string
+		text string
+		want error
+	}{
+		{
+			name: "existing file",
+			text: `include "private.inc";`,
+			want: compiler.ErrIncludeNotAllowed,
+		},
+		{
+			name: "missing file",
+			text: `include "missing.inc";`,
+			want: compiler.ErrIncludeNotAllowed,
+		},
+		{
+			name: "relative standard library path",
+			text: `include "./stdgates.inc";`,
+			want: compiler.ErrIncludeNotAllowed,
+		},
+		{
+			name: "absolute standard library path",
+			text: fmt.Sprintf(`include %q;`, filepath.Join(dir, "stdgates.inc")),
+			want: compiler.ErrIncludeNotAllowed,
+		},
+		{
+			name: "inactive branch",
+			text: `if (false) { include "private.inc"; }`,
+			want: compiler.ErrIncludeNotAllowed,
+		},
+		{
+			name: "unused function",
+			text: `def unused() { include "private.inc"; }`,
+			want: compiler.ErrIncludeNotAllowed,
+		},
+		{
+			name: "after end",
+			text: `end; include "private.inc";`,
+			want: compiler.ErrIncludeNotAllowed,
+		},
+	}
+
+	files := []struct {
+		name string
+		text string
+	}{
+		{
+			name: "stdgates.inc",
+			text: `gate local q {}`,
+		},
+		{
+			name: "private.inc",
+			text: `gate private q {}`,
+		},
+	}
+
+	t.Chdir(dir)
+	for _, file := range files {
+		if err := os.WriteFile(file.name, []byte(file.text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text, compiler.WithFileIncludes(false))
+		if !errors.Is(err, c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
+		}
+
+		if circuit != nil {
+			t.Errorf("%s: returned partial circuit", c.name)
+		}
+	}
+}

@@ -18,7 +18,11 @@ import (
 	xparser "github.com/itsubaki/qasm/parser"
 )
 
-var ErrNotSupported = errors.New("not supported by circuit compiler")
+var (
+	ErrNotSupported = errors.New("not supported by circuit compiler")
+	// ErrIncludeNotAllowed identifies file includes rejected by WithFileIncludes(false).
+	ErrIncludeNotAllowed = errors.New("include is not allowed")
+)
 
 var functions = map[string]int{
 	"sin":     1,
@@ -75,24 +79,27 @@ func newScope(outer *scope) *scope {
 }
 
 type compiler struct {
-	env        *scope
-	dir        string
-	includes   map[string]bool
-	inGate     bool
-	inFunction bool
-	inLoop     bool
+	env          *scope
+	dir          string
+	includes     map[string]bool
+	fileIncludes bool
+	inGate       bool
+	inFunction   bool
+	inLoop       bool
 }
 
 // Compile parses source and builds IR. Version declarations may specify 3,
 // 3.0, or 3.1, or be omitted. Relative includes use the current directory;
 // CompileFile additionally supports source-relative include paths.
-func Compile(text string) (*ir.Circuit, error) {
-	return compile(text, ".", "")
+// Use WithFileIncludes(false) to allow only the built-in standard library.
+func Compile(text string, options ...Option) (*ir.Circuit, error) {
+	return compile(text, ".", "", options...)
 }
 
 // CompileFile resolves includes relative to the source file, falling back to
 // the current directory for existing project-relative include paths.
-func CompileFile(path string) (*ir.Circuit, error) {
+// WithFileIncludes(false) disables file includes but still reads the source file.
+func CompileFile(path string, options ...Option) (*ir.Circuit, error) {
 	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -108,11 +115,11 @@ func CompileFile(path string) (*ir.Circuit, error) {
 		return nil, err
 	}
 
-	return compile(string(text), filepath.Dir(symlinks), symlinks)
+	return compile(string(text), filepath.Dir(symlinks), symlinks, options...)
 }
 
-func compile(text, dir, path string) (*ir.Circuit, error) {
-	c := newCompiler(dir)
+func compile(text, dir, path string, options ...Option) (*ir.Circuit, error) {
+	c := newCompiler(dir, options...)
 	if path != "" {
 		c.includes[path] = true
 	}
@@ -120,11 +127,15 @@ func compile(text, dir, path string) (*ir.Circuit, error) {
 	return c.compile(text)
 }
 
-func newCompiler(dir string) *compiler {
+func newCompiler(dir string, options ...Option) *compiler {
 	c := &compiler{
-		env:      newScope(nil),
-		dir:      dir,
-		includes: make(map[string]bool),
+		env:          newScope(nil),
+		dir:          dir,
+		includes:     make(map[string]bool),
+		fileIncludes: true,
+	}
+	for _, option := range options {
+		option(c)
 	}
 
 	c.env.symbols["U"] = symbol{
@@ -567,6 +578,14 @@ func (c *compiler) include(ctx *parser.IncludeStatementContext) ([]ir.Op, error)
 		return nil, err
 	}
 
+	if !c.fileIncludes {
+		if name != "stdgates.inc" {
+			return nil, fmt.Errorf("include %q: %w", name, ErrIncludeNotAllowed)
+		}
+
+		return c.includeStandardGates()
+	}
+
 	text, path, err := func(dir, name string) ([]byte, string, error) {
 		path := name
 		if !filepath.IsAbs(name) {
@@ -582,12 +601,7 @@ func (c *compiler) include(ctx *parser.IncludeStatementContext) ([]ir.Op, error)
 		return text, path, err
 	}(c.dir, name)
 	if errors.Is(err, os.ErrNotExist) && name == "stdgates.inc" {
-		program, err := xparser.Parse(standardGates)
-		if err != nil {
-			return nil, err
-		}
-
-		return c.statements(program.AllStatementOrScope())
+		return c.includeStandardGates()
 	}
 
 	if err != nil {
@@ -623,6 +637,15 @@ func (c *compiler) include(ctx *parser.IncludeStatementContext) ([]ir.Op, error)
 	included := *c
 	included.dir = filepath.Dir(symlinks)
 	return included.statements(program.AllStatementOrScope())
+}
+
+func (c *compiler) includeStandardGates() ([]ir.Op, error) {
+	program, err := xparser.Parse(standardGates)
+	if err != nil {
+		return nil, err
+	}
+
+	return c.statements(program.AllStatementOrScope())
 }
 
 func (c *compiler) declaration(op *ir.Declaration, initializer parser.IDeclarationExpressionContext) (ir.Op, error) {
