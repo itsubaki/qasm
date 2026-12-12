@@ -48,6 +48,7 @@ type Result struct {
 	Variables      map[string]any
 	HardwareQubits map[int64]q.Qubit
 	// QubitOrder lists global quantum declarations in allocation order, excluding aliases.
+	// Resolved wire names are listed once, in order of first appearance.
 	QubitOrder []string
 	// QubitArrays lists global quantum array names, including aliases.
 	QubitArrays []string
@@ -350,6 +351,9 @@ func (e *executor) resolvedWires(circuit *ir.Circuit) error {
 	}
 
 	for i, wire := range circuit.Qubits {
+		if _, ok := e.state.result.Qubits[wire.Name]; !ok {
+			e.state.result.QubitOrder = append(e.state.result.QubitOrder, wire.Name)
+		}
 		e.state.result.Qubits[wire.Name] = append(e.state.result.Qubits[wire.Name], qubits[i])
 	}
 
@@ -1310,13 +1314,19 @@ func (e *executor) cast(val any, typ ir.Type) (any, error) {
 			return bits, nil
 		}
 
-		n, err := integer(val)
-		if err != nil {
-			return nil, err
+		var n uint64
+		if unsigned, ok := val.(uint); ok {
+			n = uint64(unsigned)
+		} else {
+			signed, err := integer(val)
+			if err != nil {
+				return nil, err
+			}
+			n = uint64(signed)
 		}
 
 		for i := range size {
-			bits[size-1-i] = i < 64 && (uint64(n)>>i)&1 != 0
+			bits[size-1-i] = i < 64 && (n>>i)&1 != 0
 		}
 
 		return bits, nil

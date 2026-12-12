@@ -54,6 +54,7 @@ func (s *Session) Result() *Result {
 
 // Index groups global registers in declaration order for simulator output,
 // followed by hardware qubits in physical label order.
+// Resolved wires are grouped by name, in order of first appearance.
 // Aliases are excluded so that overlapping wires are not printed twice.
 func (r *Result) Index() [][]int {
 	var index [][]int

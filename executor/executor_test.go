@@ -1086,6 +1086,71 @@ func TestExecute_multidimensionalSlice(t *testing.T) {
 	}
 }
 
+func TestExecute_integerToBits(t *testing.T) {
+	cases := []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{
+			name:  "uint high bit",
+			value: "n",
+			want:  "1" + strings.Repeat("0", 63),
+		},
+		{
+			name:  "uint all bits",
+			value: "~uint[64](0)",
+			want:  strings.Repeat("1", 64),
+		},
+		{
+			name:  "uint low bits preserved",
+			value: "(uint[64](1) << 63) | uint[64](5)",
+			want:  "1" + strings.Repeat("0", 60) + "101",
+		},
+		{
+			name:  "uint truncated",
+			value: "(uint[64](1) << 63) | uint[64](5)",
+			want:  "00000101",
+		},
+		{
+			name:  "uint zero extended",
+			value: "uint[64](1) << 63",
+			want:  "01" + strings.Repeat("0", 63),
+		},
+		{
+			name:  "signed negative",
+			value: "int[64](-1)",
+			want:  strings.Repeat("1", 64),
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(fmt.Sprintf(`
+			uint[64] n = uint[64](1) << 63;
+			bit[%d] b = bit[%d](%s);
+		`, len(c.want), len(c.want), c.value))
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		result, err := executor.Execute(circuit)
+		if err != nil {
+			t.Errorf("%s: execute: %v", c.name, err)
+			continue
+		}
+
+		want := make([]bool, len(c.want))
+		for i := range c.want {
+			want[i] = c.want[i] == '1'
+		}
+
+		if got := result.Clbits["b"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got=%v, want=%v", c.name, got, want)
+		}
+	}
+}
+
 func TestExecute_bitToAngle(t *testing.T) {
 	cases := []struct {
 		name string

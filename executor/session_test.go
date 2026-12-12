@@ -390,6 +390,99 @@ func TestResultIndex(t *testing.T) {
 	}
 }
 
+func TestResultIndex_resolved(t *testing.T) {
+	cases := []struct {
+		name  string
+		wires []ir.Wire
+		want  [][]int
+	}{
+		{
+			name: "two registers",
+			wires: []ir.Wire{
+				{
+					Name: "a",
+				},
+				{
+					Name: "b",
+				},
+			},
+			want: [][]int{
+				{
+					0,
+				},
+				{
+					1,
+				},
+			},
+		},
+		{
+			name: "first appearance order",
+			wires: []ir.Wire{
+				{
+					Name: "z",
+				},
+				{
+					Name: "a",
+				},
+				{
+					Name: "z",
+				},
+			},
+			want: [][]int{
+				{
+					0,
+					2,
+				},
+				{
+					1,
+				},
+			},
+		},
+		{
+			name: "unnamed wires",
+			wires: []ir.Wire{
+				{},
+				{},
+			},
+			want: [][]int{
+				{
+					0,
+					1,
+				},
+			},
+		},
+	}
+
+	for _, c := range cases {
+		result, err := executor.Execute(&ir.Circuit{
+			Qubits: c.wires,
+		})
+		if err != nil {
+			t.Errorf("%s: execute: %v", c.name, err)
+			continue
+		}
+
+		if got := result.Index(); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
+		}
+
+		states := result.Q.Qubit().State(result.Index()...)
+		want := make([]string, len(c.want))
+		for i, group := range c.want {
+			want[i] = strings.Repeat("0", len(group))
+		}
+
+		if len(states) != 1 {
+			t.Errorf("%s: got %d states, want 1", c.name, len(states))
+			continue
+		}
+
+		if got := states[0].BinaryString(); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: state groups: got=%v, want=%v", c.name, got, want)
+		}
+	}
+}
+
 func executeFragment(compiled *compiler.Session, session *executor.Session, text string) (*executor.Result, error) {
 	next := *compiled
 	circuit, err := next.Compile(text)
