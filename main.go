@@ -24,11 +24,12 @@ import (
 func main() {
 	var filepath string
 	var top, maxQubits int
-	var repl, lex, parse, validate, svg, verbose bool
+	var repl, lex, parse, validate, svg, verbose, includeStdgates bool
 	var theme string
 	flag.StringVar(&filepath, "f", "", "filepath")
 	flag.IntVar(&top, "top", -1, "top results")
 	flag.IntVar(&maxQubits, "max-qubits", 0, "Maximum number of qubits (0 or less for unlimited)")
+	flag.BoolVar(&includeStdgates, "include-stdgates", false, "Automatically include stdgates.inc in REPL mode")
 	flag.BoolVar(&repl, "repl", false, "REPL(read-eval-print loop) mode")
 	flag.BoolVar(&lex, "lex", false, "Lex the input into a sequence of tokens")
 	flag.BoolVar(&parse, "parse", false, "Parse the input and convert it into an AST (abstract syntax tree)")
@@ -92,7 +93,7 @@ func main() {
 
 		fmt.Println(diagram)
 	case repl:
-		REPL(executor.WithMaxQubits(maxQubits))
+		REPL(includeStdgates, executor.WithMaxQubits(maxQubits))
 	default:
 		circuit, err := func() (*ir.Circuit, error) {
 			if filepath != "" {
@@ -147,15 +148,15 @@ func readStdin() (string, error) {
 }
 
 // REPL runs an interactive compiler/executor session.
-func REPL(opts ...executor.Option) {
+func REPL(includeStdgates bool, opts ...executor.Option) {
 	sigint := make(chan os.Signal, 2)
 	signal.Notify(sigint, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigint)
 
-	repl(os.Stdin, os.Stdout, sigint, opts...)
+	repl(os.Stdin, os.Stdout, sigint, includeStdgates, opts...)
 }
 
-func repl(in io.Reader, out io.Writer, signals <-chan os.Signal, opts ...executor.Option) {
+func repl(in io.Reader, out io.Writer, signals <-chan os.Signal, includeStdgates bool, opts ...executor.Option) {
 	type line struct {
 		text string
 		err  error
@@ -187,9 +188,41 @@ func repl(in io.Reader, out io.Writer, signals <-chan os.Signal, opts ...executo
 
 	var compiled compiler.Session
 	var ops []ir.Op
-	session := executor.NewSession(opts...)
+	var session *executor.Session
 
+	// Initialize the compiler and executor sessions
+	startup := "OPENQASM 3.0;"
+	if includeStdgates {
+		startup += "\ninclude \"stdgates.inc\";"
+	}
+
+	reset := func() error {
+		compiled = compiler.Session{}
+		session = executor.NewSession(opts...)
+		circuit, err := compiled.Compile(startup)
+		if err != nil {
+			return err
+		}
+
+		if _, err := session.Execute(circuit); err != nil {
+			return err
+		}
+
+		ops = circuit.Ops
+		return nil
+	}
+
+	if err := reset(); err != nil {
+		_, _ = fmt.Fprintln(out, err)
+		return
+	}
+
+	// Print the initial REPL prompt and startup statements
 	_, _ = fmt.Fprintln(out, "qasm> OPENQASM 3.0;")
+	if includeStdgates {
+		_, _ = fmt.Fprintln(out, "qasm> include \"stdgates.inc\";")
+	}
+
 	for {
 		_, _ = fmt.Fprint(out, "qasm> ")
 		select {
@@ -214,9 +247,10 @@ func repl(in io.Reader, out io.Writer, signals <-chan os.Signal, opts ...executo
 			case ":exit", ":quit", ":q":
 				return
 			case ":reset", ":r":
-				compiled = compiler.Session{}
-				ops = nil
-				session = executor.NewSession(opts...)
+				if err := reset(); err != nil {
+					_, _ = fmt.Fprintln(out, err)
+					return
+				}
 				continue
 			case ":print", ":p":
 				result := session.Result()

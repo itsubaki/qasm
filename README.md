@@ -16,6 +16,8 @@ go install github.com/itsubaki/qasm@latest
 Usage of qasm:
   -f string
         filepath
+  -include-stdgates
+        Automatically include stdgates.inc in REPL mode
   -lex
         Lex the input into a sequence of tokens
   -max-qubits int
@@ -44,16 +46,16 @@ Usage of qasm:
 [11] ( 0.7071 0.0000i): 0.5000
 ```
 
+The REPL automatically executes `OPENQASM 3.0;` on startup. With `--include-stdgates`, it also executes `include "stdgates.inc";` on startup and after `:reset`.
+
 ```shell
-% qasm -repl
+% qasm -repl --include-stdgates
 qasm> OPENQASM 3.0;
+qasm> include "stdgates.inc";
 qasm> 
 qasm> qubit[2] q;
-qasm> U(pi/2, 0, pi) q[0];
-qasm> gphase(-pi/4);
-qasm> 
-qasm> ctrl @ U(pi, 0, pi) q[0], q[1];
-qasm> ctrl @ gphase(-pi/2) q[0];
+qasm> h q[0];
+qasm> cx q[0], q[1];
 qasm> 
 qasm> :print
 --- STATE ---
@@ -66,7 +68,7 @@ bit       : map[]
 bit[]     : map[]
 qubit     : map[]
 qubit[]   : map[q:[0 1]]
-gate      : []
+gate      : [CX ccx ch cp cphase crx cry crz cswap cu cx cy cz h id p phase rx ry rz s sdg swap sx t tdg u1 u2 u3 x y z]
 subroutine: []
 ```
 
