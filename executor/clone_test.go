@@ -9,7 +9,7 @@ import (
 	"github.com/itsubaki/qasm/executor"
 )
 
-func TestClone(t *testing.T) {
+func TestExecutor_CloneSession(t *testing.T) {
 	cases := []struct {
 		name          string
 		first         string
