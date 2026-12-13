@@ -1090,37 +1090,61 @@ func TestExecute_integerToBits(t *testing.T) {
 	cases := []struct {
 		name  string
 		value string
-		want  string
+		want  []bool
 	}{
 		{
 			name:  "uint high bit",
 			value: "n",
-			want:  "1" + strings.Repeat("0", 63),
+			want: func() []bool {
+				bits := make([]bool, 64)
+				bits[0] = true
+				return bits
+			}(),
 		},
 		{
 			name:  "uint all bits",
 			value: "~uint[64](0)",
-			want:  strings.Repeat("1", 64),
+			want: func() []bool {
+				bits := make([]bool, 64)
+				for i := range bits {
+					bits[i] = true
+				}
+				return bits
+			}(),
 		},
 		{
 			name:  "uint low bits preserved",
 			value: "(uint[64](1) << 63) | uint[64](5)",
-			want:  "1" + strings.Repeat("0", 60) + "101",
+			want: func() []bool {
+				bits := make([]bool, 64)
+				bits[0], bits[61], bits[63] = true, true, true
+				return bits
+			}(),
 		},
 		{
 			name:  "uint truncated",
 			value: "(uint[64](1) << 63) | uint[64](5)",
-			want:  "00000101",
+			want:  []bool{false, false, false, false, false, true, false, true},
 		},
 		{
 			name:  "uint zero extended",
 			value: "uint[64](1) << 63",
-			want:  "01" + strings.Repeat("0", 63),
+			want: func() []bool {
+				bits := make([]bool, 65)
+				bits[1] = true
+				return bits
+			}(),
 		},
 		{
 			name:  "signed negative",
 			value: "int[64](-1)",
-			want:  strings.Repeat("1", 64),
+			want: func() []bool {
+				bits := make([]bool, 64)
+				for i := range bits {
+					bits[i] = true
+				}
+				return bits
+			}(),
 		},
 	}
 
@@ -1140,13 +1164,8 @@ func TestExecute_integerToBits(t *testing.T) {
 			continue
 		}
 
-		want := make([]bool, len(c.want))
-		for i := range c.want {
-			want[i] = c.want[i] == '1'
-		}
-
-		if got := result.Clbits["b"]; !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: got=%v, want=%v", c.name, got, want)
+		if got := result.Clbits["b"]; !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
 		}
 	}
 }
@@ -1441,84 +1460,94 @@ func TestExecute_invalidMultidimensionalSlice(t *testing.T) {
 }
 
 func TestExecute_openQASM3(t *testing.T) {
-	cases := []struct {
+	type testCase struct {
 		theta  float64
 		phi    float64
 		lambda float64
-	}{
-		{
-			theta:  0,
-			phi:    0,
-			lambda: 0,
-		},
-		{
-			theta:  math.Pi,
-			phi:    0,
-			lambda: math.Pi,
-		},
-		{
-			theta:  math.Pi / 2,
-			phi:    0,
-			lambda: math.Pi,
-		},
-		{
-			theta:  2 * math.Pi,
-			phi:    0,
-			lambda: 0,
-		},
-		{
-			theta:  0.7,
-			phi:    0.3,
-			lambda: 1.1,
-		},
-		{
-			theta:  0.7 + 2*math.Pi,
-			phi:    0.3,
-			lambda: 1.1,
-		},
-		{
-			theta:  0.7,
-			phi:    0.3 + 2*math.Pi,
-			lambda: 1.1,
-		},
-		{
-			theta:  0.7,
-			phi:    0.3,
-			lambda: 1.1 + 2*math.Pi,
-		},
+		want   [2][2]complex128
 	}
 
-	for _, c := range cases {
-		theta, phi, lambda := c.theta, c.phi, c.lambda
-		// Directly use the specification's matrix, independently of gate.U.
-		// https://openqasm.com/versions/3.0/language/gates.html#built-in-single-qubit-gate-u
-		e := cmplx.Exp(complex(0, theta))
-		want := [2][2]complex128{
+	cases := func() []testCase {
+		cases := []testCase{
 			{
-				(1 + e) / 2,
-				-1i * cmplx.Exp(complex(0, lambda)) * (1 - e) / 2,
+				theta:  0,
+				phi:    0,
+				lambda: 0,
 			},
 			{
-				1i * cmplx.Exp(complex(0, phi)) * (1 - e) / 2,
-				cmplx.Exp(complex(0, phi+lambda)) * (1 + e) / 2,
+				theta:  math.Pi,
+				phi:    0,
+				lambda: math.Pi,
+			},
+			{
+				theta:  math.Pi / 2,
+				phi:    0,
+				lambda: math.Pi,
+			},
+			{
+				theta:  2 * math.Pi,
+				phi:    0,
+				lambda: 0,
+			},
+			{
+				theta:  0.7,
+				phi:    0.3,
+				lambda: 1.1,
+			},
+			{
+				theta:  0.7 + 2*math.Pi,
+				phi:    0.3,
+				lambda: 1.1,
+			},
+			{
+				theta:  0.7,
+				phi:    0.3 + 2*math.Pi,
+				lambda: 1.1,
+			},
+			{
+				theta:  0.7,
+				phi:    0.3,
+				lambda: 1.1 + 2*math.Pi,
 			},
 		}
 
+		for i := range cases {
+			c := &cases[i]
+			theta, phi, lambda := c.theta, c.phi, c.lambda
+			// Directly use the specification's matrix, independently of gate.U.
+			// https://openqasm.com/versions/3.0/language/gates.html#built-in-single-qubit-gate-u
+			e := cmplx.Exp(complex(0, theta))
+			c.want = [2][2]complex128{
+				{
+					(1 + e) / 2,
+					-1i * cmplx.Exp(complex(0, lambda)) * (1 - e) / 2,
+				},
+				{
+					1i * cmplx.Exp(complex(0, phi)) * (1 - e) / 2,
+					cmplx.Exp(complex(0, phi+lambda)) * (1 + e) / 2,
+				},
+			}
+		}
+
+		return cases
+	}()
+
+	for _, c := range cases {
 		for col := range 2 {
 			var prepare string
 			if col == 1 {
 				prepare = "U(pi,0,pi) q; gphase(-pi/2);"
 			}
 
-			source := fmt.Sprintf("qubit q; %s U(%.17g, %.17g, %.17g) q;", prepare, theta, phi, lambda)
+			source := fmt.Sprintf("qubit q; %s U(%.17g, %.17g, %.17g) q;", prepare, c.theta, c.phi, c.lambda)
 			qsim, _, err := runSource(source)
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			for row, got := range qsim.Amplitude() {
-				if cmplx.Abs(got-want[row][col]) > 1e-12 {
-					t.Errorf("U[%d,%d]=%v, want %v", row, col, got, want[row][col])
+				if cmplx.Abs(got-c.want[row][col]) > 1e-12 {
+					t.Errorf("U[%d,%d]=%v, want %v", row, col, got, c.want[row][col])
 				}
 			}
 		}
@@ -2124,29 +2153,39 @@ func TestExecute_resolved(t *testing.T) {
 }
 
 func TestExecute_reusable(t *testing.T) {
-	cases := []struct {
+	type testCase struct {
 		name string
 		text string
-	}{
-		{
-			name: "gate and measurement feedback",
-			text: `include "stdgates.inc"; gate g(a) q { h q; p(a) q; }
- qubit q; g(pi/3) q; bit m = measure q; if (m) { reset q; }`,
-		},
-		{
-			name: "array dimensions",
-			text: `int n = 2; array[int, n] a = {1, 2}; a[0] = 3; n = 1;`,
-		},
+		want *ir.Circuit
 	}
+
+	cases := func() []testCase {
+		cases := []testCase{
+			{
+				name: "gate and measurement feedback",
+				text: `include "stdgates.inc"; gate g(a) q { h q; p(a) q; }
+ qubit q; g(pi/3) q; bit m = measure q; if (m) { reset q; }`,
+			},
+			{
+				name: "array dimensions",
+				text: `int n = 2; array[int, n] a = {1, 2}; a[0] = 3; n = 1;`,
+			},
+		}
+
+		for i := range cases {
+			circuit, err := compiler.Compile(cases[i].text)
+			if err != nil {
+				t.Fatalf("%s: %v", cases[i].name, err)
+			}
+
+			cases[i].want = circuit
+		}
+
+		return cases
+	}()
 
 	for _, c := range cases {
 		circuit, err := compiler.Compile(c.text)
-		if err != nil {
-			t.Errorf("%s: %v", c.name, err)
-			continue
-		}
-
-		want, err := compiler.Compile(c.text)
 		if err != nil {
 			t.Errorf("%s: %v", c.name, err)
 			continue
@@ -2164,7 +2203,7 @@ func TestExecute_reusable(t *testing.T) {
 			continue
 		}
 
-		if !reflect.DeepEqual(circuit, want) {
+		if !reflect.DeepEqual(circuit, c.want) {
 			t.Errorf("%s: changed input circuit", c.name)
 		}
 
@@ -3701,59 +3740,77 @@ func TestExecute_controlledPhase(t *testing.T) {
 }
 
 func TestExecute_controlledGphase(t *testing.T) {
-	cases := []struct {
+	type testCase struct {
 		text   string
 		active func(int) bool
-	}{
-		{
-			text: `ctrl @ gphase(pi/2) q[0];`,
-			active: func(i int) bool {
-				return i&0b100 != 0
-			},
-		},
-		{
-			text: `negctrl @ gphase(pi/2) q[0];`,
-			active: func(i int) bool {
-				return i&0b100 == 0
-			},
-		},
-		{
-			text: `ctrl(2) @ gphase(pi/2) q[0], q[1];`,
-			active: func(i int) bool {
-				return i&0b110 == 0b110
-			},
-		},
-		{
-			text: `ctrl @ negctrl @ gphase(pi/2) q[0], q[1];`,
-			active: func(i int) bool {
-				return i&0b110 == 0b100
-			},
-		},
-		{
-			text: `negctrl @ ctrl @ gphase(pi/2) q[2], q[0];`,
-			active: func(i int) bool {
-				return i&0b101 == 0b100
-			},
-		},
-		{
-			text: `negctrl(2) @ gphase(pi/2) q[2], q[0];`,
-			active: func(i int) bool {
-				return i&0b101 == 0
-			},
-		},
-		{
-			text: `inv @ ctrl @ gphase(-pi/2) q[0];`,
-			active: func(i int) bool {
-				return i&0b100 != 0
-			},
-		},
-		{
-			text: `ctrl @ pow(2) @ gphase(pi/4) q[0];`,
-			active: func(i int) bool {
-				return i&0b100 != 0
-			},
-		},
+		want   []complex128
 	}
+
+	cases := func() []testCase {
+		cases := []testCase{
+			{
+				text: `ctrl @ gphase(pi/2) q[0];`,
+				active: func(i int) bool {
+					return i&0b100 != 0
+				},
+			},
+			{
+				text: `negctrl @ gphase(pi/2) q[0];`,
+				active: func(i int) bool {
+					return i&0b100 == 0
+				},
+			},
+			{
+				text: `ctrl(2) @ gphase(pi/2) q[0], q[1];`,
+				active: func(i int) bool {
+					return i&0b110 == 0b110
+				},
+			},
+			{
+				text: `ctrl @ negctrl @ gphase(pi/2) q[0], q[1];`,
+				active: func(i int) bool {
+					return i&0b110 == 0b100
+				},
+			},
+			{
+				text: `negctrl @ ctrl @ gphase(pi/2) q[2], q[0];`,
+				active: func(i int) bool {
+					return i&0b101 == 0b100
+				},
+			},
+			{
+				text: `negctrl(2) @ gphase(pi/2) q[2], q[0];`,
+				active: func(i int) bool {
+					return i&0b101 == 0
+				},
+			},
+			{
+				text: `inv @ ctrl @ gphase(-pi/2) q[0];`,
+				active: func(i int) bool {
+					return i&0b100 != 0
+				},
+			},
+			{
+				text: `ctrl @ pow(2) @ gphase(pi/4) q[0];`,
+				active: func(i int) bool {
+					return i&0b100 != 0
+				},
+			},
+		}
+
+		for i := range cases {
+			c := &cases[i]
+			c.want = make([]complex128, 8)
+			for j := range c.want {
+				c.want[j] = complex(1/math.Sqrt(8), 0)
+				if c.active(j) {
+					c.want[j] *= 1i
+				}
+			}
+		}
+
+		return cases
+	}()
 
 	for _, c := range cases {
 		qsim, _, err := runSource(`include "../testdata/stdgates.qasm"; qubit[3] q; h q;` + c.text)
@@ -3761,15 +3818,14 @@ func TestExecute_controlledGphase(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		for i, got := range qsim.Amplitude() {
-			want := complex(1/math.Sqrt(8), 0)
+		got := qsim.Amplitude()
+		if len(got) != len(c.want) {
+			t.Fatalf("%s: got %d amplitudes, want %d", c.text, len(got), len(c.want))
+		}
 
-			if c.active(i) {
-				want *= 1i
-			}
-
-			if cmplx.Abs(got-want) > 1e-12 {
-				t.Errorf("amplitude[%d]=%v, want %v", i, got, want)
+		for i := range got {
+			if cmplx.Abs(got[i]-c.want[i]) > 1e-12 {
+				t.Errorf("amplitude[%d]=%v, want %v", i, got[i], c.want[i])
 			}
 		}
 	}

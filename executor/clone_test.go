@@ -1,7 +1,6 @@
 package executor_test
 
 import (
-	"maps"
 	"reflect"
 	"testing"
 
@@ -11,11 +10,13 @@ import (
 
 func TestExecutor_CloneSession(t *testing.T) {
 	cases := []struct {
-		name          string
-		first         string
-		next          string
-		wantVariables map[string]any
-		wantClbits    map[string][]bool
+		name                  string
+		first                 string
+		next                  string
+		wantVariables         map[string]any
+		wantClbits            map[string][]bool
+		wantOriginalVariables map[string]any
+		wantOriginalClbits    map[string][]bool
 	}{
 		{
 			name: "shared scalar bit",
@@ -28,6 +29,10 @@ func TestExecutor_CloneSession(t *testing.T) {
 				"b": {
 					false,
 				},
+			},
+			wantOriginalVariables: map[string]any{},
+			wantOriginalClbits: map[string][]bool{
+				"b": {true},
 			},
 		},
 		{
@@ -48,6 +53,10 @@ func TestExecutor_CloneSession(t *testing.T) {
 					true,
 				},
 			},
+			wantOriginalVariables: map[string]any{},
+			wantOriginalClbits: map[string][]bool{
+				"b": {true, false},
+			},
 		},
 		{
 			name: "array shared by definitions and mutable argument",
@@ -65,6 +74,10 @@ func TestExecutor_CloneSession(t *testing.T) {
 				},
 				"observed": int64(2),
 			},
+			wantOriginalVariables: map[string]any{
+				"a": []any{int64(1), int64(2)},
+			},
+			wantOriginalClbits: map[string][]bool{},
 		},
 		{
 			name: "array cells shared with mutable column view",
@@ -89,6 +102,13 @@ func TestExecutor_CloneSession(t *testing.T) {
 					},
 				},
 			},
+			wantOriginalVariables: map[string]any{
+				"a": []any{
+					[]any{int64(1), int64(2)},
+					[]any{int64(3), int64(4)},
+				},
+			},
+			wantOriginalClbits: map[string][]bool{},
 		},
 		{
 			name: "scope cycle through recursive definition",
@@ -105,6 +125,10 @@ func TestExecutor_CloneSession(t *testing.T) {
 				"calls":    int64(3),
 				"observed": int64(3),
 			},
+			wantOriginalVariables: map[string]any{
+				"calls": int64(0),
+			},
+			wantOriginalClbits: map[string][]bool{},
 		},
 		{
 			name: "scope cycles through mutually recursive definitions",
@@ -126,19 +150,19 @@ func TestExecutor_CloneSession(t *testing.T) {
 				"calls":    int64(5),
 				"observed": true,
 			},
+			wantOriginalVariables: map[string]any{
+				"calls": int64(0),
+			},
+			wantOriginalClbits: map[string][]bool{},
 		},
 	}
 
 	for _, c := range cases {
 		var compiled compiler.Session
 		session := executor.NewSession()
-		first, err := executeFragment(&compiled, session, c.first)
-		if err != nil {
+		if _, err := executeFragment(&compiled, session, c.first); err != nil {
 			t.Fatalf("%s: setup: %v", c.name, err)
 		}
-
-		wantOriginalVariables := maps.Clone(first.Variables)
-		wantOriginalClbits := maps.Clone(first.Clbits)
 
 		cloned := executor.CloneSession(session)
 		result, err := executeFragment(&compiled, cloned, c.next)
@@ -159,12 +183,12 @@ func TestExecutor_CloneSession(t *testing.T) {
 		}
 
 		original := session.Result()
-		if got := original.Variables; !reflect.DeepEqual(got, wantOriginalVariables) {
-			t.Errorf("%s: original variables=%v, want=%v", c.name, got, wantOriginalVariables)
+		if got := original.Variables; !reflect.DeepEqual(got, c.wantOriginalVariables) {
+			t.Errorf("%s: original variables=%v, want=%v", c.name, got, c.wantOriginalVariables)
 		}
 
-		if got := original.Clbits; !reflect.DeepEqual(got, wantOriginalClbits) {
-			t.Errorf("%s: original clbits=%v, want=%v", c.name, got, wantOriginalClbits)
+		if got := original.Clbits; !reflect.DeepEqual(got, c.wantOriginalClbits) {
+			t.Errorf("%s: original clbits=%v, want=%v", c.name, got, c.wantOriginalClbits)
 		}
 	}
 }

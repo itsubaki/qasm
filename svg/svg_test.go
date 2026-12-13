@@ -268,12 +268,17 @@ func TestSVG_measurementCoordinates(t *testing.T) {
 	// Classical declarations may precede quantum declarations. Arrow targets
 	// still use classical IDs offset by the final number of quantum wires.
 	cases := []struct {
-		text     string
-		wantWire int
+		text string
+		want string
 	}{
 		{
-			text:     `bit c; qubit q; measure q -> c; qubit r;`,
-			wantWire: 2,
+			text: `bit c; qubit q; measure q -> c; qubit r;`,
+			want: func() string {
+				config := svg.DefaultConfig
+				x := config.WireStartX + config.WireGap/2 + config.OpWidth/2
+				y := config.WireStartY + 2*config.WireGap
+				return fmt.Sprintf("%d,%d %d,%d %d,%d", x, y, x-4, y-6, x+4, y-6)
+			}(),
 		},
 	}
 
@@ -297,11 +302,8 @@ func TestSVG_measurementCoordinates(t *testing.T) {
 			continue
 		}
 
-		x := config.WireStartX + config.WireGap/2 + config.OpWidth/2
-		y := config.WireStartY + c.wantWire*config.WireGap
-
-		if want := fmt.Sprintf("%d,%d %d,%d %d,%d", x, y, x-4, y-6, x+4, y-6); len(root.Arrows) != 1 || root.Arrows[0].Points != want {
-			t.Errorf("arrows=%v, want points=%q", root.Arrows, want)
+		if len(root.Arrows) != 1 || root.Arrows[0].Points != c.want {
+			t.Errorf("arrows=%v, want points=%q", root.Arrows, c.want)
 		}
 	}
 }
