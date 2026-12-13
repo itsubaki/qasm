@@ -202,33 +202,37 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 		size = s
 	}
 
-	array := op.Type.Size != nil
 	var qubits []ir.Qubit
 	var clbits []ir.Clbit
+	array := op.Type.Size != nil
 
 	for i := range int(size) {
-		wire := ir.Wire{
-			Name: op.Name,
-		}
-
+		var index *int
 		if array {
-			wire.Index = &i
+			index = &i
 		}
 
 		if op.Type.Kind == "qubit" {
 			qubits = append(qubits, ir.Qubit(len(r.qubits)))
-			r.qubits = append(r.qubits, wire)
+			r.qubits = append(r.qubits, ir.Wire{
+				Name:  op.Name,
+				Index: index,
+			})
+
 			continue
 		}
 
 		clbits = append(clbits, ir.Clbit(len(r.clbits)))
-		r.clbits = append(r.clbits, wire)
+		r.clbits = append(r.clbits, ir.Wire{
+			Name:  op.Name,
+			Index: index,
+		})
 	}
 
 	r.registers[op.Name] = register{
-		array:  op.Type.Size != nil,
 		qubits: qubits,
 		clbits: clbits,
+		array:  op.Type.Size != nil,
 	}
 
 	if measure, ok := op.Value.(*ir.MeasureExpr); ok {
@@ -293,9 +297,9 @@ func (r *resolver) operand(expr ir.Expr) (register, error) {
 		}
 
 		return register{
-			array:  array,
 			qubits: qubits,
 			clbits: clbits,
+			array:  array,
 		}, nil
 	case *ir.ConcatExpr:
 		var qubits []ir.Qubit
@@ -309,8 +313,8 @@ func (r *resolver) operand(expr ir.Expr) (register, error) {
 		}
 
 		return register{
-			array:  true,
 			qubits: qubits,
+			array:  true,
 		}, nil
 	default:
 		return register{}, fmt.Errorf("unsupported SVG operand %T", expr)

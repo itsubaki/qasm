@@ -134,6 +134,7 @@ func newCompiler(dir string, options ...Option) *compiler {
 		includes:     make(map[string]bool),
 		fileIncludes: true,
 	}
+
 	for _, option := range options {
 		option(c)
 	}

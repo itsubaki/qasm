@@ -891,7 +891,11 @@ func (e *executor) rangeBounds(expr *ir.RangeExpr, length int, indexed bool) (in
 	}
 
 	values := []*int64{&start, &step, &stop}
-	for i, item := range []ir.Expr{expr.Start, expr.Step, expr.Stop} {
+	for i, item := range []ir.Expr{
+		expr.Start,
+		expr.Step,
+		expr.Stop,
+	} {
 		if item == nil {
 			continue
 		}
@@ -1457,6 +1461,7 @@ func (e *executor) declaration(op *ir.Declaration) error {
 	if _, ok := e.env.symbols[op.Name]; ok {
 		return fmt.Errorf("%q redeclared", op.Name)
 	}
+
 	typ, err := e.resolveType(op.Type)
 	if err != nil {
 		return err
@@ -1478,18 +1483,22 @@ func (e *executor) declaration(op *ir.Declaration) error {
 			return err
 		}
 
-		err = e.env.declare(op.Name, &binding{
+		if err := e.env.declare(op.Name, &binding{
 			value: register{
 				qubits: qubits,
 				array:  typ.Size != nil,
 			},
 			typ:      typ,
 			constant: true,
-		})
-		if err == nil && e.env.outer == nil {
+		}); err != nil {
+			return err
+		}
+
+		if e.env.outer == nil {
 			e.state.result.QubitOrder = append(e.state.result.QubitOrder, op.Name)
 		}
-		return err
+
+		return nil
 	}
 
 	var val any
@@ -1772,16 +1781,20 @@ func (e *executor) call(expr *ir.CallExpr) (any, error) {
 			if err != nil {
 				return nil, err
 			}
+
 			right, err := number(args[1])
 			if err != nil {
 				return nil, err
 			}
+
 			result := math.Mod(left, right)
 			if math.IsNaN(result) {
 				return nil, fmt.Errorf("mod produced a non-finite result")
 			}
+
 			return result, nil
 		}
+
 		return binary(args[0], args[1], "%")
 	}
 

@@ -40,7 +40,7 @@ func main() {
 
 	switch {
 	case lex:
-		text, err := Read(filepath)
+		text, err := read(filepath)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -50,7 +50,7 @@ func main() {
 			fmt.Println(token)
 		}
 	case parse:
-		text, err := Read(filepath)
+		text, err := read(filepath)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -64,7 +64,7 @@ func main() {
 
 		fmt.Println(tree)
 	case validate:
-		text, err := Read(filepath)
+		text, err := read(filepath)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -75,19 +75,14 @@ func main() {
 			os.Exit(1)
 		}
 	case svg:
-		text, err := Read(filepath)
+		text, err := read(filepath)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 
 		config := renderer.DefaultConfig
-		switch strings.ToLower(theme) {
-		case "paper":
-			config.Theme = renderer.Paper
-		case "cyber":
-			config.Theme = renderer.Cyber
-		}
+		config.Theme = renderer.Switch(strings.ToLower(theme))
 
 		diagram, err := renderer.SVG(text, config)
 		if err != nil {
@@ -104,7 +99,7 @@ func main() {
 				return compiler.CompileFile(filepath)
 			}
 
-			text, err := Read("")
+			text, err := readStdin()
 			if err != nil {
 				return nil, err
 			}
@@ -124,12 +119,12 @@ func main() {
 
 		print(os.Stdout, result, top)
 		if verbose {
-			printEnviron(os.Stdout, result, circuit.Ops)
+			Verbose(os.Stdout, result, circuit.Ops)
 		}
 	}
 }
 
-func Read(filepath string) (string, error) {
+func read(filepath string) (string, error) {
 	if filepath != "" {
 		read, err := os.ReadFile(filepath)
 		if err != nil {
@@ -139,6 +134,10 @@ func Read(filepath string) (string, error) {
 		return string(read), nil
 	}
 
+	return readStdin()
+}
+
+func readStdin() (string, error) {
 	text, err := scan.Text(os.Stdin)
 	if err != nil {
 		return "", fmt.Errorf("read stdin: %w", err)
@@ -224,7 +223,7 @@ func repl(in io.Reader, out io.Writer, signals <-chan os.Signal, opts ...executo
 				_, _ = fmt.Fprintln(out, "--- STATE ---")
 				print(out, result, -1)
 				_, _ = fmt.Fprintln(out, "--- ENVIRONMENT ---")
-				printEnviron(out, result, ops)
+				Verbose(out, result, ops)
 				continue
 			}
 
@@ -272,7 +271,7 @@ func print(out io.Writer, result *executor.Result, top int) {
 	}
 }
 
-func printEnviron(out io.Writer, result *executor.Result, ops []ir.Op) {
+func Verbose(out io.Writer, result *executor.Result, ops []ir.Op) {
 	constants := make(map[string]any)
 	variables := maps.Clone(result.Variables)
 	bits, bitArrays := make(map[string]bool), make(map[string][]bool)
