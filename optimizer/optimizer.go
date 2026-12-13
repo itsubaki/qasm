@@ -18,7 +18,9 @@ var passes = []OptimizeFunc{
 	simplifyModifiers,
 	removeIdentities,
 	cancelInverses,
+	cancelStaticCalls,
 	mergeRotations,
+	mergeStaticRotations,
 }
 
 // Optimize validates and copies circuit, then applies optimization passes until
