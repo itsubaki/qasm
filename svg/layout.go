@@ -1,121 +1,162 @@
 package svg
 
+import (
+	"fmt"
+	"slices"
+
+	"github.com/itsubaki/qasm/ir"
+)
+
 type Layout struct {
-	Wires        []Wire   `json:"wires"`
-	Layers       []Layer  `json:"layers"`
-	GlobalPhases []string `json:"globalPhases,omitempty"`
+	Wires        []ir.Wire `json:"wires"`
+	Layers       []Layer   `json:"layers"`
+	GlobalPhases []string  `json:"globalPhases,omitempty"`
+	numQubits    int
 }
 
-func (l *Layout) NewLayer(ops []Op, separated ...bool) {
-	wires := make(map[WireID]bool)
-	for _, op := range ops {
-		for _, w := range op.WireIDs() {
-			wires[w] = true
+func (l *Layout) wireIDs(op ir.Op) []int {
+	var wires []int
+	for _, id := range op.QubitIDs() {
+		wires = append(wires, int(id))
+	}
+
+	if m, ok := op.(*ir.Measurement); ok {
+		for _, id := range m.Clbits {
+			wires = append(wires, l.numQubits+int(id))
 		}
 	}
 
-	var sep bool
-	if len(separated) > 0 {
-		sep = separated[0]
+	return wires
+}
+
+func (l *Layout) NewLayer(ops []ir.Op, separated ...bool) {
+	layer := Layer{
+		Wires:  make(map[int]bool),
+		layout: l,
 	}
 
-	l.Layers = append(l.Layers, Layer{
-		Wires:     wires,
-		Ops:       ops,
-		separated: sep,
-	})
+	if len(separated) > 0 {
+		layer.separated = separated[0]
+	}
+
+	for _, op := range ops {
+		layer.Add(op)
+	}
+
+	l.Layers = append(l.Layers, layer)
+}
+
+func (l *Layout) Ops() []ir.Op {
+	var ops []ir.Op
+	for _, layer := range l.Layers {
+		ops = append(ops, layer.Ops...)
+	}
+
+	return ops
 }
 
 type Layer struct {
-	Wires     map[WireID]bool `json:"wires"`
-	Ops       []Op            `json:"ops"`
+	Wires     map[int]bool `json:"wires"`
+	Ops       []ir.Op      `json:"ops"`
+	layout    *Layout
 	separated bool
 }
 
-func (l *Layer) Add(op Op) {
-	for _, w := range op.WireIDs() {
+func (l *Layer) Add(op ir.Op) {
+	for _, w := range l.layout.wireIDs(op) {
 		l.Wires[w] = true
 	}
 
 	l.Ops = append(l.Ops, op)
 }
 
-func (l *Layer) Conflicts(cur Op) bool {
+func (l *Layer) Conflicts(cur ir.Op) bool {
 	if l.separated {
 		return true
 	}
 
-	for _, w := range cur.WireIDs() {
+	for _, w := range l.layout.wireIDs(cur) {
 		if l.Wires[w] {
 			return true
 		}
 	}
 
-	// measurements must be in a separate layer from non-measurements
-	if _, ok := cur.(*Measurement); ok {
-		for _, m := range l.Ops {
-			if _, ok := m.(*Measurement); !ok {
-				return true
-			}
-		}
-	}
-
-	if _, ok := cur.(*Measurement); !ok {
-		for _, m := range l.Ops {
-			if _, ok := m.(*Measurement); ok {
-				return true
-			}
+	// Measurements must be in a separate layer from non-measurements.
+	_, measurement := cur.(*ir.Measurement)
+	for _, op := range l.Ops {
+		if _, ok := op.(*ir.Measurement); ok != measurement {
+			return true
 		}
 	}
 
 	return false
 }
 
-func NewLayout(circuit *Circuit) *Layout {
-	layout := &Layout{
-		Wires:        circuit.Wires,
-		Layers:       []Layer{},
-		GlobalPhases: circuit.GlobalPhases,
+// NewLayout allocates wires and layers a structured or resolved circuit IR.
+// Register sizes, indices, and control counts must be statically known.
+// Classical updates and runtime control flow are unsupported. Subroutine
+// calls are drawn as boxes without evaluating their bodies.
+func NewLayout(circuit *ir.Circuit) (*Layout, error) {
+	if err := ir.Validate(circuit); err != nil {
+		return nil, err
 	}
 
-	for _, cur := range circuit.Ops {
-		// controlled gates must be in their own layer
-		if g, ok := cur.(*Gate); ok && len(g.Control)+len(g.NegativeControl) > 0 {
-			layout.NewLayer([]Op{cur}, true)
-			continue
+	r := newResolver(circuit)
+	if err := r.resolve(circuit.Ops); err != nil {
+		return nil, err
+	}
+
+	layout := &Layout{
+		Wires:        slices.Concat(r.qubits, r.clbits),
+		Layers:       []Layer{},
+		GlobalPhases: r.phases,
+		numQubits:    len(r.qubits),
+	}
+
+	for _, cur := range r.ops {
+		var separated bool
+		switch op := cur.(type) {
+		case *ir.Gate:
+			controls, err := op.Controls()
+			if err != nil {
+				return nil, err
+			}
+
+			if len(op.Qubits) == len(controls) {
+				return nil, fmt.Errorf("gate %q has no target", op.Name)
+			}
+
+			separated = len(controls) > 0
+		case *subroutine, *ir.Barrier:
+			separated = true
+		case *ir.Measurement:
+			separated = len(op.Clbits) > 0
 		}
 
-		if s, ok := cur.(*Subroutine); ok && len(s.Wire) > 0 {
-			layout.NewLayer([]Op{cur}, true)
-			continue
-		}
-
-		// arrow measurements must be in their own layer
-		if m, ok := cur.(*Measurement); ok && len(m.Target) > 0 {
-			layout.NewLayer([]Op{cur}, true)
-			continue
-		}
-
-		// barriers must be in their own layer
-		if _, ok := cur.(*Barrier); ok {
-			layout.NewLayer([]Op{cur}, true)
+		if separated {
+			layout.NewLayer([]ir.Op{cur}, true)
 			continue
 		}
 
 		last := len(layout.Layers) - 1
-		if last < 0 {
-			// if there are no layers yet, create the first layer
-			layout.NewLayer([]Op{cur})
-			continue
-		}
-
-		if layout.Layers[last].Conflicts(cur) {
-			layout.NewLayer([]Op{cur})
+		if last < 0 || layout.Layers[last].Conflicts(cur) {
+			layout.NewLayer([]ir.Op{cur})
 			continue
 		}
 
 		layout.Layers[last].Add(cur)
 	}
 
-	return layout
+	return layout, nil
+}
+
+// subroutine is a display box for a structured function call. It does not
+// execute or inline the function body.
+type subroutine struct {
+	Name   string
+	Qubits []ir.Qubit
+}
+
+func (s *subroutine) QubitIDs() []ir.Qubit {
+	return s.Qubits
 }

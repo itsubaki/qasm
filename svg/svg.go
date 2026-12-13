@@ -1,19 +1,17 @@
 package svg
 
-import xparser "github.com/itsubaki/qasm/parser"
+import "github.com/itsubaki/qasm/compiler"
 
 func SVG(text string, config Config) (string, error) {
-	program, err := xparser.Parse(text)
+	circuit, err := compiler.Compile(text)
 	if err != nil {
 		return "", err
 	}
 
-	circuit, err := Build(program)
+	layout, err := NewLayout(circuit)
 	if err != nil {
 		return "", err
 	}
 
-	layout := NewLayout(circuit)
-	diagram := Render(layout, config)
-	return diagram, nil
+	return Render(layout, config)
 }

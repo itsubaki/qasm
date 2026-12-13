@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/itsubaki/qasm/ir"
 )
 
 type Config struct {
@@ -30,7 +32,7 @@ var DefaultConfig = Config{
 	Theme:      Paper,
 }
 
-func Render(layout *Layout, config Config) string {
+func Render(layout *Layout, config Config) (string, error) {
 	var phaseLabel string
 	if len(layout.GlobalPhases) > 0 {
 		phaseLabel = "Global phase: " + strings.Join(layout.GlobalPhases, "; ")
@@ -89,7 +91,7 @@ func Render(layout *Layout, config Config) string {
 			config.WireStartX-8,
 			y+5,
 			config.Theme.WireLabel,
-			w.Label(),
+			html.EscapeString(w.Label()),
 		)
 	}
 
@@ -98,10 +100,29 @@ func Render(layout *Layout, config Config) string {
 	for _, layer := range layout.Layers {
 		for _, op := range layer.Ops {
 			switch o := op.(type) {
-			case *Gate:
+			case *ir.Gate:
+				controls, err := o.Controls()
+				if err != nil {
+					return "", err
+				}
+
+				targets, err := o.Targets()
+				if err != nil {
+					return "", err
+				}
+
+				var positive, negative []ir.Qubit
+				for _, control := range controls {
+					if control.Negative {
+						negative = append(negative, control.Qubit)
+					} else {
+						positive = append(positive, control.Qubit)
+					}
+				}
+
 				// wires
-				for _, c := range slices.Concat(o.Control, o.NegativeControl) {
-					for _, t := range o.Target {
+				for _, c := range slices.Concat(positive, negative) {
+					for _, t := range targets {
 						cy := config.WireStartY + int(c)*config.WireGap
 						ty := config.WireStartY + int(t)*config.WireGap
 
@@ -115,7 +136,7 @@ func Render(layout *Layout, config Config) string {
 					}
 				}
 
-				for _, c := range o.Control {
+				for _, c := range positive {
 					fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="6" fill="%s" />`,
 						x+config.OpWidth/2,
 						config.WireStartY+int(c)*config.WireGap,
@@ -123,7 +144,7 @@ func Render(layout *Layout, config Config) string {
 					)
 				}
 
-				for _, c := range o.NegativeControl {
+				for _, c := range negative {
 					fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="6" fill="%s" stroke="%s" stroke-width="2" />`,
 						x+config.OpWidth/2,
 						config.WireStartY+int(c)*config.WireGap,
@@ -133,7 +154,7 @@ func Render(layout *Layout, config Config) string {
 				}
 
 				// operation box
-				for _, t := range o.Target {
+				for _, t := range targets {
 					y := config.WireStartY + int(t)*config.WireGap
 
 					fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" rx="%d" fill="%s" stroke="%s" stroke-width="2"/>`,
@@ -150,13 +171,13 @@ func Render(layout *Layout, config Config) string {
 						x+config.OpWidth/2,
 						y+config.OpHeight/2-13,
 						config.Theme.Text,
-						o.Name,
+						html.EscapeString(gateName(o)),
 					)
 				}
-			case *Subroutine:
+			case *subroutine:
 				// operation box
-				minY, maxY := o.Wire[0], o.Wire[0]
-				for _, t := range o.Wire {
+				minY, maxY := o.Qubits[0], o.Qubits[0]
+				for _, t := range o.Qubits {
 					minY, maxY = min(minY, t), max(maxY, t)
 				}
 
@@ -179,14 +200,14 @@ func Render(layout *Layout, config Config) string {
 					x+config.OpWidth/2,
 					centerY+config.OpHeight/2-13,
 					config.Theme.Text,
-					o.Name,
+					html.EscapeString(o.Name),
 				)
-			case *Measurement:
+			case *ir.Measurement:
 				// wires
-				for _, w := range o.Wire {
-					for _, t := range o.Target {
+				for _, w := range o.Qubits {
+					for _, t := range o.Clbits {
 						cy := config.WireStartY + int(w)*config.WireGap
-						ty := config.WireStartY + int(t)*config.WireGap
+						ty := config.WireStartY + (layout.numQubits+int(t))*config.WireGap
 
 						fmt.Fprintf(&b, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="2" />`,
 							x+config.OpWidth/2,
@@ -209,7 +230,7 @@ func Render(layout *Layout, config Config) string {
 				}
 
 				// operation box
-				for _, w := range o.Wire {
+				for _, w := range o.Qubits {
 					y := config.WireStartY + int(w)*config.WireGap
 					fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" rx="%d" fill="%s" stroke="%s" stroke-width="2" />`,
 						x,
@@ -237,9 +258,9 @@ func Render(layout *Layout, config Config) string {
 						config.Theme.MeasureStroke,
 					)
 				}
-			case *Barrier:
-				wires := make([]WireID, len(o.Wire))
-				copy(wires, o.Wire)
+			case *ir.Barrier:
+				wires := make([]ir.Qubit, len(o.Qubits))
+				copy(wires, o.Qubits)
 				slices.Sort(wires)
 
 				start, prev := wires[0], wires[0]
@@ -273,5 +294,5 @@ func Render(layout *Layout, config Config) string {
 	}
 
 	b.WriteString(`</svg>`)
-	return b.String()
+	return b.String(), nil
 }

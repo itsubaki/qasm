@@ -1,5 +1,7 @@
 OPENQASM 3.0;
 
+gate x q { U(pi, 0, pi) q; gphase(-pi/2); }
+
 qubit[2] c;
 qubit[2] t;
 qubit s;

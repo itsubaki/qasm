@@ -41,3 +41,14 @@ var Cyber = Theme{
 	SubStroke:     "#8b5cf6",
 	BarrierStroke: "#f59e0b",
 }
+
+func Switch(theme string) Theme {
+	switch theme {
+	case "paper":
+		return Paper
+	case "cyber":
+		return Cyber
+	default:
+		return Paper
+	}
+}
