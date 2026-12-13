@@ -33,22 +33,6 @@ func ExampleNewLayout() {
 	// c
 }
 
-func compileLayout(t *testing.T, text string) *svg.Layout {
-	t.Helper()
-
-	circuit, err := compiler.Compile(text)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	layout, err := svg.NewLayout(circuit)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return layout
-}
-
 func TestNewLayout_wires(t *testing.T) {
 	cases := []struct {
 		text         string
@@ -87,7 +71,17 @@ func TestNewLayout_wires(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		layout := compileLayout(t, c.text)
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("Compile(%q): %v", c.text, err)
+			continue
+		}
+
+		layout, err := svg.NewLayout(circuit)
+		if err != nil {
+			t.Errorf("NewLayout(%q): %v", c.text, err)
+			continue
+		}
 
 		var labels []string
 		for _, wire := range layout.Wires {
@@ -187,7 +181,17 @@ func TestNewLayout_broadcast(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		layout := compileLayout(t, `include "stdgates.inc"; `+c.decl+c.call)
+		circuit, err := compiler.Compile(`include "stdgates.inc"; ` + c.decl + c.call)
+		if err != nil {
+			t.Errorf("Compile(%q): %v", `include "stdgates.inc"; `+c.decl+c.call, err)
+			continue
+		}
+
+		layout, err := svg.NewLayout(circuit)
+		if err != nil {
+			t.Errorf("NewLayout(%q): %v", `include "stdgates.inc"; `+c.decl+c.call, err)
+			continue
+		}
 
 		ops := layout.Ops()
 		if len(ops) != len(c.qubits) {
@@ -227,7 +231,17 @@ func TestNewLayout_layers(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		layout := compileLayout(t, c.text)
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("Compile(%q): %v", c.text, err)
+			continue
+		}
+
+		layout, err := svg.NewLayout(circuit)
+		if err != nil {
+			t.Errorf("NewLayout(%q): %v", c.text, err)
+			continue
+		}
 
 		var counts []int
 		for _, layer := range layout.Layers {
@@ -292,7 +306,17 @@ func TestNewLayout_gphase(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		layout := compileLayout(t, `qubit[2] q; gphase(pi/4); `+c.text)
+		circuit, err := compiler.Compile(`qubit[2] q; gphase(pi/4); ` + c.text)
+		if err != nil {
+			t.Errorf("Compile(%q): %v", `qubit[2] q; gphase(pi/4); `+c.text, err)
+			continue
+		}
+
+		layout, err := svg.NewLayout(circuit)
+		if err != nil {
+			t.Errorf("NewLayout(%q): %v", `qubit[2] q; gphase(pi/4); `+c.text, err)
+			continue
+		}
 		if !slices.Equal(layout.GlobalPhases, []string{"gphase(pi/4)"}) {
 			t.Errorf("%s: phases=%v", c.text, layout.GlobalPhases)
 			continue
@@ -441,7 +465,7 @@ func TestNewLayout_scopeAndEnd(t *testing.T) {
 			}
 		}
 
-		if !reflect.DeepEqual(circuit, original) {
+		if !ir.Equal(circuit, original) {
 			t.Error("layout changed the input circuit")
 		}
 	}

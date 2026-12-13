@@ -263,7 +263,7 @@ func TestMergeStaticRotations(t *testing.T) {
 			}
 		}
 
-		if !reflect.DeepEqual(circuit, before) {
+		if !ir.Equal(circuit, before) {
 			t.Errorf("%s: input changed", c.name)
 		}
 
@@ -272,7 +272,7 @@ func TestMergeStaticRotations(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if !reflect.DeepEqual(optimized, again) {
+		if !ir.Equal(optimized, again) {
 			t.Errorf("%s: not idempotent", c.name)
 		}
 

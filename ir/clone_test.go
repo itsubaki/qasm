@@ -2,7 +2,6 @@ package ir_test
 
 import (
 	"fmt"
-	"reflect"
 	"testing"
 
 	"github.com/itsubaki/qasm/ir"
@@ -112,11 +111,11 @@ func TestClone_mutation(t *testing.T) {
 
 		c.mutate(cloned)
 
-		if !reflect.DeepEqual(c.source, before) {
+		if !ir.Equal(c.source, before) {
 			t.Errorf("%s: mutating clone changed source", c.name)
 		}
 
-		if reflect.DeepEqual(cloned, before) {
+		if ir.Equal(cloned, before) {
 			t.Errorf("%s: clone was not mutated", c.name)
 		}
 	}

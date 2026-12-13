@@ -80,8 +80,14 @@ func TestPow(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		if got := mustPow(t, c.in, c.p); !got.Equal(c.want) {
-			t.Errorf("got=%v, want=%v", got, c.want)
+		got, err := executor.Pow(c.in, c.p)
+		if err != nil {
+			t.Errorf("Pow(%v, %v): %v", c.in, c.p, err)
+			continue
+		}
+
+		if !got.Equal(c.want) {
+			t.Errorf("Pow(%v, %v) = %v, want %v", c.in, c.p, got, c.want)
 		}
 	}
 }
@@ -146,11 +152,26 @@ func TestPow_compose(t *testing.T) {
 
 	for _, c := range cases {
 		// U^a * U^b = U^(a+b)
-		a := mustPow(t, c.in, c.a)
-		b := mustPow(t, c.in, c.b)
+		a, err := executor.Pow(c.in, c.a)
+		if err != nil {
+			t.Errorf("Pow(%v, %v): %v", c.in, c.a, err)
+			continue
+		}
 
-		if ab := mustPow(t, c.in, c.a+c.b); !a.MatMul(b).Equal(ab) {
-			t.Fatalf("a=%v b=%v", c.a, c.b)
+		b, err := executor.Pow(c.in, c.b)
+		if err != nil {
+			t.Errorf("Pow(%v, %v): %v", c.in, c.b, err)
+			continue
+		}
+
+		ab, err := executor.Pow(c.in, c.a+c.b)
+		if err != nil {
+			t.Errorf("Pow(%v, %v): %v", c.in, c.a+c.b, err)
+			continue
+		}
+
+		if got := a.MatMul(b); !got.Equal(ab) {
+			t.Errorf("Pow(%v, %v) * Pow(%v, %v) = %v, want %v", c.in, c.a, c.in, c.b, got, ab)
 		}
 	}
 }
@@ -210,23 +231,22 @@ func FuzzPow(f *testing.F) {
 		phi = math.Mod(phi, 2*math.Pi)
 		lambda = math.Mod(lambda, 2*math.Pi)
 		u := gate.U(theta, phi, lambda)
-		up := mustPow(t, u, p)
+		up, err := executor.Pow(u, p)
+		if err != nil {
+			t.Errorf("Pow(%v, %v): %v", u, p, err)
+			return
+		}
 
-		if inverse := mustPow(t, u, -p); !up.
+		inverse, err := executor.Pow(u, -p)
+		if err != nil {
+			t.Errorf("Pow(%v, %v): %v", u, -p, err)
+			return
+		}
+
+		if !up.
 			MatMul(inverse).
 			Equal(matrix.Identity(2)) {
 			t.Errorf("p=%v, theta=%v, phi=%v, lambda=%v", p, theta, phi, lambda)
 		}
 	})
-}
-
-func mustPow(t *testing.T, u *matrix.Matrix, p float64) *matrix.Matrix {
-	t.Helper()
-
-	got, err := executor.Pow(u, p)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return got
 }

@@ -88,7 +88,7 @@ func TestWithMaxSteps(t *testing.T) {
 			continue
 		}
 
-		if !reflect.DeepEqual(got, c.want) {
+		if !ir.Equal(got, c.want) {
 			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
 		}
 	}
