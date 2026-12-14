@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/itsubaki/qasm/angle"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/value"
 )
@@ -172,7 +173,12 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 		var number any
 		if op.Value != nil && !op.Input {
 			if value, err := r.number(op.Value); err == nil {
-				number = value
+				converted, err := r.cast(value, op.Type)
+				if err != nil {
+					return err
+				}
+
+				number = converted
 			}
 		}
 
@@ -658,8 +664,90 @@ func (r *resolver) integer(expr ir.Expr) (int64, error) {
 		return int64(number), nil
 	case int64:
 		return number, nil
+	case uint:
+		if uint64(number) > math.MaxInt64 {
+			return 0, fmt.Errorf("static integer out of range")
+		}
+
+		return int64(number), nil
 	default:
 		return 0, fmt.Errorf("expected a static integer, got %T", number)
+	}
+}
+
+func (r *resolver) cast(number any, typ ir.Type) (any, error) {
+	width := int64(64)
+	if typ.Size != nil {
+		size, err := r.integer(typ.Size)
+		if err != nil {
+			return nil, err
+		}
+
+		width = size
+	}
+
+	switch typ.Kind {
+	case "int", "uint":
+		if width < 1 || width > 64 {
+			return nil, fmt.Errorf("unsupported integer width %d", width)
+		}
+
+		var bits uint64
+		switch number := number.(type) {
+		case int:
+			bits = uint64(number)
+		case int64:
+			bits = uint64(number)
+		case uint:
+			bits = uint64(number)
+		case float64:
+			if math.IsNaN(number) || math.IsInf(number, 0) || number < math.MinInt64 || number >= math.Exp2(64) {
+				return nil, fmt.Errorf("integer out of range")
+			}
+
+			if number < 0 {
+				bits = uint64(int64(number))
+			} else {
+				bits = uint64(number)
+			}
+		default:
+			return nil, fmt.Errorf("expected a static number, got %T", number)
+		}
+
+		bits &= math.MaxUint64 >> (64 - width)
+		if typ.Kind == "uint" {
+			return uint(bits), nil
+		}
+
+		if width < 64 && bits&(1<<(width-1)) != 0 {
+			bits |= math.MaxUint64 << width
+		}
+
+		return int64(bits), nil
+	case "float", "angle":
+		n, err := float(number)
+		if err != nil {
+			return nil, err
+		}
+
+		if typ.Size != nil {
+			if typ.Kind == "float" && width != 32 && width != 64 || typ.Kind == "angle" && (width < 1 || width > 64) {
+				return nil, fmt.Errorf("unsupported %s width %d", typ.Kind, width)
+			}
+
+			if typ.Kind == "float" && width == 32 {
+				return float64(float32(n)), nil
+			}
+
+			if typ.Kind == "angle" {
+				return angle.New(uint(width), n).Radian(), nil
+			}
+		}
+
+		return n, nil
+	default:
+		// Other declaration types do not provide static numeric values for SVG.
+		return nil, nil
 	}
 }
 
@@ -807,6 +895,8 @@ func float(number any) (float64, error) {
 		result = float64(number)
 	case float64:
 		result = number
+	case uint:
+		result = float64(number)
 	default:
 		return 0, fmt.Errorf("expected a static number, got %T", number)
 	}
