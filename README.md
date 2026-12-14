@@ -5,6 +5,16 @@
 
 A quantum computing simulator for OpenQASM.
 
+## Bit ordering
+
+This simulator uses big-endian bit ordering to match [itsubaki/q](https://github.com/itsubaki/q): register index `0` is the most significant bit, shown on the left in bitstrings and state output. Classical register indexing and integer conversions follow this convention, which is the reverse of the [OpenQASM specification's little-endian ordering](https://openqasm.com/language/types.html#casting-from-bit).
+
+```qasm
+bit[2] b = "00";
+b[0] = true;             // b is "10"
+uint[2] n = uint[2](b);   // n is 2 (OpenQASM little-endian ordering would give 1)
+```
+
 ## Installation
 
 ```shell
