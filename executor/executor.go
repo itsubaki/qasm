@@ -462,6 +462,14 @@ func (e *executor) operation(op ir.Op) error {
 
 		e.state.result.Q.Reset(qubits...)
 		return nil
+	case *ir.Nop:
+		for _, operand := range op.Operands {
+			if _, err := e.quantum(operand); err != nil {
+				return err
+			}
+		}
+
+		return nil
 	case *ir.Barrier:
 		for _, operand := range op.Operands {
 			if _, err := e.quantum(operand); err != nil {
@@ -750,12 +758,18 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 
 		operand := read(val)
 		if phase, ok := operand.(*angle.Angle); ok {
+			if expr.Operator == "+" {
+				return phase, nil
+			}
+
 			operand = phase.Radian()
 		}
 
 		v := value.New(operand)
 		var result *value.Value
 		switch expr.Operator {
+		case "+":
+			result, err = v.Positive()
 		case "-":
 			result, err = v.Negative()
 		case "!":
@@ -2080,7 +2094,8 @@ func (e *executor) resolvedGate(op *ir.Gate, mapping []q.Qubit) (*unitary, error
 			repeat: 1,
 		}
 		for _, operation := range op.Body {
-			if _, ok := operation.(*ir.Barrier); ok {
+			switch operation.(type) {
+			case *ir.Barrier, *ir.Nop:
 				continue
 			}
 

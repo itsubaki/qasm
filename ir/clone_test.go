@@ -471,3 +471,83 @@ func TestClone_invalid(t *testing.T) {
 		}
 	}
 }
+
+func TestClone_nop(t *testing.T) {
+	cases := []struct {
+		name    string
+		circuit *ir.Circuit
+		want    *ir.Circuit
+		mutate  func(*ir.Circuit)
+	}{
+		{
+			name: "resolved",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Nop{
+						Qubits: []ir.Qubit{0, 0},
+					},
+				},
+			},
+			want: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Nop{
+						Qubits: []ir.Qubit{0, 0},
+					},
+				},
+			},
+			mutate: func(circuit *ir.Circuit) {
+				circuit.Ops[0].(*ir.Nop).Qubits[0] = 1
+			},
+		},
+		{
+			name: "symbolic",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Nop{
+						Operands: []ir.Expr{
+							&ir.Identifier{
+								Name: "q",
+							},
+						},
+					},
+				},
+			},
+			want: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Nop{
+						Operands: []ir.Expr{
+							&ir.Identifier{
+								Name: "q",
+							},
+						},
+					},
+				},
+			},
+			mutate: func(circuit *ir.Circuit) {
+				circuit.Ops[0].(*ir.Nop).Operands[0].(*ir.Identifier).Name = "changed"
+			},
+		},
+	}
+
+	for _, c := range cases {
+		cloned, err := ir.Clone(c.circuit)
+		if err != nil {
+			t.Errorf("%s: clone: %v", c.name, err)
+			continue
+		}
+
+		if !ir.Equal(cloned, c.want) {
+			t.Errorf("%s: clone differs", c.name)
+		}
+
+		c.mutate(cloned)
+
+		if !ir.Equal(c.circuit, c.want) {
+			t.Errorf("%s: mutating clone changed source", c.name)
+		}
+
+		if ir.Equal(cloned, c.want) {
+			t.Errorf("%s: clone was not mutated", c.name)
+		}
+	}
+}

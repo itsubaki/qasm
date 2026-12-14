@@ -176,6 +176,17 @@ func (c *cloner) op(src Op) (Op, error) {
 			dst.Operand = operand
 			return nil
 		})
+	case *Nop:
+		return cloneNode(c, src, func(dst, src *Nop) error {
+			operands, err := c.exprs(src.Operands)
+			if err != nil {
+				return err
+			}
+
+			dst.Qubits = slices.Clone(src.Qubits)
+			dst.Operands = operands
+			return nil
+		})
 	case *Barrier:
 		return cloneNode(c, src, func(dst, src *Barrier) error {
 			operands, err := c.exprs(src.Operands)

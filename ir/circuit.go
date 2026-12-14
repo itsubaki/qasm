@@ -14,6 +14,7 @@ var (
 	_ Op = (*Measurement)(nil)
 	_ Op = (*Reset)(nil)
 	_ Op = (*Barrier)(nil)
+	_ Op = (*Nop)(nil)
 )
 
 // Qubit is a position in Circuit.Qubits.
@@ -178,6 +179,17 @@ type Barrier struct {
 
 func (b *Barrier) QubitIDs() []Qubit {
 	return b.Qubits
+}
+
+// Nop marks operands as used without changing their quantum state. Empty
+// operands mean no operation; repeated operands are allowed.
+type Nop struct {
+	Qubits   []Qubit
+	Operands []Expr
+}
+
+func (n *Nop) QubitIDs() []Qubit {
+	return n.Qubits
 }
 
 // Expr represents a literal or an expression evaluated by an optimizer or

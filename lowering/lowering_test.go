@@ -653,3 +653,68 @@ func TestLower_invalidNumericAngleToBit(t *testing.T) {
 		}
 	}
 }
+
+func TestLower_nopAndUnaryPlus(t *testing.T) {
+	cases := []struct {
+		name  string
+		text  string
+		wires int
+		want  [][]ir.Qubit
+	}{
+		{
+			name:  "nopOperands",
+			text:  `qubit[+2] q; nop; nop q, q[0]; nop $7, $7; nop q, $7;`,
+			wires: 3,
+			want: [][]ir.Qubit{
+				{0, 1, 0},
+				{2, 2},
+				{0, 1, 2},
+			},
+		},
+		{
+			name:  "unaryPlusAngle",
+			text:  `angle[4] a = pi; qubit[+uint[4](bit[4](+a))] q;`,
+			wires: 8,
+			want:  nil,
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		resolved, err := lowering.Lower(circuit)
+		if err != nil {
+			t.Errorf("%s: lower: %v", c.name, err)
+			continue
+		}
+
+		if len(resolved.Qubits) != c.wires {
+			t.Errorf("%s: wires=%d, want=%d", c.name, len(resolved.Qubits), c.wires)
+		}
+
+		if len(resolved.Ops) != len(c.want) {
+			t.Errorf("%s: operations=%d, want=%d", c.name, len(resolved.Ops), len(c.want))
+			continue
+		}
+
+		for i, op := range resolved.Ops {
+			nop, ok := op.(*ir.Nop)
+			if !ok {
+				t.Errorf("%s: operation[%d]=%T, want=*ir.Nop", c.name, i, op)
+				continue
+			}
+
+			if len(nop.Operands) != 0 {
+				t.Errorf("%s: operation[%d] has unresolved operands", c.name, i)
+			}
+
+			if !reflect.DeepEqual(nop.Qubits, c.want[i]) {
+				t.Errorf("%s: operation[%d]=%v, want=%v", c.name, i, nop.Qubits, c.want[i])
+			}
+		}
+	}
+}

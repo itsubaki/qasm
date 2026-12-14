@@ -76,7 +76,7 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
 
 		for i, child := range op.Body {
 			switch child.(type) {
-			case *Gate, *Barrier:
+			case *Gate, *Barrier, *Nop:
 			default:
 				return fmt.Errorf("gate %q body[%d]: non-unitary gate operation %T", op.Name, i, child)
 			}
@@ -136,6 +136,29 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
 		}
 
 		return qubits(op.Qubits, numQubits)
+	case *Nop:
+		if op == nil {
+			return fmt.Errorf("nil nop")
+		}
+
+		if len(op.Operands) > 0 && len(op.Qubits) > 0 {
+			return fmt.Errorf("nop mixes resolved and symbolic operands")
+		}
+
+		for _, operand := range op.Operands {
+			if err := walk(operand, numQubits, numClbits, make(map[any]bool), false); err != nil {
+				return err
+			}
+		}
+
+		// Unlike gates, a nop permits repeated references to the same wire.
+		for _, id := range op.Qubits {
+			if err := qubits([]Qubit{id}, numQubits); err != nil {
+				return err
+			}
+		}
+
+		return nil
 	case *Barrier:
 		if op == nil {
 			return fmt.Errorf("nil barrier")
@@ -166,7 +189,7 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool
 	if inGate {
 		if op, ok := node.(Op); ok {
 			switch op.(type) {
-			case *Gate, *GateCall, *Barrier, *Block, *For:
+			case *Gate, *GateCall, *Barrier, *Nop, *Block, *For:
 			default:
 				return fmt.Errorf("non-unitary gate operation %T", op)
 			}
@@ -174,7 +197,7 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool
 	}
 
 	switch node := node.(type) {
-	case *Gate, *Measurement, *Reset, *Barrier:
+	case *Gate, *Measurement, *Reset, *Barrier, *Nop:
 		return validate(node.(Op), numQubits, numClbits, make(map[*Gate]bool))
 	case *Literal, *Identifier, *HardwareQubit, *UnaryExpr, *BinaryExpr, *IndexExpr,
 		*RangeExpr, *ArrayExpr, *SetExpr, *ConcatExpr, *CallExpr, *CastExpr, *MeasureExpr,
@@ -236,7 +259,7 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool
 			return fmt.Errorf("negative hardware qubit")
 		}
 	case *UnaryExpr:
-		if node.Operator != "-" && node.Operator != "!" && node.Operator != "~" {
+		if node.Operator != "+" && node.Operator != "-" && node.Operator != "!" && node.Operator != "~" {
 			return fmt.Errorf("unsupported unary operator %q", node.Operator)
 		}
 

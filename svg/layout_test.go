@@ -9,6 +9,7 @@ import (
 
 	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/ir"
+	"github.com/itsubaki/qasm/lowering"
 	"github.com/itsubaki/qasm/svg"
 )
 
@@ -584,6 +585,93 @@ func TestNewLayout_invalidCircuit(t *testing.T) {
 	for _, c := range cases {
 		if _, err := svg.NewLayout(c.circuit); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("error=%v, want containing %q", err, c.want)
+		}
+	}
+}
+
+func TestNewLayout_nopAndUnaryPlus(t *testing.T) {
+	const text = `
+        qubit[+2] q;
+        nop; nop q, q[0], $8, $8;
+        U(+pi, 0, 0) q[+1];
+    `
+	cases := []struct {
+		name    string
+		prepare func(*ir.Circuit) (*ir.Circuit, error)
+		wires   int
+		want    int
+	}{
+		{
+			name: "structured",
+			prepare: func(circuit *ir.Circuit) (*ir.Circuit, error) {
+				return circuit, nil
+			},
+			wires: 3,
+			want:  1,
+		},
+		{
+			name: "resolved",
+			prepare: func(circuit *ir.Circuit) (*ir.Circuit, error) {
+				return lowering.Lower(circuit)
+			},
+			wires: 3,
+			want:  1,
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		input, err := c.prepare(circuit)
+		if err != nil {
+			t.Errorf("%s: prepare: %v", c.name, err)
+			continue
+		}
+
+		layout, err := svg.NewLayout(input)
+		if err != nil {
+			t.Errorf("%s: layout: %v", c.name, err)
+			continue
+		}
+
+		if len(layout.Wires) != c.wires {
+			t.Errorf("%s: wires=%d, want=%d", c.name, len(layout.Wires), c.wires)
+		}
+
+		if len(layout.Ops()) != c.want {
+			t.Errorf("%s: operations=%d, want=%d", c.name, len(layout.Ops()), c.want)
+		}
+
+		if _, err := svg.Render(layout, svg.DefaultConfig); err != nil {
+			t.Errorf("%s: render: %v", c.name, err)
+		}
+	}
+}
+
+func TestNewLayout_invalidNopIndex(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+	}{
+		{
+			name: "outOfBounds",
+			text: `qubit q; nop q[1];`,
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		if _, err := svg.NewLayout(circuit); err == nil {
+			t.Errorf("%s: expected invalid index", c.name)
 		}
 	}
 }

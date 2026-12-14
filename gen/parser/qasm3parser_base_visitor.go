@@ -91,6 +91,10 @@ func (v *Baseqasm3ParserVisitor) VisitDelayStatement(ctx *DelayStatementContext)
 	return v.VisitChildren(ctx)
 }
 
+func (v *Baseqasm3ParserVisitor) VisitNopStatement(ctx *NopStatementContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
 func (v *Baseqasm3ParserVisitor) VisitGateCallStatement(ctx *GateCallStatementContext) interface{} {
 	return v.VisitChildren(ctx)
 }
@@ -236,6 +240,10 @@ func (v *Baseqasm3ParserVisitor) VisitDeclarationExpression(ctx *DeclarationExpr
 }
 
 func (v *Baseqasm3ParserVisitor) VisitMeasureExpression(ctx *MeasureExpressionContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
+func (v *Baseqasm3ParserVisitor) VisitQuantumCallExpression(ctx *QuantumCallExpressionContext) interface{} {
 	return v.VisitChildren(ctx)
 }
 
