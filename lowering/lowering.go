@@ -667,7 +667,7 @@ func (l *lowerer) cast(val any, typ ir.Type) (any, error) {
 					return phase, nil
 				}
 
-				return angle.New(uint(size), n).Radian(), nil
+				return angle.New(uint(size), n), nil
 			}
 		}
 

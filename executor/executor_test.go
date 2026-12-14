@@ -5736,3 +5736,121 @@ func evaluateSource(text string, typ ir.Type) (any, error) {
 
 	return result.Variables[name], nil
 }
+
+func TestExecute_numericAngleToBit(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "halfTurn",
+			text: `angle[4] a = pi; bit[4] b = bit[4](a);`,
+			want: "1000",
+		},
+		{
+			name: "negative",
+			text: `angle[4] a = -pi/2; bit[4] b = bit[4](a);`,
+			want: "1100",
+		},
+		{
+			name: "wrapped",
+			text: `angle[4] a = 5*pi/2; bit[4] b = bit[4](a);`,
+			want: "0100",
+		},
+		{
+			name: "zero",
+			text: `angle[4] a; bit[4] b = bit[4](a);`,
+			want: "0000",
+		},
+		{
+			name: "explicitCast",
+			text: `bit[4] b = bit[4](angle[4](pi));`,
+			want: "1000",
+		},
+		{
+			name: "assignment",
+			text: `angle[4] a; a = pi/2; bit[4] b = bit[4](a);`,
+			want: "0100",
+		},
+		{
+			name: "arithmetic",
+			text: `angle[4] a = pi/2; a += pi/2; bit[4] b = bit[4](a);`,
+			want: "1000",
+		},
+		{
+			name: "subroutine",
+			text: `def echo(angle[4] a) -> angle[4] { return a; } bit[4] b = bit[4](echo(pi));`,
+			want: "1000",
+		},
+		{
+			name: "singleBit",
+			text: `angle[1] a = pi; bit[1] b = bit[1](a);`,
+			want: "1",
+		},
+		{
+			name: "fullWidth",
+			text: `angle[64] a = pi; bit[64] b = bit[64](a);`,
+			want: "1000000000000000000000000000000000000000000000000000000000000000",
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		result, err := executor.Execute(circuit)
+		if err != nil {
+			t.Errorf("%s: execute: %v", c.name, err)
+			continue
+		}
+
+		var got strings.Builder
+		for _, bit := range result.Clbits["b"] {
+			if bit {
+				got.WriteByte('1')
+			} else {
+				got.WriteByte('0')
+			}
+		}
+
+		if got.String() != c.want {
+			t.Errorf("%s: got=%s, want=%s", c.name, got.String(), c.want)
+		}
+	}
+}
+
+func TestExecute_invalidNumericAngleToBit(t *testing.T) {
+	cases := []struct {
+		text string
+		want string
+	}{
+		{
+			text: `angle[4] a = pi; bit[8] b = bit[8](a);`,
+			want: "angle to bit width mismatch",
+		},
+		{
+			text: `angle[4] a = pi; bit[2] b = bit[2](a);`,
+			want: "angle to bit width mismatch",
+		},
+		{
+			text: `angle[1] a = pi; bit b = bit(a);`,
+			want: "angle to bit requires an explicit width",
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("compile(%q): %v", c.text, err)
+			continue
+		}
+
+		if _, err := executor.Execute(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("execute(%q): got=%v, want=%q", c.text, err, c.want)
+		}
+	}
+}

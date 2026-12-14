@@ -6,6 +6,7 @@ import (
 	"math/cmplx"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/itsubaki/qasm/compiler"
@@ -542,4 +543,113 @@ func prepareInvalidLowerCase(t *testing.T, c invalidLowerCase) invalidLowerCase 
 
 	c.wantInput = before
 	return c
+}
+
+func TestLower_numericAngleToBit(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want int
+	}{
+		{
+			name: "halfTurn",
+			text: `angle[4] a = pi; uint[4] n = uint[4](bit[4](a)); qubit[n] q;`,
+			want: 8,
+		},
+		{
+			name: "negative",
+			text: `angle[4] a = -pi/2; uint[4] n = uint[4](bit[4](a)); qubit[n] q;`,
+			want: 12,
+		},
+		{
+			name: "wrapped",
+			text: `angle[4] a = 5*pi/2; uint[4] n = uint[4](bit[4](a)); qubit[n] q;`,
+			want: 4,
+		},
+		{
+			name: "zero",
+			text: `angle[4] a; uint[4] n = uint[4](bit[4](a)); qubit[n] q;`,
+			want: 0,
+		},
+		{
+			name: "explicitCast",
+			text: `uint[4] n = uint[4](bit[4](angle[4](pi))); qubit[n] q;`,
+			want: 8,
+		},
+		{
+			name: "assignment",
+			text: `angle[4] a; a = pi/2; uint[4] n = uint[4](bit[4](a)); qubit[n] q;`,
+			want: 4,
+		},
+		{
+			name: "arithmetic",
+			text: `angle[4] a = pi/2; a += pi/2; uint[4] n = uint[4](bit[4](a)); qubit[n] q;`,
+			want: 8,
+		},
+		{
+			name: "subroutine",
+			text: `def echo(angle[4] a) -> angle[4] { return a; } uint[4] n = uint[4](bit[4](echo(pi))); qubit[n] q;`,
+			want: 8,
+		},
+		{
+			name: "singleBit",
+			text: `angle[1] a = pi; uint[1] n = uint[1](bit[1](a)); qubit[n] q;`,
+			want: 1,
+		},
+		{
+			name: "fullWidth",
+			text: `angle[64] a = pi / 4611686018427387904.0; uint[64] n = uint[64](bit[64](a)); qubit[n] q;`,
+			want: 2,
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		resolved, err := lowering.Lower(circuit)
+		if err != nil {
+			t.Errorf("%s: lower: %v", c.name, err)
+			continue
+		}
+
+		if got := len(resolved.Qubits); got != c.want {
+			t.Errorf("%s: qubits=%d, want=%d", c.name, got, c.want)
+		}
+	}
+}
+
+func TestLower_invalidNumericAngleToBit(t *testing.T) {
+	cases := []struct {
+		text string
+		want string
+	}{
+		{
+			text: `angle[4] a = pi; bit[8] b = bit[8](a);`,
+			want: "angle to bit width mismatch",
+		},
+		{
+			text: `angle[4] a = pi; bit[2] b = bit[2](a);`,
+			want: "angle to bit width mismatch",
+		},
+		{
+			text: `angle[1] a = pi; bit b = bit(a);`,
+			want: "angle to bit requires an explicit width",
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("compile(%q): %v", c.text, err)
+			continue
+		}
+
+		if _, err := lowering.Lower(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("lower(%q): got=%v, want=%q", c.text, err, c.want)
+		}
+	}
 }
