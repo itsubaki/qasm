@@ -38,6 +38,9 @@ lex:
 parse:
 	cat testdata/bell.qasm | go run main.go -parse
 
+format:
+	cat testdata/bell.qasm | go run main.go -format
+
 validate:
 	cat testdata/qft.qasm | go run main.go -validate
 
