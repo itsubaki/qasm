@@ -12,7 +12,7 @@ This simulator uses big-endian bit ordering to match [itsubaki/q](https://github
 ```qasm
 bit[2] b = "00";
 b[0] = true;             // b is "10"
-uint[2] n = uint[2](b);   // n is 2 (OpenQASM little-endian ordering would give 1)
+uint[2] n = uint[2](b);  // n is 2 (OpenQASM little-endian ordering would give 1)
 ```
 
 ## Installation
