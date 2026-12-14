@@ -239,3 +239,203 @@ func TestLower_barrierAllocation(t *testing.T) {
 		}
 	}
 }
+
+func TestLower_repeatedNonUnitary(t *testing.T) {
+	cases := []struct {
+		name      string
+		text      string
+		want      []ir.Op
+		wantBits  map[string][]bool
+		wantState []complex128
+		wantCalls int
+	}{
+		{
+			name: "measurementSource",
+			text: `include "stdgates.inc"; qubit q; h q;
+				let a = q ++ q; bit[2] m = measure a;`,
+			want: []ir.Op{
+				&ir.Measurement{
+					Qubits: []ir.Qubit{0},
+					Clbits: []ir.Clbit{0},
+				},
+				&ir.Measurement{
+					Qubits: []ir.Qubit{0},
+					Clbits: []ir.Clbit{1},
+				},
+			},
+			wantBits: map[string][]bool{
+				"m": {false, false},
+			},
+			wantState: []complex128{1, 0},
+			wantCalls: 2,
+		},
+		{
+			name: "discardedMeasurement",
+			text: `qubit q; let a = q ++ q; measure a;`,
+			want: []ir.Op{
+				&ir.Measurement{
+					Qubits: []ir.Qubit{0},
+				},
+				&ir.Measurement{
+					Qubits: []ir.Qubit{0},
+				},
+			},
+			wantState: []complex128{1, 0},
+			wantCalls: 2,
+		},
+		{
+			name: "measurementTarget",
+			text: `include "stdgates.inc"; qubit[2] q; x q[1];
+				bit[1] m; m[{0,0}] = measure q;`,
+			want: []ir.Op{
+				&ir.Measurement{
+					Qubits: []ir.Qubit{0},
+					Clbits: []ir.Clbit{0},
+				},
+				&ir.Measurement{
+					Qubits: []ir.Qubit{1},
+					Clbits: []ir.Clbit{0},
+				},
+			},
+			wantBits: map[string][]bool{
+				"m": {true},
+			},
+			wantState: []complex128{0, 1, 0, 0},
+			wantCalls: 2,
+		},
+		{
+			name: "measurementSourceAndTarget",
+			text: `include "stdgates.inc"; qubit[2] q; x q[1];
+				let a = q ++ q[0]; bit[2] m; m[{0,0,1}] = measure a;`,
+			want: []ir.Op{
+				&ir.Measurement{
+					Qubits: []ir.Qubit{0},
+					Clbits: []ir.Clbit{0},
+				},
+				&ir.Measurement{
+					Qubits: []ir.Qubit{1},
+					Clbits: []ir.Clbit{0},
+				},
+				&ir.Measurement{
+					Qubits: []ir.Qubit{0},
+					Clbits: []ir.Clbit{1},
+				},
+			},
+			wantBits: map[string][]bool{
+				"m": {true, false},
+			},
+			wantState: []complex128{0, 1, 0, 0},
+			wantCalls: 3,
+		},
+		{
+			name: "resetAlias",
+			text: `include "stdgates.inc"; qubit[2] q; x q[1];
+				let a = q[1] ++ q[0] ++ q[1]; reset a;`,
+			want: []ir.Op{
+				&ir.Reset{
+					Qubits: []ir.Qubit{1},
+				},
+				&ir.Reset{
+					Qubits: []ir.Qubit{0},
+				},
+				&ir.Reset{
+					Qubits: []ir.Qubit{1},
+				},
+			},
+			wantState: []complex128{1, 0, 0, 0},
+			wantCalls: 3,
+		},
+		{
+			name: "distinctWires",
+			text: `qubit[2] q; bit[2] m = measure q; reset q;`,
+			want: []ir.Op{
+				&ir.Measurement{
+					Qubits: []ir.Qubit{0, 1},
+					Clbits: []ir.Clbit{0, 1},
+				},
+				&ir.Reset{
+					Qubits: []ir.Qubit{0, 1},
+				},
+			},
+			wantBits: map[string][]bool{
+				"m": {false, false},
+			},
+			wantState: []complex128{1, 0, 0, 0},
+			wantCalls: 4,
+		},
+	}
+
+	for _, c := range cases {
+		circuit := compile(t, c.name, c.text)
+		if circuit == nil {
+			continue
+		}
+
+		var directCalls int
+		direct, err := executor.Execute(circuit, executor.WithRand(func() float64 {
+			directCalls++
+			return 0.37
+		}))
+		if err != nil {
+			t.Errorf("%s: direct execution: %v", c.name, err)
+			continue
+		}
+
+		if directCalls != c.wantCalls {
+			t.Errorf("%s: direct random calls=%d, want=%d", c.name, directCalls, c.wantCalls)
+		}
+
+		resolved, err := lowering.Lower(circuit)
+		if err != nil {
+			t.Errorf("%s: lower: %v", c.name, err)
+			continue
+		}
+
+		var operations []ir.Op
+		for _, op := range resolved.Ops {
+			switch op.(type) {
+			case *ir.Measurement, *ir.Reset:
+				operations = append(operations, op)
+			}
+		}
+
+		if !reflect.DeepEqual(operations, c.want) {
+			t.Errorf("%s: operations=%v, want=%v", c.name, operations, c.want)
+		}
+
+		var calls int
+		got, err := executor.Execute(resolved, executor.WithRand(func() float64 {
+			calls++
+			return 0.37
+		}))
+		if err != nil {
+			t.Errorf("%s: resolved execution: %v", c.name, err)
+			continue
+		}
+
+		if calls != c.wantCalls {
+			t.Errorf("%s: resolved random calls=%d, want=%d", c.name, calls, c.wantCalls)
+		}
+
+		if len(got.Clbits) != len(c.wantBits) || !reflect.DeepEqual(got.Clbits, direct.Clbits) {
+			t.Errorf("%s: resolved bits=%v, direct=%v, want=%v", c.name, got.Clbits, direct.Clbits, c.wantBits)
+		}
+
+		for name, bits := range c.wantBits {
+			if !reflect.DeepEqual(got.Clbits[name], bits) {
+				t.Errorf("%s: bits[%s]=%v, want=%v", c.name, name, got.Clbits[name], bits)
+			}
+		}
+
+		if len(got.Q.Amplitude()) != len(c.wantState) || len(direct.Q.Amplitude()) != len(c.wantState) {
+			t.Errorf("%s: state dimensions differ", c.name)
+			continue
+		}
+
+		for i, amplitude := range got.Q.Amplitude() {
+			if cmplx.Abs(amplitude-c.wantState[i]) > 1e-10 || cmplx.Abs(direct.Q.Amplitude()[i]-c.wantState[i]) > 1e-10 {
+				t.Errorf("%s: amplitude[%d]=%v, direct=%v, want=%v", c.name, i, amplitude, direct.Q.Amplitude()[i], c.wantState[i])
+			}
+		}
+	}
+}

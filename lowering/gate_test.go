@@ -2,6 +2,7 @@ package lowering_test
 
 import (
 	"errors"
+	"math"
 	"math/cmplx"
 	"reflect"
 	"testing"
@@ -148,6 +149,181 @@ func TestLower_gates(t *testing.T) {
 		if _, err := executor.Execute(optimized, execOptions...); err != nil {
 			t.Errorf("%s: execute optimized: %v", c.name, err)
 		}
+	}
+}
+
+func TestLower_invalidMixedGateReference(t *testing.T) {
+	cases := []struct {
+		name      string
+		circuit   *ir.Circuit
+		want      error
+		wantState []complex128
+	}{
+		{
+			name: "primitive",
+			circuit: mixedGateParameterCircuit(&ir.Gate{
+				Name:   "x",
+				Qubits: []ir.Qubit{0},
+			}),
+			want:      lowering.ErrNotStatic,
+			wantState: []complex128{0, 0, 1, 0},
+		},
+		{
+			name: "composite",
+			circuit: mixedGateParameterCircuit(&ir.Gate{
+				Name:   "composite",
+				Qubits: []ir.Qubit{0},
+				Body: []ir.Op{
+					&ir.Gate{
+						Name:   "x",
+						Qubits: []ir.Qubit{0},
+					},
+				},
+			}),
+			want:      lowering.ErrNotStatic,
+			wantState: []complex128{0, 0, 1, 0},
+		},
+		{
+			name: "barrier",
+			circuit: mixedGateParameterCircuit(&ir.Barrier{
+				Qubits: []ir.Qubit{0},
+			}),
+			want:      lowering.ErrNotStatic,
+			wantState: []complex128{1, 0, 0, 0},
+		},
+	}
+
+	for _, c := range cases {
+		if err := ir.Validate(c.circuit); err != nil {
+			t.Errorf("%s: validate: %v", c.name, err)
+			continue
+		}
+
+		direct, err := executor.Execute(c.circuit)
+		if err != nil {
+			t.Errorf("%s: direct execution: %v", c.name, err)
+			continue
+		}
+
+		if !reflect.DeepEqual(direct.Q.Amplitude(), c.wantState) {
+			t.Errorf("%s: direct state=%v, want=%v", c.name, direct.Q.Amplitude(), c.wantState)
+		}
+
+		got, err := lowering.Lower(c.circuit)
+		if !errors.Is(err, c.want) {
+			t.Errorf("%s: err=%v, want=%v", c.name, err, c.want)
+		}
+
+		if got != nil {
+			t.Errorf("%s: returned partial circuit", c.name)
+		}
+	}
+}
+
+func TestLower_mixedGatePhase(t *testing.T) {
+	cases := []struct {
+		name    string
+		circuit *ir.Circuit
+		want    []complex128
+	}{
+		{
+			name: "zeroTargetPhase",
+			circuit: mixedGateParameterCircuit(&ir.Gate{
+				Name:   "gphase",
+				Params: []float64{math.Pi / 2},
+			}),
+			want: []complex128{1i, 0, 0, 0},
+		},
+	}
+
+	for _, c := range cases {
+		resolved, err := lowering.Lower(c.circuit)
+		if err != nil {
+			t.Errorf("%s: lower: %v", c.name, err)
+			continue
+		}
+
+		got, err := executor.Execute(resolved)
+		if err != nil {
+			t.Errorf("%s: execute: %v", c.name, err)
+			continue
+		}
+
+		if len(got.Q.Amplitude()) != len(c.want) {
+			t.Errorf("%s: state dimensions differ", c.name)
+			continue
+		}
+
+		for i, amplitude := range got.Q.Amplitude() {
+			if cmplx.Abs(amplitude-c.want[i]) > 1e-10 {
+				t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, amplitude, c.want[i])
+			}
+		}
+	}
+}
+
+func mixedGateParameterCircuit(effect ir.Op) *ir.Circuit {
+	return &ir.Circuit{
+		Qubits: []ir.Wire{
+			{
+				Name: "global",
+			},
+		},
+		Ops: []ir.Op{
+			&ir.FunctionDefinition{
+				Name: "parameter",
+				ReturnType: &ir.Type{
+					Kind: "float",
+				},
+				Body: []ir.Op{
+					effect,
+					&ir.Return{
+						Value: &ir.Literal{
+							Value: float64(0),
+						},
+					},
+				},
+			},
+			&ir.GateDefinition{
+				Name:   "g",
+				Qubits: []string{"p"},
+				Body: []ir.Op{
+					&ir.GateCall{
+						Name: "U",
+						Params: []ir.Expr{
+							&ir.CallExpr{
+								Name: "parameter",
+							},
+							&ir.Literal{
+								Value: float64(0),
+							},
+							&ir.Literal{
+								Value: float64(0),
+							},
+						},
+						Operands: []ir.Expr{
+							&ir.Identifier{
+								Name: "p",
+							},
+						},
+					},
+				},
+			},
+			&ir.Declaration{
+				Name: "q",
+				Type: ir.Type{
+					Kind: "qubit",
+				},
+			},
+			&ir.GateCall{
+				Name: "g",
+				Operands: []ir.Expr{
+					&ir.Identifier{
+						Name: "q",
+					},
+				},
+			},
+		},
 	}
 }
 

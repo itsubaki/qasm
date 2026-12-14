@@ -217,6 +217,11 @@ func (l *lowerer) register(expr ir.Expr) (register, error) {
 			if err != nil {
 				return register{}, err
 			}
+
+			if err := l.budget.use(uint64(len(reg.qubits))); err != nil {
+				return register{}, err
+			}
+
 			out.qubits = append(out.qubits, reg.qubits...)
 		}
 		return out, nil
@@ -286,10 +291,48 @@ func (l *lowerer) emitMeasurement(reg register, bits *register) error {
 		}
 		op.Clbits = bits.clbits
 	}
-	if len(reg.qubits) > 0 {
-		l.out.Ops = append(l.out.Ops, op)
+	if len(reg.qubits) == 0 {
+		return nil
 	}
+
+	if !hasDuplicates(op.Qubits) && !hasDuplicates(op.Clbits) {
+		l.out.Ops = append(l.out.Ops, op)
+		return nil
+	}
+
+	if err := l.budget.use(uint64(len(op.Qubits))); err != nil {
+		return err
+	}
+
+	// Preserve every measurement and write in order. Repeated destinations are
+	// overwritten by later results, while repeated sources are measured again.
+	for i, id := range op.Qubits {
+		measurement := &ir.Measurement{Qubits: []ir.Qubit{id}}
+		if len(op.Clbits) > 0 {
+			measurement.Clbits = []ir.Clbit{op.Clbits[i]}
+		}
+
+		l.out.Ops = append(l.out.Ops, measurement)
+	}
+
 	return nil
+}
+
+func hasDuplicates[T comparable](ids []T) bool {
+	if len(ids) < 2 {
+		return false
+	}
+
+	seen := make(map[T]bool)
+	for _, id := range ids {
+		if seen[id] {
+			return true
+		}
+
+		seen[id] = true
+	}
+
+	return false
 }
 
 func (l *lowerer) rangeBounds(expr *ir.RangeExpr, length int, indexed bool) (int64, int64, int64, error) {

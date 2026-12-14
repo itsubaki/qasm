@@ -74,6 +74,23 @@ func TestWithMaxSteps(t *testing.T) {
 				},
 			},
 		},
+		{
+			name:  "boundedConcatenation",
+			text:  `qubit q; let a = q ++ q; barrier a;`,
+			limit: 25,
+			want: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{
+						Name: "q",
+					},
+				},
+				Ops: []ir.Op{
+					&ir.Barrier{
+						Qubits: []ir.Qubit{0},
+					},
+				},
+			},
+		},
 	}
 
 	for _, c := range cases {
@@ -129,6 +146,35 @@ func TestWithMaxSteps_invalid(t *testing.T) {
 			name:  "bitConversion",
 			text:  `bool a = bool(bit[1000](0));`,
 			limit: 40,
+			want:  lowering.ErrStepLimit,
+		},
+		{
+			name: "aliasConcatenation",
+			text: `qubit q;
+				let a0 = q ++ q;
+				let a1 = a0 ++ a0;
+				let a2 = a1 ++ a1;
+				let a3 = a2 ++ a2;
+				barrier a3;`,
+			limit: 25,
+			want:  lowering.ErrStepLimit,
+		},
+		{
+			name:  "repeatedBarrierOperands",
+			text:  `qubit q; let a = q ++ q; barrier a, a, a, a, a, a, a, a, a, a, a;`,
+			limit: 25,
+			want:  lowering.ErrStepLimit,
+		},
+		{
+			name:  "duplicatedMeasurementExpansion",
+			text:  `qubit q; let a = q ++ q; bit[2] m = measure a;`,
+			limit: 10,
+			want:  lowering.ErrStepLimit,
+		},
+		{
+			name:  "duplicatedResetExpansion",
+			text:  `qubit q; let a = q ++ q; reset a;`,
+			limit: 7,
 			want:  lowering.ErrStepLimit,
 		},
 	}

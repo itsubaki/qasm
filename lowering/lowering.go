@@ -17,7 +17,8 @@ var (
 	// ErrNotStatic identifies expressions or operations that cannot be represented
 	// by a resolved circuit, including classical reads of measurement results.
 	ErrNotStatic = errors.New("cannot lower statically")
-	// ErrStepLimit bounds expansion, including loops, calls, and wire allocation.
+	// ErrStepLimit bounds expansion, including loops, calls, wire allocation,
+	// and operand copies.
 	ErrStepLimit = errors.New("lowering step limit exceeded")
 	errBreak     = errors.New("break")
 	errContinue  = errors.New("continue")
@@ -100,6 +101,9 @@ type lowerer struct {
 // output declarations, and timing operations return ErrNotStatic. Gate modifiers
 // retain their order and global-phase semantics; no gate optimization or basis
 // decomposition is performed. Expansion defaults to at most 100,000 steps.
+// Resolved operations with explicit wire IDs cannot be moved into a specialized
+// gate body and return ErrNotStatic; their IDs refer to the enclosing circuit.
+// Repeated measurement or reset operands become ordered single-wire operations.
 func Lower(circuit *ir.Circuit, options ...Option) (*ir.Circuit, error) {
 	if err := ir.Validate(circuit); err != nil {
 		return nil, fmt.Errorf("lowering input: %w", err)
@@ -205,7 +209,16 @@ func (l *lowerer) operation(op ir.Op) error {
 		return nil
 	case *ir.GateCall:
 		return l.gateCall(op)
-	case *ir.Gate, *ir.Measurement:
+	case *ir.Gate:
+		// Incoming resolved IDs are circuit-wide, including in functions called
+		// from a gate expression. Only bodies already inside ir.Gate use local IDs.
+		if l.inGate && len(op.Qubits) > 0 {
+			return fmt.Errorf("resolved gate references nonlocal wires: %w", ErrNotStatic)
+		}
+
+		l.out.Ops = append(l.out.Ops, op)
+		return nil
+	case *ir.Measurement:
 		l.out.Ops = append(l.out.Ops, op)
 		return nil
 	case *ir.Reset:
@@ -222,13 +235,39 @@ func (l *lowerer) operation(op ir.Op) error {
 			op = &ir.Reset{Qubits: reg.qubits}
 		}
 
+		if hasDuplicates(op.Qubits) {
+			if err := l.budget.use(uint64(len(op.Qubits))); err != nil {
+				return err
+			}
+
+			// Reset is elementwise; retaining repetitions also preserves the
+			// simulator's measurement order and random-number consumption.
+			for _, id := range op.Qubits {
+				l.out.Ops = append(l.out.Ops, &ir.Reset{Qubits: []ir.Qubit{id}})
+			}
+
+			return nil
+		}
+
 		l.out.Ops = append(l.out.Ops, op)
 		return nil
 	case *ir.Barrier:
+		if l.inGate && len(op.Qubits) > 0 {
+			return fmt.Errorf("resolved barrier references nonlocal wires: %w", ErrNotStatic)
+		}
+
+		if err := l.budget.use(uint64(len(op.Qubits))); err != nil {
+			return err
+		}
+
 		qubits := append([]ir.Qubit(nil), op.Qubits...)
 		for _, expr := range op.Operands {
 			reg, err := l.quantum(expr)
 			if err != nil {
+				return err
+			}
+
+			if err := l.budget.use(uint64(len(reg.qubits))); err != nil {
 				return err
 			}
 
@@ -237,6 +276,10 @@ func (l *lowerer) operation(op ir.Op) error {
 
 		// Resolve an all-wire barrier now: later declarations must not extend it.
 		if len(op.Operands) == 0 && len(op.Qubits) == 0 {
+			if err := l.budget.use(uint64(len(l.out.Qubits))); err != nil {
+				return err
+			}
+
 			for i := range l.out.Qubits {
 				qubits = append(qubits, ir.Qubit(i))
 			}

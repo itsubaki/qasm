@@ -3,7 +3,8 @@ package lowering
 // Option configures static lowering.
 type Option func(*lowerer)
 
-// WithMaxSteps limits expansion work. The default is 100,000; zero is unlimited.
+// WithMaxSteps limits expansion work, including each wire ID copied by
+// concatenation or barrier resolution. The default is 100,000; zero is unlimited.
 func WithMaxSteps(n uint64) Option {
 	return func(l *lowerer) { l.budget.max = n }
 }
