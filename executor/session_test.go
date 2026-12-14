@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/cmplx"
 	"reflect"
 	"strings"
 	"testing"
@@ -131,8 +132,14 @@ func TestSession_snapshot(t *testing.T) {
 			continue
 		}
 
-		if got := first.Q.Amplitude(); !closeAmplitudes(got, c.wantAmplitudes) {
-			t.Errorf("%s: amplitudes=%v, want=%v", c.name, got, c.wantAmplitudes)
+		if got := first.Q.Amplitude(); len(got) != len(c.wantAmplitudes) {
+			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.wantAmplitudes))
+		} else {
+			for i, v := range c.wantAmplitudes {
+				if cmplx.Abs(got[i]-v) > 1e-8 {
+					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
+				}
+			}
 		}
 
 		if got := first.Variables; !reflect.DeepEqual(got, c.wantVariables) {
@@ -211,8 +218,14 @@ func TestSession_invalidFragment(t *testing.T) {
 			t.Errorf("%s: qubits=%d, want=1", c.name, got)
 		}
 
-		if got := result.Q.Amplitude(); !closeAmplitudes(got, c.wantAmplitudes) {
-			t.Errorf("%s: state changed after error: %v", c.name, got)
+		if got := result.Q.Amplitude(); len(got) != len(c.wantAmplitudes) {
+			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.wantAmplitudes))
+		} else {
+			for i, v := range c.wantAmplitudes {
+				if cmplx.Abs(got[i]-v) > 1e-8 {
+					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
+				}
+			}
 		}
 
 		if got := result.Variables; !reflect.DeepEqual(got, c.wantVariables) {
@@ -232,8 +245,14 @@ func TestSession_invalidFragment(t *testing.T) {
 		}
 
 		recovered := session.Result()
-		if got := recovered.Q.Amplitude(); !closeAmplitudes(got, c.wantRecoveredAmplitudes) {
-			t.Errorf("%s: recovered amplitudes=%v", c.name, got)
+		if got := recovered.Q.Amplitude(); len(got) != len(c.wantRecoveredAmplitudes) {
+			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.wantRecoveredAmplitudes))
+		} else {
+			for i, v := range c.wantRecoveredAmplitudes {
+				if cmplx.Abs(got[i]-v) > 1e-8 {
+					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
+				}
+			}
 		}
 
 		if got := recovered.Variables; !reflect.DeepEqual(got, c.wantRecoveredVariables) {

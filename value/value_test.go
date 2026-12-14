@@ -23,15 +23,6 @@ func ExampleValue_Add() {
 	// 3
 }
 
-func Equal(a, b *value.Value) bool {
-	ok, err := a.Eq(b)
-	if err != nil {
-		return false
-	}
-
-	return ok.Value().(bool)
-}
-
 func TestPromote(t *testing.T) {
 	cases := []struct {
 		a any
@@ -96,12 +87,12 @@ func TestPromote(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.v)); !ok {
-			t.Error("unexpected error")
+		if got := v.Value(); got != c.v {
+			t.Errorf("Promote(%v, %v) left = %v (%T), want %v (%T)", c.a, c.b, got, got, c.v, c.v)
 		}
 
-		if ok := Equal(w, value.New(c.w)); !ok {
-			t.Error("unexpected error")
+		if got := w.Value(); got != c.w {
+			t.Errorf("Promote(%v, %v) right = %v (%T), want %v (%T)", c.a, c.b, got, got, c.w, c.w)
 		}
 	}
 }
@@ -206,8 +197,8 @@ func TestValueAdd(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Error("unexpected error")
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).Add(%v) = %v (%T), want %v (%T)", c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -274,8 +265,8 @@ func TestValueSub(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Error("unexpected error")
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).Sub(%v) = %v (%T), want %v (%T)", c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -342,8 +333,8 @@ func TestValueMul(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Error("unexpected error")
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).Mul(%v) = %v (%T), want %v (%T)", c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -410,8 +401,8 @@ func TestValueDiv(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Error("unexpected error")
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).Div(%v) = %v (%T), want %v (%T)", c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -551,8 +542,8 @@ func TestValueMod(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Error("unexpected error")
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).Mod(%v) = %v (%T), want %v (%T)", c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -638,8 +629,8 @@ func TestValuePow(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Error("unexpected error")
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).Pow(%v) = %v (%T), want %v (%T)", c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -760,8 +751,8 @@ func TestValueNotEq(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Error("unexpected error")
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).NotEq(%v) = %v (%T), want %v (%T)", c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -834,8 +825,8 @@ func TestValueLessThan(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Error("unexpected error")
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).LessThan(%v) = %v (%T), want %v (%T)", c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -912,8 +903,8 @@ func TestValueLessThanOrEqual(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Error("unexpected error")
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).LessThanOrEqual(%v) = %v (%T), want %v (%T)", c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -988,8 +979,8 @@ func TestValueGreaterThan(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Error("unexpected error")
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).GreaterThan(%v) = %v (%T), want %v (%T)", c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -1066,8 +1057,8 @@ func TestValueGreaterThanOrEqual(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Error("unexpected error")
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).GreaterThanOrEqual(%v) = %v (%T), want %v (%T)", c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -1123,8 +1114,8 @@ func TestValueInt(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Error("unexpected error")
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).Int() = %v (%T), want %v (%T)", c.v, got, got, c.want, c.want)
 		}
 	}
 }
@@ -1175,8 +1166,8 @@ func TestValueInt64(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Error("unexpected error")
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).Int64() = %v (%T), want %v (%T)", c.v, got, got, c.want, c.want)
 		}
 	}
 }
@@ -1227,8 +1218,8 @@ func TestValueUInt(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Errorf("got=%v, want=%v", v.Value(), c.want)
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).UInt() = %v (%T), want %v (%T)", c.v, got, got, c.want, c.want)
 		}
 	}
 }
@@ -1283,8 +1274,8 @@ func TestValueFloat64(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Errorf("got=%v, want=%v", v.Value(), c.want)
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).Float64() = %v (%T), want %v (%T)", c.v, got, got, c.want, c.want)
 		}
 	}
 }
@@ -1335,8 +1326,8 @@ func TestValueNegative(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Errorf("got=%v, want=%v", v.Value(), c.want)
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).Negative() = %v (%T), want %v (%T)", c.v, got, got, c.want, c.want)
 		}
 	}
 }
@@ -1395,8 +1386,8 @@ func TestValueBitNot(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Errorf("got=%v, want=%v", v.Value(), c.want)
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).BitNot() = %v (%T), want %v (%T)", c.v, got, got, c.want, c.want)
 		}
 	}
 }
@@ -1436,8 +1427,8 @@ func TestValueBoolNot(t *testing.T) {
 			continue
 		}
 
-		if ok := Equal(v, value.New(c.want)); !ok {
-			t.Errorf("got=%v, want=%v", v.Value(), c.want)
+		if got := v.Value(); got != c.want {
+			t.Errorf("Value(%v).BoolNot() = %v (%T), want %v (%T)", c.v, got, got, c.want, c.want)
 		}
 	}
 }

@@ -403,7 +403,7 @@ func TestCompile(t *testing.T) {
 			continue
 		}
 
-		if c.want != nil && !reflect.DeepEqual(circuit, c.want) {
+		if c.want != nil && !ir.Equal(circuit, c.want) {
 			t.Errorf("%s: got=%#v, want=%#v", c.name, circuit, c.want)
 		}
 

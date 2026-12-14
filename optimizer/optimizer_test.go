@@ -2,7 +2,6 @@ package optimizer_test
 
 import (
 	"fmt"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -245,7 +244,7 @@ func TestOptimize_sharedScopes(t *testing.T) {
 			t.Errorf("%s: got=%v, want=%v", c.name, got.Variables["result"], c.want)
 		}
 
-		if !reflect.DeepEqual(circuit, before) {
+		if !ir.Equal(circuit, before) {
 			t.Errorf("%s: shared input was modified", c.name)
 		}
 	}

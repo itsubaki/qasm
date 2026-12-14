@@ -1905,8 +1905,14 @@ func TestExecute_gates(t *testing.T) {
 			continue
 		}
 
-		if got := result.Q.Amplitude(); !closeAmplitudes(got, c.want) {
-			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
+		if got := result.Q.Amplitude(); len(got) != len(c.want) {
+			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.want))
+		} else {
+			for i, v := range c.want {
+				if cmplx.Abs(got[i]-v) > 1e-8 {
+					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
+				}
+			}
 		}
 	}
 }
@@ -2140,8 +2146,14 @@ func TestExecute_resolved(t *testing.T) {
 			continue
 		}
 
-		if got := result.Q.Amplitude(); !closeAmplitudes(got, c.want) {
-			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
+		if got := result.Q.Amplitude(); len(got) != len(c.want) {
+			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.want))
+		} else {
+			for i, v := range c.want {
+				if cmplx.Abs(got[i]-v) > 1e-8 {
+					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
+				}
+			}
 		}
 
 		for name, want := range c.bits {
@@ -2203,12 +2215,22 @@ func TestExecute_reusable(t *testing.T) {
 			continue
 		}
 
-		if !reflect.DeepEqual(circuit, c.want) {
+		if !ir.Equal(circuit, c.want) {
 			t.Errorf("%s: changed input circuit", c.name)
 		}
 
-		if first.Q == second.Q || !closeAmplitudes(first.Q.Amplitude(), second.Q.Amplitude()) {
-			t.Errorf("%s: executions did not produce independent matching states", c.name)
+		if first.Q == second.Q {
+			t.Errorf("%s: executions share quantum state", c.name)
+		}
+
+		if got := second.Q.Amplitude(); len(got) != len(first.Q.Amplitude()) {
+			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(first.Q.Amplitude()))
+		} else {
+			for i, v := range first.Q.Amplitude() {
+				if cmplx.Abs(got[i]-v) > 1e-8 {
+					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
+				}
+			}
 		}
 
 		if !reflect.DeepEqual(first.Variables, second.Variables) || !reflect.DeepEqual(first.Clbits, second.Clbits) {
@@ -2257,8 +2279,14 @@ func TestExecute_hardwareQubits(t *testing.T) {
 			t.Errorf("%s: got=%v, want=%v", c.name, result.HardwareQubits, c.want)
 		}
 
-		if got := result.Q.Amplitude(); !closeAmplitudes(got, c.amplitude) {
-			t.Errorf("%s: got=%v, want=%v", c.name, got, c.amplitude)
+		if got := result.Q.Amplitude(); len(got) != len(c.amplitude) {
+			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.amplitude))
+		} else {
+			for i, v := range c.amplitude {
+				if cmplx.Abs(got[i]-v) > 1e-8 {
+					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
+				}
+			}
 		}
 	}
 }
@@ -5656,20 +5684,6 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 			t.Errorf("%s: got=%v (%T), want=%v (%T)", c.name, got, got, c.want, c.want)
 		}
 	}
-}
-
-func closeAmplitudes(got, want []complex128) bool {
-	if len(got) != len(want) {
-		return false
-	}
-
-	for i := range got {
-		if cmplx.Abs(got[i]-want[i]) > 1e-8 {
-			return false
-		}
-	}
-
-	return true
 }
 
 // Regression cases carried over from the AST interpreter.

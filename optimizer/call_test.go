@@ -176,16 +176,17 @@ func TestCancelStaticCalls(t *testing.T) {
 			t.Errorf("%s: calls=%d, want=%d", c.name, calls, c.want)
 		}
 
-		if !reflect.DeepEqual(circuit, before) {
+		if !ir.Equal(circuit, before) {
 			t.Errorf("%s: input changed", c.name)
 		}
 
+		// Optimize the already optimized circuit again and check that it remains unchanged.
 		again, err := optimizer.Optimize(optimized)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if !reflect.DeepEqual(optimized, again) {
+		if !ir.Equal(optimized, again) {
 			t.Errorf("%s: not idempotent", c.name)
 		}
 
