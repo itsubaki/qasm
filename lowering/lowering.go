@@ -181,10 +181,12 @@ func (l *lowerer) run(ops []ir.Op) error {
 }
 
 func (l *lowerer) operation(op ir.Op) error {
+	// Input validation checks gate-body syntax. Functions called from gate
+	// expressions may perform classical computation, while quantum effects must
+	// remain unitary throughout the call chain.
 	if l.inGate {
 		switch op.(type) {
-		case *ir.Gate, *ir.GateCall, *ir.Barrier, *ir.Block, *ir.For:
-		default:
+		case *ir.Measurement, *ir.Reset:
 			return fmt.Errorf("gate operation %T: %w", op, ErrNotStatic)
 		}
 	}
@@ -240,8 +242,21 @@ func (l *lowerer) operation(op ir.Op) error {
 			}
 		}
 
-		if len(qubits) > 0 {
-			l.out.Ops = append(l.out.Ops, &ir.Barrier{Qubits: qubits})
+		// A barrier constrains a set of wires. Keep their first-occurrence order
+		// after evaluating every operand, including operands with side effects.
+		unique := qubits[:0]
+		seen := make(map[ir.Qubit]bool)
+		for _, id := range qubits {
+			if seen[id] {
+				continue
+			}
+
+			seen[id] = true
+			unique = append(unique, id)
+		}
+
+		if len(unique) > 0 {
+			l.out.Ops = append(l.out.Ops, &ir.Barrier{Qubits: unique})
 		}
 
 		return nil

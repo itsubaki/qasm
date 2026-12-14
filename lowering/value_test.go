@@ -89,6 +89,7 @@ func TestLower_values(t *testing.T) {
 			}
 		}
 
+		// Lower the resolved circuit again and check that it remains unchanged.
 		again, err := lowering.Lower(resolved)
 		if err != nil {
 			t.Errorf("%s: lower resolved: %v", c.name, err)

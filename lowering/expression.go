@@ -57,8 +57,8 @@ func (l *lowerer) expr(expr ir.Expr) (any, error) {
 			return nil, err
 		}
 
-		if _, ok := v.(register); ok {
-			return l.register(expr)
+		if reg, ok := v.(register); ok {
+			return l.indexRegister(reg, expr.Indices)
 		}
 
 		bits, ok := v.([]bool)

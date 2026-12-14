@@ -46,6 +46,29 @@ func TestLower_registers(t *testing.T) {
 			name: "empty registers",
 			text: `qubit[0] q; bit[0] c; U(0, 0, 0) q; c = measure q; reset q;`,
 		}),
+		prepareLowerCase(t, lowerCase{
+			name: "measurementInitializerShadowsQubit",
+			text: `qubit q; U(pi, 0, pi) q; { bit q = measure q; }`,
+		}),
+		prepareLowerCase(t, lowerCase{
+			name: "measurementInitializerShadowsArray",
+			text: `qubit[2] q; U(pi/2, 0, pi) q[1]; { bit[2] q = measure q; }`,
+		}),
+		prepareLowerCase(t, lowerCase{
+			name: "zeroInitializerShadowsInteger",
+			text: `int n; { bit n = n; }`,
+		}),
+		prepareLowerCase(t, lowerCase{
+			name: "initializerFunctionCapturesShadowedQubit",
+			text: `qubit q; {
+				def initialize() -> int { U(pi, 0, pi) q; return 0; }
+				bit q = initialize();
+			}`,
+		}),
+		prepareLowerCase(t, lowerCase{
+			name: "emptyInitializerShadowsArray",
+			text: `qubit[0] q; { bit[0] q = measure q; }`,
+		}),
 	}
 
 	for _, c := range cases {
@@ -115,6 +138,7 @@ func TestLower_registers(t *testing.T) {
 			}
 		}
 
+		// Lower the resolved circuit again and check that it remains unchanged.
 		again, err := lowering.Lower(resolved)
 		if err != nil {
 			t.Errorf("%s: lower resolved: %v", c.name, err)
@@ -149,6 +173,44 @@ func TestLower_barrierAllocation(t *testing.T) {
 			want: [][]ir.Qubit{
 				{0},
 				{0, 1},
+			},
+		},
+		{
+			name: "overlappingRegister",
+			text: `qubit[2] q; barrier q, q[0];`,
+			want: [][]ir.Qubit{
+				{0, 1},
+			},
+		},
+		{
+			name: "overlappingAliases",
+			text: `qubit[3] q; let a = q[2:-1:0]; barrier a, q[1], q;`,
+			want: [][]ir.Qubit{
+				{2, 1, 0},
+			},
+		},
+		{
+			name: "duplicatedScalar",
+			text: `qubit q; barrier q, q;`,
+			want: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "overlappingSlices",
+			text: `qubit[4] q; barrier q[0:2], q[1:3];`,
+			want: [][]ir.Qubit{
+				{0, 1, 2, 3},
+			},
+		},
+		{
+			name: "duplicateOperandSideEffects",
+			text: `int calls;
+				def operand() -> int { calls += 1; return 0; }
+				qubit[3] q; barrier q[operand()], q[operand()]; barrier q[calls];`,
+			want: [][]ir.Qubit{
+				{0},
+				{2},
 			},
 		},
 	}

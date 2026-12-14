@@ -144,6 +144,7 @@ func TestLower(t *testing.T) {
 			}
 		}
 
+		// Lower the resolved circuit again and check that it remains unchanged.
 		again, err := lowering.Lower(resolved)
 		if err != nil {
 			t.Errorf("%s: lower resolved: %v", c.name, err)
@@ -435,6 +436,7 @@ func TestLower_examples(t *testing.T) {
 			}
 		}
 
+		// Lower the resolved circuit again and check that it remains unchanged.
 		again, err := lowering.Lower(resolved)
 		if err != nil {
 			t.Errorf("%s: lower resolved: %v", c.name, err)
@@ -521,8 +523,8 @@ type invalidLowerCase struct {
 	name      string
 	text      string
 	input     *ir.Circuit
-	want      error
 	wantInput *ir.Circuit
+	want      error
 }
 
 func prepareInvalidLowerCase(t *testing.T, c invalidLowerCase) invalidLowerCase {

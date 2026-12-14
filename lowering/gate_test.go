@@ -1,6 +1,7 @@
 package lowering_test
 
 import (
+	"errors"
 	"math/cmplx"
 	"reflect"
 	"testing"
@@ -37,6 +38,27 @@ func TestLower_gates(t *testing.T) {
 			gate empty p { }
 			gate repeated(a) p { for int i in [0:2] { rx(a) p; barrier p; } }
 			qubit[2] q; repeated(pi/8) q; ctrl @ empty q[1], q[0];`,
+		}),
+		prepareLowerCase(t, lowerCase{
+			name: "staticFunctionReturn",
+			text: `def twice(float a) -> float { return a*2; }
+			gate rotate(a) q { U(twice(a), 0, 0) q; }
+			qubit q; rotate(pi/4) q;`,
+		}),
+		prepareLowerCase(t, lowerCase{
+			name: "staticFunctionLocalsAndControlFlow",
+			text: `def twice(float a) -> float {
+				float result;
+				for int i in [0:1] { result += a; }
+				return result;
+			}
+			def magnitude(float a) -> float {
+				if (a < 0) { return twice(-a); }
+				return twice(a);
+			}
+			gate rotate(a) q { U(magnitude(a), 0, 0) q; gphase(twice(a)); }
+			qubit[2] q; U(pi/2, 0, pi) q[0];
+			ctrl @ inv @ rotate(-pi/7) q[0], q[1];`,
 		}),
 	}
 
@@ -129,6 +151,60 @@ func TestLower_gates(t *testing.T) {
 	}
 }
 
+func TestLower_invalidGateFunction(t *testing.T) {
+	cases := []invalidLowerCase{
+		prepareInvalidLowerCase(t, invalidLowerCase{
+			name: "qubitAllocation",
+			text: `def parameter() -> float { qubit tmp; return 0; }
+			gate g q { U(parameter(), 0, 0) q; }
+			qubit q; g q;`,
+			want: lowering.ErrNotStatic,
+		}),
+		prepareInvalidLowerCase(t, invalidLowerCase{
+			name: "reset",
+			text: `qubit q;
+			def parameter() -> float { reset q; return 0; }
+			gate g p { U(parameter(), 0, 0) p; }
+			g q;`,
+			want: lowering.ErrNotStatic,
+		}),
+		prepareInvalidLowerCase(t, invalidLowerCase{
+			name: "measurement",
+			text: `qubit q;
+			def parameter() -> float { measure q; return 0; }
+			gate g p { U(parameter(), 0, 0) p; }
+			g q;`,
+			want: lowering.ErrNotStatic,
+		}),
+		prepareInvalidLowerCase(t, invalidLowerCase{
+			name: "hardwareQubit",
+			text: `def parameter() -> float { U(pi, 0, pi) $0; return 0; }
+			gate g q { U(parameter(), 0, 0) q; }
+			qubit q; g q;`,
+			want: lowering.ErrNotStatic,
+		}),
+	}
+
+	for _, c := range cases {
+		if c.input == nil {
+			continue
+		}
+
+		got, err := lowering.Lower(c.input)
+		if !errors.Is(err, c.want) {
+			t.Errorf("%s: err=%v, want=%v", c.name, err, c.want)
+		}
+
+		if got != nil {
+			t.Errorf("%s: returned partial circuit", c.name)
+		}
+
+		if !ir.Equal(c.input, c.wantInput) {
+			t.Errorf("%s: input modified on error", c.name)
+		}
+	}
+}
+
 func TestLower_gateBody(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -144,6 +220,15 @@ func TestLower_gateBody(t *testing.T) {
 			want: []ir.Qubit{3, 2, 0},
 			wantBody: [][]ir.Qubit{
 				{1},
+				{1, 0},
+			},
+		},
+		{
+			name: "overlappingBarrierTargets",
+			text: `gate fence p, q { barrier q, p, q; }
+				qubit[2] q; fence q[0], q[1];`,
+			want: []ir.Qubit{0, 1},
+			wantBody: [][]ir.Qubit{
 				{1, 0},
 			},
 		},

@@ -39,6 +39,30 @@ func TestLower_expressions(t *testing.T) {
 			if (false && m) { U(pi, 0, pi) q; }
 			if (true || m) { U(pi/2, 0, pi) q; }`,
 		}),
+		prepareLowerCase(t, lowerCase{
+			name: "nestedSliceIndex",
+			text: `int index;
+			def next() -> int { int n = index; index += 1; return n; }
+			def flip(qubit q) { U(pi, 0, pi) q; }
+			qubit[4] q; flip((q[next():])[0]);
+			if (index == 1) { U(pi, 0, pi) q[3]; }`,
+		}),
+		prepareLowerCase(t, lowerCase{
+			name: "nestedSetIndex",
+			text: `int index;
+			def next() -> int { int n = index; index += 1; return n; }
+			def flip(qubit q) { U(pi, 0, pi) q; }
+			qubit[6] q; flip((q[{next(), next()}])[0]);
+			if (index == 2) { U(pi, 0, pi) q[5]; }`,
+		}),
+		prepareLowerCase(t, lowerCase{
+			name: "nestedIndexEvaluationOrder",
+			text: `int index;
+			def next() -> int { int n = index; index += 1; return n; }
+			def flip(qubit q) { U(pi, 0, pi) q; }
+			qubit[4] q; flip((q[next():])[next()]);
+			if (index == 2) { U(pi, 0, pi) q[0]; }`,
+		}),
 	}
 
 	for _, c := range cases {
@@ -108,6 +132,7 @@ func TestLower_expressions(t *testing.T) {
 			}
 		}
 
+		// Lower the resolved circuit again and check that it remains unchanged.
 		again, err := lowering.Lower(resolved)
 		if err != nil {
 			t.Errorf("%s: lower resolved: %v", c.name, err)

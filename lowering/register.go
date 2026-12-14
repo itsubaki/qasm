@@ -32,6 +32,10 @@ func (l *lowerer) declaration(op *ir.Declaration) error {
 	}
 
 	typ := op.Type
+	if l.inGate && (typ.Kind == "qubit" || typ.Kind == "bit") {
+		return fmt.Errorf("register allocation in a gate: %w", ErrNotStatic)
+	}
+
 	if typ.Kind == "array" || typ.Kind == "complex" || typ.Kind == "duration" || typ.Kind == "stretch" {
 		return fmt.Errorf("type %q: %w", typ.Kind, ErrNotStatic)
 	}
@@ -63,6 +67,42 @@ func (l *lowerer) declaration(op *ir.Declaration) error {
 			return err
 		}
 
+		// Evaluate the initializer before publishing the new binding, so it can
+		// still refer to an outer symbol with the same name.
+		var measured *register
+		if op.Value != nil {
+			if typ.Kind == "qubit" {
+				return fmt.Errorf("qubit initializer: %w", ErrNotStatic)
+			}
+
+			if measure, ok := op.Value.(*ir.MeasureExpr); ok {
+				source, err := l.quantum(measure.Operand)
+				if err != nil {
+					return err
+				}
+
+				measured = &source
+			} else {
+				v, err := l.expr(op.Value)
+				if err != nil {
+					return err
+				}
+
+				converted, err := l.cast(v, typ)
+				if err != nil {
+					return err
+				}
+
+				if bits, ok := converted.([]bool); ok {
+					if slices.Contains(bits, true) {
+						return fmt.Errorf("nonzero bit initializer: %w", ErrNotStatic)
+					}
+				} else if converted != false {
+					return fmt.Errorf("nonzero bit initializer: %w", ErrNotStatic)
+				}
+			}
+		}
+
 		reg := register{array: typ.Size != nil, owner: l.out}
 		for i := range n {
 			wire := ir.Wire{Name: op.Name}
@@ -89,41 +129,13 @@ func (l *lowerer) declaration(op *ir.Declaration) error {
 			reg.clbits = []ir.Clbit{}
 		}
 
-		if err := l.env.declare(op.Name, &binding{value: reg, typ: typ, constant: typ.Kind == "qubit"}); err != nil {
-			return err
-		}
-
-		if op.Value == nil {
-			return nil
-		}
-
-		if typ.Kind == "qubit" {
-			return fmt.Errorf("qubit initializer: %w", ErrNotStatic)
-		}
-
-		if measure, ok := op.Value.(*ir.MeasureExpr); ok {
-			return l.measure(measure, &ir.Identifier{Name: op.Name})
-		}
-
-		v, err := l.expr(op.Value)
-		if err != nil {
-			return err
-		}
-
-		converted, err := l.cast(v, typ)
-		if err != nil {
-			return err
-		}
-
-		if bits, ok := converted.([]bool); ok {
-			if slices.Contains(bits, true) {
-				return fmt.Errorf("nonzero bit initializer: %w", ErrNotStatic)
+		if measured != nil {
+			if err := l.emitMeasurement(*measured, &reg); err != nil {
+				return err
 			}
-		} else if converted != false {
-			return fmt.Errorf("nonzero bit initializer: %w", ErrNotStatic)
 		}
 
-		return nil
+		return l.env.declare(op.Name, &binding{value: reg, typ: typ, constant: typ.Kind == "qubit"})
 	}
 
 	var v any
@@ -196,27 +208,8 @@ func (l *lowerer) register(expr ir.Expr) (register, error) {
 		if err != nil {
 			return register{}, err
 		}
-		if len(expr.Indices) != 1 || !reg.array {
-			return register{}, fmt.Errorf("invalid register index")
-		}
-		n := len(reg.qubits) + len(reg.clbits)
-		indices, multiple, err := l.indices(expr.Indices[0], n)
-		if err != nil {
-			return register{}, err
-		}
-		out := register{array: multiple, owner: reg.owner}
-		if reg.qubits != nil {
-			out.qubits = make([]ir.Qubit, len(indices))
-			for i, index := range indices {
-				out.qubits[i] = reg.qubits[index]
-			}
-		} else {
-			out.clbits = make([]ir.Clbit, len(indices))
-			for i, index := range indices {
-				out.clbits[i] = reg.clbits[index]
-			}
-		}
-		return out, nil
+
+		return l.indexRegister(reg, expr.Indices)
 	case *ir.ConcatExpr:
 		out := register{qubits: []ir.Qubit{}, array: true, owner: l.out}
 		for _, expr := range expr.Values {
@@ -232,24 +225,62 @@ func (l *lowerer) register(expr ir.Expr) (register, error) {
 	}
 }
 
+// indexRegister selects from an already evaluated register, so nested indices
+// cannot evaluate the base expression's side effects a second time.
+func (l *lowerer) indexRegister(reg register, exprs []ir.Expr) (register, error) {
+	if len(exprs) != 1 || !reg.array {
+		return register{}, fmt.Errorf("invalid register index")
+	}
+
+	n := len(reg.qubits) + len(reg.clbits)
+	indices, multiple, err := l.indices(exprs[0], n)
+	if err != nil {
+		return register{}, err
+	}
+
+	out := register{array: multiple, owner: reg.owner}
+	if reg.qubits != nil {
+		out.qubits = make([]ir.Qubit, len(indices))
+		for i, index := range indices {
+			out.qubits[i] = reg.qubits[index]
+		}
+	} else {
+		out.clbits = make([]ir.Clbit, len(indices))
+		for i, index := range indices {
+			out.clbits[i] = reg.clbits[index]
+		}
+	}
+
+	return out, nil
+}
+
 func (l *lowerer) measure(expr *ir.MeasureExpr, target ir.Expr) error {
+	if l.inGate {
+		return fmt.Errorf("measurement in a gate: %w", ErrNotStatic)
+	}
+
 	// Assignments resolve the target before evaluating the measurement operand;
 	// either index may call a function that changes a classical variable.
-	var bits register
+	var bits *register
 	if target != nil {
 		resolved, err := l.register(target)
 		if err != nil {
 			return err
 		}
 
-		bits = resolved
+		bits = &resolved
 	}
 	reg, err := l.quantum(expr.Operand)
 	if err != nil {
 		return err
 	}
+
+	return l.emitMeasurement(reg, bits)
+}
+
+func (l *lowerer) emitMeasurement(reg register, bits *register) error {
 	op := &ir.Measurement{Qubits: reg.qubits}
-	if target != nil {
+	if bits != nil {
 		if bits.clbits == nil || len(bits.clbits) != len(reg.qubits) || bits.array && !reg.array {
 			return fmt.Errorf("measurement target shape mismatch")
 		}

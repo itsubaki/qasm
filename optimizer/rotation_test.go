@@ -267,6 +267,7 @@ func TestMergeStaticRotations(t *testing.T) {
 			t.Errorf("%s: input changed", c.name)
 		}
 
+		// Optimize the already optimized circuit again and check that it remains unchanged.
 		again, err := optimizer.Optimize(optimized)
 		if err != nil {
 			t.Fatal(err)
