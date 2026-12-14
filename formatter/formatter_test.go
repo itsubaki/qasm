@@ -575,8 +575,8 @@ func TestFormatterFormat(t *testing.T) {
 		stream := antlr.NewCommonTokenStream(lexer, antlr.TokenDefaultChannel)
 		p := parser.Newqasm3Parser(stream)
 		tree := p.Program()
-		f := formatter.New(stream)
 
+		f := formatter.New(stream)
 		antlr.ParseTreeWalkerDefault.Walk(f, tree)
 
 		if got := f.Format(); got != c.want {
