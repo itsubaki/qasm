@@ -76,7 +76,13 @@ func main() {
 			os.Exit(1)
 		}
 	case svg:
-		text, err := read(filepath)
+		circuit, err := compile(filepath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+
+		layout, err := renderer.NewLayout(circuit)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -85,7 +91,7 @@ func main() {
 		config := renderer.DefaultConfig
 		config.Theme = renderer.Switch(strings.ToLower(theme))
 
-		diagram, err := renderer.SVG(text, config)
+		diagram, err := renderer.Render(layout, config)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -95,18 +101,7 @@ func main() {
 	case repl:
 		REPL(includeStdgates, executor.WithMaxQubits(maxQubits))
 	default:
-		circuit, err := func() (*ir.Circuit, error) {
-			if filepath != "" {
-				return compiler.CompileFile(filepath)
-			}
-
-			text, err := readStdin()
-			if err != nil {
-				return nil, err
-			}
-
-			return compiler.Compile(text)
-		}()
+		circuit, err := compile(filepath)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -123,6 +118,19 @@ func main() {
 			Verbose(os.Stdout, result, circuit.Ops)
 		}
 	}
+}
+
+func compile(filepath string) (*ir.Circuit, error) {
+	if filepath != "" {
+		return compiler.CompileFile(filepath)
+	}
+
+	text, err := readStdin()
+	if err != nil {
+		return nil, err
+	}
+
+	return compiler.Compile(text)
 }
 
 func read(filepath string) (string, error) {
