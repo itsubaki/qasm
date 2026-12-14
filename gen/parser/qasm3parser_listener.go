@@ -70,6 +70,9 @@ type qasm3ParserListener interface {
 	// EnterDelayStatement is called when entering the delayStatement production.
 	EnterDelayStatement(c *DelayStatementContext)
 
+	// EnterNopStatement is called when entering the nopStatement production.
+	EnterNopStatement(c *NopStatementContext)
+
 	// EnterGateCallStatement is called when entering the gateCallStatement production.
 	EnterGateCallStatement(c *GateCallStatementContext)
 
@@ -180,6 +183,9 @@ type qasm3ParserListener interface {
 
 	// EnterMeasureExpression is called when entering the measureExpression production.
 	EnterMeasureExpression(c *MeasureExpressionContext)
+
+	// EnterQuantumCallExpression is called when entering the quantumCallExpression production.
+	EnterQuantumCallExpression(c *QuantumCallExpressionContext)
 
 	// EnterRangeExpression is called when entering the rangeExpression production.
 	EnterRangeExpression(c *RangeExpressionContext)
@@ -319,6 +325,9 @@ type qasm3ParserListener interface {
 	// ExitDelayStatement is called when exiting the delayStatement production.
 	ExitDelayStatement(c *DelayStatementContext)
 
+	// ExitNopStatement is called when exiting the nopStatement production.
+	ExitNopStatement(c *NopStatementContext)
+
 	// ExitGateCallStatement is called when exiting the gateCallStatement production.
 	ExitGateCallStatement(c *GateCallStatementContext)
 
@@ -429,6 +438,9 @@ type qasm3ParserListener interface {
 
 	// ExitMeasureExpression is called when exiting the measureExpression production.
 	ExitMeasureExpression(c *MeasureExpressionContext)
+
+	// ExitQuantumCallExpression is called when exiting the quantumCallExpression production.
+	ExitQuantumCallExpression(c *QuantumCallExpressionContext)
 
 	// ExitRangeExpression is called when exiting the rangeExpression production.
 	ExitRangeExpression(c *RangeExpressionContext)

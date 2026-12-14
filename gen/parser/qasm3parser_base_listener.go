@@ -148,6 +148,12 @@ func (s *Baseqasm3ParserListener) EnterDelayStatement(ctx *DelayStatementContext
 // ExitDelayStatement is called when production delayStatement is exited.
 func (s *Baseqasm3ParserListener) ExitDelayStatement(ctx *DelayStatementContext) {}
 
+// EnterNopStatement is called when production nopStatement is entered.
+func (s *Baseqasm3ParserListener) EnterNopStatement(ctx *NopStatementContext) {}
+
+// ExitNopStatement is called when production nopStatement is exited.
+func (s *Baseqasm3ParserListener) ExitNopStatement(ctx *NopStatementContext) {}
+
 // EnterGateCallStatement is called when production gateCallStatement is entered.
 func (s *Baseqasm3ParserListener) EnterGateCallStatement(ctx *GateCallStatementContext) {}
 
@@ -383,6 +389,12 @@ func (s *Baseqasm3ParserListener) EnterMeasureExpression(ctx *MeasureExpressionC
 
 // ExitMeasureExpression is called when production measureExpression is exited.
 func (s *Baseqasm3ParserListener) ExitMeasureExpression(ctx *MeasureExpressionContext) {}
+
+// EnterQuantumCallExpression is called when production quantumCallExpression is entered.
+func (s *Baseqasm3ParserListener) EnterQuantumCallExpression(ctx *QuantumCallExpressionContext) {}
+
+// ExitQuantumCallExpression is called when production quantumCallExpression is exited.
+func (s *Baseqasm3ParserListener) ExitQuantumCallExpression(ctx *QuantumCallExpressionContext) {}
 
 // EnterRangeExpression is called when production rangeExpression is entered.
 func (s *Baseqasm3ParserListener) EnterRangeExpression(ctx *RangeExpressionContext) {}

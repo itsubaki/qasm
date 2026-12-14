@@ -264,7 +264,7 @@ func (c *compiler) statement(ctx parser.IStatementOrScopeContext) ([]ir.Op, erro
 		return nil, fmt.Errorf("annotations: %w", ErrNotSupported)
 	}
 
-	if c.inGate && s.GateCallStatement() == nil && s.BarrierStatement() == nil && s.ForStatement() == nil {
+	if c.inGate && s.GateCallStatement() == nil && s.BarrierStatement() == nil && s.NopStatement() == nil && s.ForStatement() == nil {
 		return nil, fmt.Errorf("non-unitary gate statement %q", s.GetText())
 	}
 
@@ -424,6 +424,10 @@ func (c *compiler) statement(ctx parser.IStatementOrScopeContext) ([]ir.Op, erro
 
 			return []ir.Op{op}, nil
 		case *parser.MeasureArrowAssignmentStatementContext:
+			if ctx.QuantumCallExpression() != nil {
+				return nil, quantumCallError(ctx.QuantumCallExpression())
+			}
+
 			value, err := c.expr(ctx.MeasureExpression())
 			if err != nil {
 				return nil, err
@@ -452,6 +456,13 @@ func (c *compiler) statement(ctx parser.IStatementOrScopeContext) ([]ir.Op, erro
 			}
 
 			return []ir.Op{&ir.Reset{Operand: operand}}, nil
+		case *parser.NopStatementContext:
+			operands, err := c.operands(ctx.GateOperandList())
+			if err != nil {
+				return nil, err
+			}
+
+			return []ir.Op{&ir.Nop{Operands: operands}}, nil
 		case *parser.BarrierStatementContext:
 			operands, err := c.operands(ctx.GateOperandList())
 			if err != nil {
@@ -530,6 +541,10 @@ func (c *compiler) statement(ctx parser.IStatementOrScopeContext) ([]ir.Op, erro
 		case *parser.ReturnStatementContext:
 			if !c.inFunction {
 				return nil, fmt.Errorf("return outside a function")
+			}
+
+			if ctx.QuantumCallExpression() != nil {
+				return nil, quantumCallError(ctx.QuantumCallExpression())
 			}
 
 			if ctx.MeasureExpression() != nil {
@@ -694,6 +709,10 @@ func (c *compiler) assignment(ctx *parser.AssignmentStatementContext) (ir.Op, er
 	}
 
 	value, err := func(ctx *parser.AssignmentStatementContext) (ir.Expr, error) {
+		if ctx.QuantumCallExpression() != nil {
+			return nil, quantumCallError(ctx.QuantumCallExpression())
+		}
+
 		if ctx.MeasureExpression() != nil {
 			return c.expr(ctx.MeasureExpression())
 		}
@@ -1286,6 +1305,8 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 			Type:  typ,
 			Value: value,
 		}, nil
+	case *parser.QuantumCallExpressionContext:
+		return nil, quantumCallError(ctx)
 	case *parser.MeasureExpressionContext:
 		operand, err := c.operand(ctx.GateOperand())
 		if err != nil {
@@ -1297,6 +1318,8 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 		}, nil
 	case *parser.DeclarationExpressionContext:
 		switch {
+		case ctx.QuantumCallExpression() != nil:
+			return nil, quantumCallError(ctx.QuantumCallExpression())
 		case ctx.Expression() != nil:
 			return c.expr(ctx.Expression())
 		case ctx.MeasureExpression() != nil:
@@ -1375,6 +1398,10 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 
 		return nil, fmt.Errorf("expression %q: %w", tree.GetText(), ErrNotSupported)
 	}
+}
+
+func quantumCallError(ctx parser.IQuantumCallExpressionContext) error {
+	return fmt.Errorf("defcal call %q: %w", ctx.Identifier().GetText(), ErrNotSupported)
 }
 
 func (c *compiler) binary(left, right parser.IExpressionContext, operator string) (ir.Expr, error) {

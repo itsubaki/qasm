@@ -70,6 +70,9 @@ type qasm3ParserVisitor interface {
 	// Visit a parse tree produced by qasm3Parser#delayStatement.
 	VisitDelayStatement(ctx *DelayStatementContext) interface{}
 
+	// Visit a parse tree produced by qasm3Parser#nopStatement.
+	VisitNopStatement(ctx *NopStatementContext) interface{}
+
 	// Visit a parse tree produced by qasm3Parser#gateCallStatement.
 	VisitGateCallStatement(ctx *GateCallStatementContext) interface{}
 
@@ -180,6 +183,9 @@ type qasm3ParserVisitor interface {
 
 	// Visit a parse tree produced by qasm3Parser#measureExpression.
 	VisitMeasureExpression(ctx *MeasureExpressionContext) interface{}
+
+	// Visit a parse tree produced by qasm3Parser#quantumCallExpression.
+	VisitQuantumCallExpression(ctx *QuantumCallExpressionContext) interface{}
 
 	// Visit a parse tree produced by qasm3Parser#rangeExpression.
 	VisitRangeExpression(ctx *RangeExpressionContext) interface{}

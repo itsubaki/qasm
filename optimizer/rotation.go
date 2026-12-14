@@ -190,6 +190,10 @@ func affineExpression(expr ir.Expr, values map[string]affine) (affine, bool) {
 		value, ok := values[expr.Name]
 		return value, ok
 	case *ir.UnaryExpr:
+		if expr.Operator == "+" {
+			return affineExpression(expr.Value, values)
+		}
+
 		if value, ok := affineExpression(expr.Value, values); ok && expr.Operator == "-" {
 			return affine{coefficient: -value.coefficient, offset: -value.offset}, true
 		}

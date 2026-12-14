@@ -96,6 +96,10 @@ func (r *rewriter) children(op ir.Op, env *scope) ir.Op {
 		out := *op
 		out.Operand = r.expr(op.Operand, env)
 		return &out
+	case *ir.Nop:
+		out := *op
+		out.Operands = r.exprs(op.Operands, env)
+		return &out
 	case *ir.Barrier:
 		out := *op
 		out.Operands = r.exprs(op.Operands, env)

@@ -100,6 +100,14 @@ func (r *resolver) operation(op ir.Op) error {
 		}
 
 		return nil
+	case *ir.Nop:
+		for _, operand := range op.Operands {
+			if _, err := r.quantum(operand); err != nil {
+				return err
+			}
+		}
+
+		return nil
 	case *ir.Barrier:
 		qubits := slices.Clone(op.Qubits)
 		for _, operand := range op.Operands {
@@ -771,6 +779,13 @@ func (r *resolver) number(expr ir.Expr) (any, error) {
 		}
 
 		switch expr.Operator {
+		case "+":
+			result, err := value.New(number).Positive()
+			if err != nil {
+				return nil, err
+			}
+
+			return result.Value(), nil
 		case "-":
 			result, err := value.New(number).Negative()
 			if err != nil {

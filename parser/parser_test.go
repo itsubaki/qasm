@@ -151,3 +151,59 @@ func TestStringTree_invalid(t *testing.T) {
 		}
 	}
 }
+
+func TestParse_defcalCall(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+	}{
+		{
+			name: "declaration",
+			text: `qubit q; bit b = capture q;`,
+		},
+		{
+			name: "assignment",
+			text: `qubit q; bit b; b = capture(1) q;`,
+		},
+		{
+			name: "compoundAssignment",
+			text: `qubit q; bit b; b ^= capture q;`,
+		},
+		{
+			name: "arrowAssignment",
+			text: `qubit q; bit b; capture q -> b;`,
+		},
+		{
+			name: "constant",
+			text: `qubit q; const bit b = capture q;`,
+		},
+		{
+			name: "return",
+			text: `def f(qubit q) -> bit { return capture q; }`,
+		},
+	}
+
+	for _, c := range cases {
+		if _, err := parser.Parse(c.text); err != nil {
+			t.Errorf("%s: unexpected error: %v", c.name, err)
+		}
+	}
+}
+
+func TestParse_invalidCompoundAssignment(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+	}{
+		{
+			name: "removedBitwiseNotAssignment",
+			text: `int n; n ~= 1;`,
+		},
+	}
+
+	for _, c := range cases {
+		if _, err := parser.Parse(c.text); err == nil {
+			t.Errorf("%s: expected syntax error", c.name)
+		}
+	}
+}

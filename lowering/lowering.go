@@ -92,7 +92,7 @@ type lowerer struct {
 }
 
 // Lower validates and copies circuit, returning only resolved gates,
-// measurements, resets, and barriers. The input is never modified. Scalar
+// measurements, resets, barriers, and nops. The input is never modified. Scalar
 // classical computation is evaluated and discarded; source bindings and
 // variable snapshots are not preserved. Classical registers start at zero and
 // can only be written by measurements; reading them is unsupported.
@@ -250,6 +250,34 @@ func (l *lowerer) operation(op ir.Op) error {
 		}
 
 		l.out.Ops = append(l.out.Ops, op)
+		return nil
+	case *ir.Nop:
+		if l.inGate && len(op.Qubits) > 0 {
+			return fmt.Errorf("resolved nop references nonlocal wires: %w", ErrNotStatic)
+		}
+
+		if err := l.budget.use(uint64(len(op.Qubits))); err != nil {
+			return err
+		}
+
+		qubits := append([]ir.Qubit(nil), op.Qubits...)
+		for _, operand := range op.Operands {
+			reg, err := l.quantum(operand)
+			if err != nil {
+				return err
+			}
+
+			if err := l.budget.use(uint64(len(reg.qubits))); err != nil {
+				return err
+			}
+
+			qubits = append(qubits, reg.qubits...)
+		}
+
+		if len(qubits) > 0 {
+			l.out.Ops = append(l.out.Ops, &ir.Nop{Qubits: qubits})
+		}
+
 		return nil
 	case *ir.Barrier:
 		if l.inGate && len(op.Qubits) > 0 {

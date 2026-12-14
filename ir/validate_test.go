@@ -868,3 +868,102 @@ func TestValidate_sharedNodes(t *testing.T) {
 		}
 	}
 }
+
+func TestValidate_nop(t *testing.T) {
+	cases := []struct {
+		name string
+		op   *ir.Nop
+	}{
+		{
+			name: "repeatedWires",
+			op: &ir.Nop{
+				Qubits: []ir.Qubit{0, 0},
+			},
+		},
+		{
+			name: "symbolic",
+			op: &ir.Nop{
+				Operands: []ir.Expr{
+					&ir.Identifier{
+						Name: "q",
+					},
+				},
+			},
+		},
+		{
+			name: "empty",
+			op:   &ir.Nop{},
+		},
+	}
+
+	for _, c := range cases {
+		circuit := &ir.Circuit{
+			Qubits: []ir.Wire{
+				{
+					Name: "q",
+				},
+			},
+			Ops: []ir.Op{c.op},
+		}
+
+		if err := ir.Validate(circuit); err != nil {
+			t.Errorf("%s: unexpected error: %v", c.name, err)
+		}
+	}
+}
+
+func TestValidate_invalidNop(t *testing.T) {
+	cases := []struct {
+		name string
+		op   *ir.Nop
+	}{
+		{
+			name: "nil",
+			op:   nil,
+		},
+		{
+			name: "mixedOperands",
+			op: &ir.Nop{
+				Qubits: []ir.Qubit{0},
+				Operands: []ir.Expr{
+					&ir.Identifier{
+						Name: "q",
+					},
+				},
+			},
+		},
+		{
+			name: "nilOperand",
+			op: &ir.Nop{
+				Operands: []ir.Expr{nil},
+			},
+		},
+		{
+			name: "negativeWire",
+			op: &ir.Nop{
+				Qubits: []ir.Qubit{-1},
+			},
+		},
+		{
+			name: "outOfBoundsWire",
+			op: &ir.Nop{
+				Qubits: []ir.Qubit{1},
+			},
+		},
+	}
+
+	for _, c := range cases {
+		circuit := &ir.Circuit{
+			Qubits: []ir.Wire{
+				{
+					Name: "q",
+				},
+			},
+			Ops: []ir.Op{c.op},
+		}
+
+		if err := ir.Validate(circuit); err == nil {
+			t.Errorf("%s: expected validation error", c.name)
+		}
+	}
+}

@@ -373,6 +373,15 @@ func (v *Value) Float64() (*Value, error) {
 	return nil, fmt.Errorf("unexpected type: %T", v.v)
 }
 
+func (v *Value) Positive() (*Value, error) {
+	switch v.v.(type) {
+	case int, int64, uint, float64, complex128:
+		return New(v.v), nil
+	}
+
+	return nil, fmt.Errorf("unexpected type: %T", v.v)
+}
+
 func (v *Value) Negative() (*Value, error) {
 	switch val := v.v.(type) {
 	case int:

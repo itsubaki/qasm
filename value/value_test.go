@@ -23,6 +23,18 @@ func ExampleValue_Add() {
 	// 3
 }
 
+func ExampleValue_Positive() {
+	result, err := value.New(-3).Positive()
+	if err != nil {
+		panic(err)
+	}
+
+	fmt.Println(result.Value())
+
+	// Output:
+	// -3
+}
+
 func TestPromote(t *testing.T) {
 	cases := []struct {
 		a any
@@ -1455,6 +1467,82 @@ func TestValueBoolNot_invalid(t *testing.T) {
 		if _, err := value.New(c.v).BoolNot(); err == nil {
 			t.Error("expected an error")
 			continue
+		}
+	}
+}
+
+func TestValuePositive(t *testing.T) {
+	cases := []struct {
+		name string
+		v    any
+		want any
+	}{
+		{
+			name: "int",
+			v:    int(-2),
+			want: int(-2),
+		},
+		{
+			name: "int64",
+			v:    int64(-3),
+			want: int64(-3),
+		},
+		{
+			name: "uint",
+			v:    uint(4),
+			want: uint(4),
+		},
+		{
+			name: "float64",
+			v:    -1.5,
+			want: -1.5,
+		},
+		{
+			name: "complex128",
+			v:    complex(1, -2),
+			want: complex(1, -2),
+		},
+	}
+
+	for _, c := range cases {
+		result, err := value.New(c.v).Positive()
+		if err != nil {
+			t.Errorf("%s: unexpected error: %v", c.name, err)
+			continue
+		}
+
+		if got := result.Value(); got != c.want {
+			t.Errorf("%s: got=%v (%T), want=%v (%T)", c.name, got, got, c.want, c.want)
+		}
+	}
+}
+
+func TestValuePositive_invalid(t *testing.T) {
+	cases := []struct {
+		name string
+		v    any
+	}{
+		{
+			name: "bool",
+			v:    true,
+		},
+		{
+			name: "string",
+			v:    "1",
+		},
+		{
+			name: "bits",
+			v:    []bool{true},
+		},
+		{
+			name: "nil",
+			v:    nil,
+		},
+	}
+
+	for _, c := range cases {
+		if _, err := value.New(c.v).Positive(); err == nil {
+			t.Errorf("%s: expected error", c.name)
 		}
 	}
 }

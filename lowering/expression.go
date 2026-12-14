@@ -88,11 +88,15 @@ func (l *lowerer) expr(expr ir.Expr) (any, error) {
 		}
 
 		if phase, ok := v.(*angle.Angle); ok {
+			if expr.Operator == "+" {
+				return phase, nil
+			}
+
 			v = phase.Radian()
 		}
 
 		operand := value.New(v)
-		operations := map[string]func() (*value.Value, error){"-": operand.Negative, "!": operand.BoolNot, "~": operand.BitNot}
+		operations := map[string]func() (*value.Value, error){"+": operand.Positive, "-": operand.Negative, "!": operand.BoolNot, "~": operand.BitNot}
 		result, err := operations[expr.Operator]()
 		if err != nil {
 			return nil, err

@@ -31,6 +31,7 @@ func fold(expr ir.Expr) *ir.Literal {
 
 		operand := value.New(literal.Value)
 		operations := map[string]func() (*value.Value, error){
+			"+": operand.Positive,
 			"-": operand.Negative,
 			"!": operand.BoolNot,
 			"~": operand.BitNot,

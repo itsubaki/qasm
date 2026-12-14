@@ -839,3 +839,91 @@ func TestCompileFile_invalid(t *testing.T) {
 		}
 	}
 }
+
+func TestCompile_invalidDefcalCall(t *testing.T) {
+	cases := []struct {
+		name    string
+		text    string
+		want    error
+		message string
+	}{
+		{
+			name:    "declaration",
+			text:    `qubit q; bit b = capture q;`,
+			want:    compiler.ErrNotSupported,
+			message: `defcal call "capture"`,
+		},
+		{
+			name:    "assignment",
+			text:    `qubit q; bit b; b = capture(1) q;`,
+			want:    compiler.ErrNotSupported,
+			message: `defcal call "capture"`,
+		},
+		{
+			name:    "compoundAssignment",
+			text:    `qubit q; bit b; b ^= capture q;`,
+			want:    compiler.ErrNotSupported,
+			message: `defcal call "capture"`,
+		},
+		{
+			name:    "arrowAssignment",
+			text:    `qubit q; bit b; capture q -> b;`,
+			want:    compiler.ErrNotSupported,
+			message: `defcal call "capture"`,
+		},
+		{
+			name:    "constant",
+			text:    `qubit q; const bit b = capture q;`,
+			want:    compiler.ErrNotSupported,
+			message: `defcal call "capture"`,
+		},
+		{
+			name:    "return",
+			text:    `def f(qubit q) -> bit { return capture q; }`,
+			want:    compiler.ErrNotSupported,
+			message: `defcal call "capture"`,
+		},
+	}
+
+	for _, c := range cases {
+		_, err := compiler.Compile(c.text)
+		if !errors.Is(err, c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
+			continue
+		}
+
+		if !strings.Contains(err.Error(), c.message) {
+			t.Errorf("%s: got=%v, want message=%q", c.name, err, c.message)
+		}
+	}
+}
+
+func TestCompile_invalidNopOperand(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+	}{
+		{
+			name: "undefined",
+			text: `nop missing;`,
+		},
+		{
+			name: "bit",
+			text: `bit b; nop b;`,
+		},
+		{
+			name: "integer",
+			text: `int n; nop n;`,
+		},
+		{
+			name: "outOfScope",
+			text: `{ qubit q; } nop q;`,
+		},
+	}
+
+	for _, c := range cases {
+		if _, err := compiler.Compile(c.text); err == nil {
+			t.Errorf("%s: expected invalid quantum operand", c.name)
+		}
+	}
+}

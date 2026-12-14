@@ -16,6 +16,8 @@ import (
 	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/executor"
 	"github.com/itsubaki/qasm/ir"
+	"github.com/itsubaki/qasm/lowering"
+	"github.com/itsubaki/qasm/optimizer"
 )
 
 func ExampleExecute() {
@@ -99,6 +101,28 @@ func ExampleExecute_classicalOperations() {
 	// 3.5
 	// [1 3]
 	// true
+}
+
+func ExampleExecute_nop() {
+	circuit, err := compiler.Compile(`
+        qubit q;
+        nop;
+        nop q, q;
+        U(+pi, 0, pi) q;
+    `)
+	if err != nil {
+		panic(err)
+	}
+
+	result, err := executor.Execute(circuit)
+	if err != nil {
+		panic(err)
+	}
+
+	fmt.Printf("%.0f\n", result.Q.Probability())
+
+	// Output:
+	// [0 1]
 }
 
 func TestExecute(t *testing.T) {
@@ -5851,6 +5875,190 @@ func TestExecute_invalidNumericAngleToBit(t *testing.T) {
 
 		if _, err := executor.Execute(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("execute(%q): got=%v, want=%q", c.text, err, c.want)
+		}
+	}
+}
+
+func TestExecute_nopAndUnaryPlus(t *testing.T) {
+	const text = `
+        include "stdgates.inc";
+        gate flip(a) q { nop; nop q, q; rx(+a) q; }
+        qubit[+2] q; qubit[0] empty;
+        let a = q[0:1];
+        nop; nop a, q[0], empty; nop $7, $7;
+        x q[0]; ctrl @ flip(+pi) q[0], q[1];
+        nop q, $7;
+    `
+	cases := []struct {
+		name    string
+		prepare func(*ir.Circuit) (*ir.Circuit, error)
+		want    []float64
+	}{
+		{
+			name: "structured",
+			prepare: func(circuit *ir.Circuit) (*ir.Circuit, error) {
+				return circuit, nil
+			},
+			want: []float64{0, 0, 0, 0, 0, 0, 1, 0},
+		},
+		{
+			name:    "optimized",
+			prepare: optimizer.Optimize,
+			want:    []float64{0, 0, 0, 0, 0, 0, 1, 0},
+		},
+		{
+			name: "resolved",
+			prepare: func(circuit *ir.Circuit) (*ir.Circuit, error) {
+				optimized, err := optimizer.Optimize(circuit)
+				if err != nil {
+					return nil, err
+				}
+
+				return lowering.Lower(optimized)
+			},
+			want: []float64{0, 0, 0, 0, 0, 0, 1, 0},
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		input, err := c.prepare(circuit)
+		if err != nil {
+			t.Errorf("%s: prepare: %v", c.name, err)
+			continue
+		}
+
+		result, err := executor.Execute(input)
+		if err != nil {
+			t.Errorf("%s: execute: %v", c.name, err)
+			continue
+		}
+
+		probabilities := result.Q.Probability()
+		if len(probabilities) != len(c.want) {
+			t.Errorf("%s: probabilities=%v, want=%v", c.name, probabilities, c.want)
+			continue
+		}
+
+		for i, probability := range probabilities {
+			if math.Abs(probability-c.want[i]) > 1e-12 {
+				t.Errorf("%s: probability[%d]=%v, want=%v", c.name, i, probability, c.want[i])
+			}
+		}
+	}
+}
+
+func TestExecute_unaryPlusValues(t *testing.T) {
+	const text = `
+        int calls;
+        def next() -> int { calls += 1; return -3; }
+        int n = +next();
+        uint[8] u = +uint[8](5);
+        float f = +(-1.5);
+        angle[4] a = pi;
+        bit[4] b = bit[4](+a);
+        qubit[+uint[4](bit[4](+a))] q;
+    `
+	cases := []struct {
+		name    string
+		prepare func(*ir.Circuit) (*ir.Circuit, error)
+		want    map[string]any
+		bits    []bool
+	}{
+		{
+			name: "structured",
+			prepare: func(circuit *ir.Circuit) (*ir.Circuit, error) {
+				return circuit, nil
+			},
+			want: map[string]any{
+				"calls": int64(1),
+				"n":     int64(-3),
+				"u":     uint(5),
+				"f":     -1.5,
+			},
+			bits: []bool{true, false, false, false},
+		},
+		{
+			name:    "optimized",
+			prepare: optimizer.Optimize,
+			want: map[string]any{
+				"calls": int64(1),
+				"n":     int64(-3),
+				"u":     uint(5),
+				"f":     -1.5,
+			},
+			bits: []bool{true, false, false, false},
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		input, err := c.prepare(circuit)
+		if err != nil {
+			t.Errorf("%s: prepare: %v", c.name, err)
+			continue
+		}
+
+		result, err := executor.Execute(input)
+		if err != nil {
+			t.Errorf("%s: execute: %v", c.name, err)
+			continue
+		}
+
+		for name, want := range c.want {
+			if !reflect.DeepEqual(result.Variables[name], want) {
+				t.Errorf("%s: %s=%v, want=%v", c.name, name, result.Variables[name], want)
+			}
+		}
+
+		if !reflect.DeepEqual(result.Clbits["b"], c.bits) {
+			t.Errorf("%s: bits=%v, want=%v", c.name, result.Clbits["b"], c.bits)
+		}
+	}
+}
+
+func TestExecute_invalidNewSyntaxValues(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+	}{
+		{
+			name: "nopIndex",
+			text: `qubit[2] q; nop q[2];`,
+		},
+		{
+			name: "unaryPlusBoolean",
+			text: `bool b = +true;`,
+		},
+		{
+			name: "unaryPlusQubit",
+			text: `qubit q; int n = +q;`,
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		if _, err := executor.Execute(circuit); err == nil {
+			t.Errorf("%s: expected execution error", c.name)
+		}
+
+		if _, err := lowering.Lower(circuit); err == nil {
+			t.Errorf("%s: expected lowering error", c.name)
 		}
 	}
 }
