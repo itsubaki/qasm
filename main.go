@@ -15,6 +15,7 @@ import (
 	"github.com/itsubaki/q"
 	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/executor"
+	"github.com/itsubaki/qasm/formatter"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/parser"
 	"github.com/itsubaki/qasm/scan"
@@ -24,7 +25,7 @@ import (
 func main() {
 	var filepath string
 	var top, maxQubits int
-	var repl, lex, parse, validate, svg, verbose, includeStdgates bool
+	var repl, lex, parse, format, validate, svg, verbose, includeStdgates bool
 	var theme string
 	flag.StringVar(&filepath, "f", "", "filepath")
 	flag.IntVar(&top, "top", -1, "top results")
@@ -33,6 +34,7 @@ func main() {
 	flag.BoolVar(&repl, "repl", false, "REPL(read-eval-print loop) mode")
 	flag.BoolVar(&lex, "lex", false, "Lex the input into a sequence of tokens")
 	flag.BoolVar(&parse, "parse", false, "Parse the input and convert it into an AST (abstract syntax tree)")
+	flag.BoolVar(&format, "format", false, "Format the input as OpenQASM source")
 	flag.BoolVar(&validate, "validate", false, "Validate the input without executing it")
 	flag.BoolVar(&svg, "svg", false, "Render the circuit as an SVG")
 	flag.BoolVar(&verbose, "verbose", false, "Enable verbose output")
@@ -64,6 +66,20 @@ func main() {
 		}
 
 		fmt.Println(tree)
+	case format:
+		text, err := read(filepath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+
+		formatted, err := formatter.Format(text)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+
+		fmt.Print(formatted)
 	case validate:
 		text, err := read(filepath)
 		if err != nil {

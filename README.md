@@ -26,6 +26,8 @@ go install github.com/itsubaki/qasm@latest
 Usage of qasm:
   -f string
         filepath
+  -format
+        Format the input as OpenQASM source
   -include-stdgates
         Automatically include stdgates.inc in REPL mode
   -lex
@@ -49,6 +51,13 @@ Usage of qasm:
 ```
 
 ## Examples
+
+Format source from standard input or a file and write the result to standard output:
+
+```shell
+qasm -format < testdata/bell.qasm
+qasm -format -f testdata/bell.qasm
+```
 
 ```shell
 % qasm < testdata/bell.qasm
