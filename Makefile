@@ -18,10 +18,10 @@ update:
 	go mod tidy
 
 antlr:
-	curl -s -O https://raw.githubusercontent.com/openqasm/openqasm/refs/heads/main/source/grammar/qasm3Lexer.g4
-	curl -s -O https://raw.githubusercontent.com/openqasm/openqasm/refs/heads/main/source/grammar/qasm3Parser.g4
+	cd grammar && curl -s -O https://raw.githubusercontent.com/openqasm/openqasm/refs/heads/main/source/grammar/qasm3Lexer.g4
+	cd grammar && curl -s -O https://raw.githubusercontent.com/openqasm/openqasm/refs/heads/main/source/grammar/qasm3Parser.g4
 	pip install antlr4-tools
-	antlr4 -Dlanguage=Go -visitor -o ./gen/parser -package parser qasm3Lexer.g4 qasm3Parser.g4
+	cd grammar && antlr4 -Dlanguage=Go -visitor -o ../gen/parser -package parser qasm3Lexer.g4 qasm3Parser.g4
 
 shor:
 	cat testdata/shor15.qasm | go run main.go -top 8
