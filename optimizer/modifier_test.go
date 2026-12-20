@@ -148,7 +148,8 @@ func TestSimplifyModifiers(t *testing.T) {
 
 		changed, err := optimizer.SimplifyModifiers(circuit)
 		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
+			t.Errorf("%s: %v", c.name, err)
+			continue
 		}
 
 		if changed != c.want.Changed {

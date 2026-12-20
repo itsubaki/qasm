@@ -52,12 +52,14 @@ func TestSimplifyBranches(t *testing.T) {
 	for _, c := range cases {
 		circuit, err := compiler.Compile(c.source)
 		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
+			t.Errorf("%s: %v", c.name, err)
+			continue
 		}
 
 		changed, err := optimizer.SimplifyBranches(circuit)
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("%s: optimizer.SimplifyBranches: %v", c.name, err)
+			continue
 		}
 
 		if changed != c.want.Changed {
@@ -67,7 +69,8 @@ func TestSimplifyBranches(t *testing.T) {
 		if c.want.Changed {
 			block, ok := circuit.Ops[0].(*ir.Block)
 			if !ok {
-				t.Fatalf("%s: lexical block was not preserved", c.name)
+				t.Errorf("%s: lexical block was not preserved", c.name)
+				continue
 			}
 
 			if got := block.Body[0].(*ir.Declaration).Value.(*ir.Literal).Value; got != c.want.Value {

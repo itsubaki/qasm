@@ -23,26 +23,15 @@ func ExampleSVG() {
 }
 
 func TestSVG(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-	}{
-		{
-			name: "bellPair",
-			text: `OPENQASM 3.0; include "stdgates.inc"; qubit[2] q; h q[0]; ctrl @ x q[0], q[1]; measure q;`,
-		},
+	const text = `OPENQASM 3.0; include "stdgates.inc"; qubit[2] q; h q[0]; ctrl @ x q[0], q[1]; measure q;`
+
+	diagram, err := svg.SVG(text, svg.DefaultConfig)
+	if err != nil {
+		t.Fatalf("SVG(%q): %v", text, err)
 	}
 
-	for _, c := range cases {
-		diagram, err := svg.SVG(c.text, svg.DefaultConfig)
-		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
-			continue
-		}
-
-		if got := fmt.Sprintf("%s ... %s", diagram[:4], diagram[len(diagram)-6:]); got != "<svg ... </svg>" {
-			t.Errorf("%s: got=%q, want=%q", c.name, got, "<svg ... </svg>")
-		}
+	if !strings.HasPrefix(diagram, "<svg") || !strings.HasSuffix(diagram, "</svg>") {
+		t.Errorf("SVG(%q) = %q, want an SVG document", text, diagram)
 	}
 }
 
@@ -243,48 +232,26 @@ func TestSVG_fixtures(t *testing.T) {
 }
 
 func TestSVG_measurementCoordinates(t *testing.T) {
-	// Classical declarations may precede quantum declarations. Arrow targets
-	// still use classical IDs offset by the final number of quantum wires.
-	cases := []struct {
-		name string
-		text string
-		want string
-	}{
-		{
-			name: "classicalWireBeforeQubit",
-			text: `bit c; qubit q; measure q -> c; qubit r;`,
-			want: func() string {
-				config := svg.DefaultConfig
-				x := config.WireStartX + config.WireGap/2 + config.OpWidth/2
-				y := config.WireStartY + 2*config.WireGap
-				return fmt.Sprintf("%d,%d %d,%d %d,%d", x, y, x-4, y-6, x+4, y-6)
-			}(),
-		},
+	// The classical wire follows both qubits, including the one declared after measurement.
+	const text = `bit c; qubit q; measure q -> c; qubit r;`
+	const want = "126,154 122,148 130,148"
+
+	diagram, err := svg.SVG(text, svg.DefaultConfig)
+	if err != nil {
+		t.Fatalf("SVG(%q): %v", text, err)
 	}
 
-	for _, c := range cases {
-		config := svg.DefaultConfig
+	var root struct {
+		Arrows []struct {
+			Points string `xml:"points,attr"`
+		} `xml:"polygon"`
+	}
+	if err := xml.Unmarshal([]byte(diagram), &root); err != nil {
+		t.Fatalf("invalid SVG XML: %v", err)
+	}
 
-		diagram, err := svg.SVG(c.text, config)
-		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
-			continue
-		}
-
-		var root struct {
-			Arrows []struct {
-				Points string `xml:"points,attr"`
-			} `xml:"polygon"`
-		}
-
-		if err := xml.Unmarshal([]byte(diagram), &root); err != nil {
-			t.Errorf("%s: invalid SVG XML: %v", c.name, err)
-			continue
-		}
-
-		if len(root.Arrows) != 1 || root.Arrows[0].Points != c.want {
-			t.Errorf("%s: arrows=%v, want points=%q", c.name, root.Arrows, c.want)
-		}
+	if len(root.Arrows) != 1 || root.Arrows[0].Points != want {
+		t.Errorf("SVG(%q) arrows = %v, want points %q", text, root.Arrows, want)
 	}
 }
 

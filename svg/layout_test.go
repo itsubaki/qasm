@@ -35,19 +35,7 @@ func ExampleNewLayout() {
 }
 
 func TestNewLayout(t *testing.T) {
-	type want struct {
-		Labels       []string
-		Measurements []ir.Measurement
-	}
-
-	cases := []struct {
-		name string
-		text string
-		want want
-	}{
-		{
-			name: "classicalAndQuantumWires",
-			text: `
+	text := `
 				include "stdgates.inc";
 				bit flag;
 				const int n = 1 + 1;
@@ -58,70 +46,65 @@ func TestNewLayout(t *testing.T) {
 				h q[0];
 				measure ancilla -> flag;
 				measure q -> c;
-			`,
-			want: want{
-				Labels: []string{"ancilla", "q[0]", "q[1]", "r[0]", "flag", "c[0]", "c[1]"},
-				Measurements: []ir.Measurement{
-					{
-						Qubits: []ir.Qubit{0},
-						Clbits: []ir.Clbit{0},
-					},
-					{
-						Qubits: []ir.Qubit{1},
-						Clbits: []ir.Clbit{1},
-					},
-					{
-						Qubits: []ir.Qubit{2},
-						Clbits: []ir.Clbit{2},
-					},
-				},
+			`
+	want := struct {
+		Labels       []string
+		Measurements []ir.Measurement
+	}{
+		Labels: []string{"ancilla", "q[0]", "q[1]", "r[0]", "flag", "c[0]", "c[1]"},
+		Measurements: []ir.Measurement{
+			{
+				Qubits: []ir.Qubit{0},
+				Clbits: []ir.Clbit{0},
+			},
+			{
+				Qubits: []ir.Qubit{1},
+				Clbits: []ir.Clbit{1},
+			},
+			{
+				Qubits: []ir.Qubit{2},
+				Clbits: []ir.Clbit{2},
 			},
 		},
 	}
 
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.text)
-		if err != nil {
-			t.Errorf("%s: Compile(%q): %v", c.name, c.text, err)
+	circuit, err := compiler.Compile(text)
+	if err != nil {
+		t.Fatalf("Compile(%q): %v", text, err)
+	}
+
+	layout, err := svg.NewLayout(circuit)
+	if err != nil {
+		t.Fatalf("NewLayout(%q): %v", text, err)
+	}
+
+	var labels []string
+	for _, wire := range layout.Wires {
+		labels = append(labels, wire.Label())
+	}
+
+	if !slices.Equal(labels, want.Labels) {
+		t.Fatalf("wires=%v, want=%v", labels, want.Labels)
+	}
+
+	ops := layout.Ops()
+	if len(ops) != len(want.Measurements)+1 || len(layout.Layers) != len(want.Measurements)+1 {
+		t.Fatalf("unexpected measurement operations or layers: %+v", layout.Layers)
+	}
+
+	for i, expected := range want.Measurements {
+		measurement, ok := ops[i+1].(*ir.Measurement)
+		if !ok {
+			t.Errorf("operation[%d]=%T, want=*ir.Measurement", i+1, ops[i+1])
 			continue
 		}
 
-		layout, err := svg.NewLayout(circuit)
-		if err != nil {
-			t.Errorf("%s: NewLayout(%q): %v", c.name, c.text, err)
-			continue
+		if !reflect.DeepEqual(*measurement, expected) {
+			t.Errorf("measurement[%d]=%+v, want=%+v", i, measurement, expected)
 		}
 
-		var labels []string
-		for _, wire := range layout.Wires {
-			labels = append(labels, wire.Label())
-		}
-
-		if !slices.Equal(labels, c.want.Labels) {
-			t.Errorf("%s: wires=%v, want=%v", c.name, labels, c.want.Labels)
-			continue
-		}
-
-		ops := layout.Ops()
-		if len(ops) != len(c.want.Measurements)+1 || len(layout.Layers) != len(c.want.Measurements)+1 {
-			t.Errorf("%s: unexpected measurement operations or layers: %+v", c.name, layout.Layers)
-			continue
-		}
-
-		for i, expected := range c.want.Measurements {
-			measurement, ok := ops[i+1].(*ir.Measurement)
-			if !ok {
-				t.Errorf("%s: operation[%d]=%T, want=*ir.Measurement", c.name, i+1, ops[i+1])
-				continue
-			}
-
-			if !reflect.DeepEqual(*measurement, expected) {
-				t.Errorf("%s: measurement[%d]=%+v, want=%+v", c.name, i, measurement, expected)
-			}
-
-			if !layout.Layers[i+1].Wires[4+int(expected.Clbits[0])] {
-				t.Errorf("%s: measurement[%d] missing classical wire", c.name, i)
-			}
+		if !layout.Layers[i+1].Wires[4+int(expected.Clbits[0])] {
+			t.Errorf("measurement[%d] missing classical wire", i)
 		}
 	}
 }
@@ -217,19 +200,7 @@ func TestNewLayout_broadcast(t *testing.T) {
 }
 
 func TestNewLayout_layers(t *testing.T) {
-	type want struct {
-		OpsPerLayer  []int
-		ControlWires []int
-	}
-
-	cases := []struct {
-		name string
-		text string
-		want want
-	}{
-		{
-			name: "parallelGatesAndMeasurements",
-			text: `
+	text := `
 				include "stdgates.inc";
 				qubit[3] q; bit[2] c;
 				h q[0]; h q[1];
@@ -239,41 +210,37 @@ func TestNewLayout_layers(t *testing.T) {
 				measure q[0]; measure q[1];
 				h q[2];
 				measure q[0] -> c[0]; measure q[1] -> c[1];
-			`,
-			want: want{
-				OpsPerLayer:  []int{2, 1, 2, 1, 2, 1, 1, 1},
-				ControlWires: []int{0, 1, 2},
-			},
-		},
+			`
+	want := struct {
+		OpsPerLayer  []int
+		ControlWires []int
+	}{
+		OpsPerLayer:  []int{2, 1, 2, 1, 2, 1, 1, 1},
+		ControlWires: []int{0, 1, 2},
 	}
 
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.text)
-		if err != nil {
-			t.Errorf("%s: Compile(%q): %v", c.name, c.text, err)
-			continue
-		}
+	circuit, err := compiler.Compile(text)
+	if err != nil {
+		t.Fatalf("Compile(%q): %v", text, err)
+	}
 
-		layout, err := svg.NewLayout(circuit)
-		if err != nil {
-			t.Errorf("%s: NewLayout(%q): %v", c.name, c.text, err)
-			continue
-		}
+	layout, err := svg.NewLayout(circuit)
+	if err != nil {
+		t.Fatalf("NewLayout(%q): %v", text, err)
+	}
 
-		var counts []int
-		for _, layer := range layout.Layers {
-			counts = append(counts, len(layer.Ops))
-		}
+	var counts []int
+	for _, layer := range layout.Layers {
+		counts = append(counts, len(layer.Ops))
+	}
 
-		if !slices.Equal(counts, c.want.OpsPerLayer) {
-			t.Errorf("%s: layer operation counts=%v, want=%v", c.name, counts, c.want.OpsPerLayer)
-			continue
-		}
+	if !slices.Equal(counts, want.OpsPerLayer) {
+		t.Fatalf("layer operation counts=%v, want=%v", counts, want.OpsPerLayer)
+	}
 
-		for _, wire := range c.want.ControlWires {
-			if !layout.Layers[1].Wires[wire] {
-				t.Errorf("%s: controlled layer is missing wire %d", c.name, wire)
-			}
+	for _, wire := range want.ControlWires {
+		if !layout.Layers[1].Wires[wire] {
+			t.Errorf("controlled layer is missing wire %d", wire)
 		}
 	}
 }
@@ -380,142 +347,117 @@ func TestNewLayout_gphase(t *testing.T) {
 }
 
 func TestNewLayout_resolved(t *testing.T) {
-	type want struct {
-		Layers        int
-		ClassicalWire int
-		Phases        []string
-	}
-
-	cases := []struct {
-		name    string
-		circuit *ir.Circuit
-		want    want
-	}{
-		{
-			name: "resolvedCircuit",
-			circuit: &ir.Circuit{
-				Qubits: []ir.Wire{
+	circuit := &ir.Circuit{
+		Qubits: []ir.Wire{
+			{
+				Name: "q",
+			},
+			{
+				Name: "r",
+			},
+		},
+		Clbits: []ir.Wire{
+			{
+				Name: "c",
+			},
+		},
+		Ops: []ir.Op{
+			&ir.Gate{
+				Name:   "gphase",
+				Params: []float64{0.5},
+			},
+			&ir.Gate{
+				Name:   "X",
+				Qubits: []ir.Qubit{0, 1},
+				Modifiers: []ir.Modifier{
 					{
-						Name: "q",
-					},
-					{
-						Name: "r",
-					},
-				},
-				Clbits: []ir.Wire{
-					{
-						Name: "c",
-					},
-				},
-				Ops: []ir.Op{
-					&ir.Gate{
-						Name:   "gphase",
-						Params: []float64{0.5},
-					},
-					&ir.Gate{
-						Name:   "X",
-						Qubits: []ir.Qubit{0, 1},
-						Modifiers: []ir.Modifier{
-							{
-								Kind:  ir.NegCtrl,
-								Count: 1,
-							},
-						},
-					},
-					&ir.Barrier{},
-					&ir.Reset{
-						Qubits: []ir.Qubit{0},
-					},
-					&ir.Measurement{
-						Qubits: []ir.Qubit{1},
-						Clbits: []ir.Clbit{0},
+						Kind:  ir.NegCtrl,
+						Count: 1,
 					},
 				},
 			},
-			want: want{
-				Layers:        3,
-				ClassicalWire: 2,
-				Phases:        []string{"gphase(0.5)"},
+			&ir.Barrier{},
+			&ir.Reset{
+				Qubits: []ir.Qubit{0},
+			},
+			&ir.Measurement{
+				Qubits: []ir.Qubit{1},
+				Clbits: []ir.Clbit{0},
 			},
 		},
 	}
+	want := struct {
+		Layers        int
+		ClassicalWire int
+		Phases        []string
+	}{
+		Layers:        3,
+		ClassicalWire: 2,
+		Phases:        []string{"gphase(0.5)"},
+	}
 
-	for _, c := range cases {
-		layout, err := svg.NewLayout(c.circuit)
-		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
-			continue
-		}
+	original, err := ir.Clone(circuit)
+	if err != nil {
+		t.Fatalf("ir.Clone: %v", err)
+	}
 
-		if len(layout.Layers) != c.want.Layers {
-			t.Errorf("%s: layers=%d, want=%d", c.name, len(layout.Layers), c.want.Layers)
-			continue
-		}
+	layout, err := svg.NewLayout(circuit)
+	if err != nil {
+		t.Fatalf("NewLayout: %v", err)
+	}
 
-		if !layout.Layers[c.want.Layers-1].Wires[c.want.ClassicalWire] {
-			t.Errorf("%s: missing classical wire %d", c.name, c.want.ClassicalWire)
-		}
+	if len(layout.Layers) != want.Layers {
+		t.Fatalf("layers=%d, want=%d", len(layout.Layers), want.Layers)
+	}
 
-		if !slices.Equal(layout.GlobalPhases, c.want.Phases) {
-			t.Errorf("%s: phases=%v, want=%v", c.name, layout.GlobalPhases, c.want.Phases)
-		}
+	if !layout.Layers[want.Layers-1].Wires[want.ClassicalWire] {
+		t.Errorf("missing classical wire %d", want.ClassicalWire)
+	}
 
-		if len(c.circuit.Ops[2].(*ir.Barrier).Qubits) != 0 || len(c.circuit.Ops) != 5 {
-			t.Errorf("%s: layout changed the input circuit", c.name)
-		}
+	if !slices.Equal(layout.GlobalPhases, want.Phases) {
+		t.Errorf("phases=%v, want=%v", layout.GlobalPhases, want.Phases)
+	}
+
+	if !ir.Equal(circuit, original) {
+		t.Error("layout changed the input circuit")
 	}
 }
 
 func TestNewLayout_scopeAndEnd(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-		want [][]ir.Qubit
-	}{
-		{
-			name: "shadowedQubitAndEnd",
-			text: `include "stdgates.inc"; qubit q; { qubit q; x q; } h q; end; x q;`,
-			want: [][]ir.Qubit{
-				{1},
-				{0},
-			},
-		},
+	text := `include "stdgates.inc"; qubit q; { qubit q; x q; } h q; end; x q;`
+	want := [][]ir.Qubit{
+		{1},
+		{0},
 	}
 
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.text)
-		if err != nil {
-			t.Errorf("%s: unexpected compile error: %v", c.name, err)
-			continue
-		}
+	circuit, err := compiler.Compile(text)
+	if err != nil {
+		t.Fatalf("unexpected compile error: %v", err)
+	}
 
-		original, err := compiler.Compile(c.text)
-		if err != nil {
-			t.Errorf("%s: unexpected compile error: %v", c.name, err)
-			continue
-		}
+	original, err := ir.Clone(circuit)
+	if err != nil {
+		t.Fatalf("ir.Clone: %v", err)
+	}
 
-		layout, err := svg.NewLayout(circuit)
-		if err != nil {
-			t.Errorf("%s: unexpected layout error: %v", c.name, err)
-			continue
-		}
+	layout, err := svg.NewLayout(circuit)
+	if err != nil {
+		t.Fatalf("unexpected layout error: %v", err)
+	}
 
-		ops := layout.Ops()
-		if len(ops) != len(c.want) {
-			t.Errorf("%s: operations=%d, want=%d", c.name, len(ops), len(c.want))
-			continue
-		}
+	ops := layout.Ops()
+	if len(ops) != len(want) {
+		t.Fatalf("operations=%d, want=%d", len(ops), len(want))
+	}
 
-		for i, op := range ops {
-			if !slices.Equal(op.QubitIDs(), c.want[i]) {
-				t.Errorf("%s: operation[%d] qubits=%v, want=%v", c.name, i, op.QubitIDs(), c.want[i])
-			}
+	for i, op := range ops {
+		if !slices.Equal(op.QubitIDs(), want[i]) {
+			t.Errorf("operation[%d] qubits=%v, want=%v", i, op.QubitIDs(), want[i])
 		}
+	}
 
-		if !ir.Equal(circuit, original) {
-			t.Errorf("%s: layout changed the input circuit", c.name)
-		}
+	if !ir.Equal(circuit, original) {
+		t.Error("layout changed the input circuit")
 	}
 }
 
@@ -635,7 +577,8 @@ func TestNewLayout_invalid(t *testing.T) {
 	for _, c := range cases {
 		circuit, err := compiler.Compile(`include "stdgates.inc"; ` + c.text)
 		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
+			t.Errorf("%s: %v", c.name, err)
+			continue
 		}
 
 		if _, err := svg.NewLayout(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -645,22 +588,10 @@ func TestNewLayout_invalid(t *testing.T) {
 }
 
 func TestNewLayout_invalidCircuit(t *testing.T) {
-	cases := []struct {
-		name    string
-		circuit *ir.Circuit
-		want    string
-	}{
-		{
-			name:    "nilCircuit",
-			circuit: nil,
-			want:    "nil circuit",
-		},
-	}
+	want := "nil circuit"
 
-	for _, c := range cases {
-		if _, err := svg.NewLayout(c.circuit); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: error=%v, want containing %q", c.name, err, c.want)
-		}
+	if _, err := svg.NewLayout(nil); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("error=%v, want containing %q", err, want)
 	}
 }
 

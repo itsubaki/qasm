@@ -119,10 +119,17 @@ func TestExecute_openQASM3(t *testing.T) {
 
 			result, err := executor.Execute(circuit)
 			if err != nil {
-				t.Fatalf("%s: %v", c.name, err)
+				t.Errorf("%s: %v", c.name, err)
+				continue
 			}
 
-			for row, got := range result.Q.Amplitude() {
+			amplitudes := result.Q.Amplitude()
+			if len(amplitudes) != len(c.want) {
+				t.Errorf("%s: column %d has %d amplitudes, want %d", c.name, col, len(amplitudes), len(c.want))
+				continue
+			}
+
+			for row, got := range amplitudes {
 				if cmplx.Abs(got-c.want[row][col]) > 1e-12 {
 					t.Errorf("%s: U[%d,%d]=%v, want %v", c.name, row, col, got, c.want[row][col])
 				}
@@ -655,12 +662,14 @@ func TestExecute_controlledPhase(t *testing.T) {
 
 		result, err := executor.Execute(circuit)
 		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
+			t.Errorf("%s: %v", c.name, err)
+			continue
 		}
 
 		got := result.Q.Amplitude()
 		if len(got) != len(c.want) {
-			t.Fatalf("%s: got %d amplitudes, want %d", c.name, len(got), len(c.want))
+			t.Errorf("%s: got %d amplitudes, want %d", c.name, len(got), len(c.want))
+			continue
 		}
 
 		for i := range got {

@@ -242,131 +242,133 @@ func TestOptimize_mergeStaticRotations(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		circuit, err := compiler.Compile(c.source)
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-
-		before, err := ir.Clone(circuit)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		optimized, err := optimizer.Optimize(circuit)
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-
-		var calls int
-		var last *ir.GateCall
-		for _, op := range optimized.Ops {
-			if call, ok := op.(*ir.GateCall); ok {
-				calls++
-				last = call
-			}
-		}
-
-		if calls != c.want.Calls {
-			t.Errorf("%s: calls=%d, want=%d", c.name, calls, c.want.Calls)
-		}
-
-		if c.want.Merged {
-			if last == nil || len(last.Params) != 1 {
-				t.Fatalf("%s: missing merged call", c.name)
-			}
-
-			if angle, ok := last.Params[0].(*ir.Literal); !ok || angle.Value != c.want.Angle {
-				t.Errorf("%s: angle=%v, want=%v", c.name, angle, c.want.Angle)
-			}
-		}
-
-		if !ir.Equal(circuit, before) {
-			t.Errorf("%s: input changed", c.name)
-		}
-
-		// Optimize the already optimized circuit again and check that it remains unchanged.
-		again, err := optimizer.Optimize(optimized)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if !ir.Equal(optimized, again) {
-			t.Errorf("%s: not idempotent", c.name)
-		}
-
-		// Check both basis inputs, preserving global phase as well as probability.
-		for basis := range 2 {
-			original, err := ir.Clone(before)
+		t.Run(c.name, func(t *testing.T) {
+			circuit, err := compiler.Compile(c.source)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("compiler.Compile: %v", err)
 			}
 
-			updated, err := ir.Clone(optimized)
+			before, err := ir.Clone(circuit)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("ir.Clone: %v", err)
 			}
 
-			if basis == 1 {
-				for _, circuit := range []*ir.Circuit{original, updated} {
-					for i, op := range circuit.Ops {
-						if declaration, ok := op.(*ir.Declaration); !ok || declaration.Name != "q" {
-							continue
-						}
+			optimized, err := optimizer.Optimize(circuit)
+			if err != nil {
+				t.Fatalf("optimizer.Optimize: %v", err)
+			}
 
-						// U(pi, 0, pi) changes the basis; its phase is identical on both paths.
-						prepare := &ir.GateCall{
-							Name: "U",
-							Params: []ir.Expr{
-								&ir.Literal{
-									Value: math.Pi,
-								},
-								&ir.Literal{
-									Value: int64(0),
-								},
-								&ir.Literal{
-									Value: math.Pi,
-								},
-							},
-							Operands: []ir.Expr{
-								&ir.Identifier{
-									Name: "q",
-								},
-							},
-						}
+			var calls int
+			var last *ir.GateCall
+			for _, op := range optimized.Ops {
+				if call, ok := op.(*ir.GateCall); ok {
+					calls++
+					last = call
+				}
+			}
 
-						circuit.Ops = slices.Insert(circuit.Ops, i+1, ir.Op(prepare))
-						break
+			if calls != c.want.Calls {
+				t.Errorf("calls=%d, want=%d", calls, c.want.Calls)
+			}
+
+			if c.want.Merged {
+				if last == nil || len(last.Params) != 1 {
+					t.Fatal("missing merged call")
+				}
+
+				if angle, ok := last.Params[0].(*ir.Literal); !ok || angle.Value != c.want.Angle {
+					t.Errorf("angle=%v, want=%v", angle, c.want.Angle)
+				}
+			}
+
+			if !ir.Equal(circuit, before) {
+				t.Error("input changed")
+			}
+
+			// Optimize the already optimized circuit again and check that it remains unchanged.
+			again, err := optimizer.Optimize(optimized)
+			if err != nil {
+				t.Fatalf("optimizer.Optimize: %v", err)
+			}
+
+			if !ir.Equal(optimized, again) {
+				t.Error("not idempotent")
+			}
+
+			// Check both basis inputs, preserving global phase as well as probability.
+			for basis := range 2 {
+				original, err := ir.Clone(before)
+				if err != nil {
+					t.Fatalf("ir.Clone: %v", err)
+				}
+
+				updated, err := ir.Clone(optimized)
+				if err != nil {
+					t.Fatalf("ir.Clone: %v", err)
+				}
+
+				if basis == 1 {
+					for _, circuit := range []*ir.Circuit{original, updated} {
+						for i, op := range circuit.Ops {
+							if declaration, ok := op.(*ir.Declaration); !ok || declaration.Name != "q" {
+								continue
+							}
+
+							// U(pi, 0, pi) changes the basis; its phase is identical on both paths.
+							prepare := &ir.GateCall{
+								Name: "U",
+								Params: []ir.Expr{
+									&ir.Literal{
+										Value: math.Pi,
+									},
+									&ir.Literal{
+										Value: int64(0),
+									},
+									&ir.Literal{
+										Value: math.Pi,
+									},
+								},
+								Operands: []ir.Expr{
+									&ir.Identifier{
+										Name: "q",
+									},
+								},
+							}
+
+							circuit.Ops = slices.Insert(circuit.Ops, i+1, ir.Op(prepare))
+							break
+						}
+					}
+				}
+
+				direct, err := executor.Execute(original, executor.WithInputs(map[string]any{
+					"a": 0.25,
+				}))
+				if err != nil {
+					t.Fatalf("original: %v", err)
+				}
+
+				got, err := executor.Execute(updated, executor.WithInputs(map[string]any{
+					"a": 0.25,
+				}))
+				if err != nil {
+					t.Fatalf("optimized: %v", err)
+				}
+
+				if !reflect.DeepEqual(got.Variables, direct.Variables) || !reflect.DeepEqual(got.Qubits, direct.Qubits) {
+					t.Error("bindings changed")
+				}
+
+				if len(got.Q.Amplitude()) != len(direct.Q.Amplitude()) {
+					t.Fatal("state dimensions changed")
+				}
+
+				for i, amplitude := range got.Q.Amplitude() {
+					if cmplx.Abs(amplitude-direct.Q.Amplitude()[i]) > 1e-12 {
+						t.Errorf("amplitude[%d]=%v, want=%v", i, amplitude, direct.Q.Amplitude()[i])
 					}
 				}
 			}
-
-			direct, err := executor.Execute(original, executor.WithInputs(map[string]any{
-				"a": 0.25,
-			}))
-			if err != nil {
-				t.Fatalf("%s: original: %v", c.name, err)
-			}
-
-			got, err := executor.Execute(updated, executor.WithInputs(map[string]any{
-				"a": 0.25,
-			}))
-			if err != nil {
-				t.Fatalf("%s: optimized: %v", c.name, err)
-			}
-
-			if !reflect.DeepEqual(got.Variables, direct.Variables) || !reflect.DeepEqual(got.Qubits, direct.Qubits) {
-				t.Errorf("%s: bindings changed", c.name)
-			}
-
-			if len(got.Q.Amplitude()) != len(direct.Q.Amplitude()) {
-				t.Fatalf("%s: state dimensions changed", c.name)
-			}
-
-			for i, amplitude := range got.Q.Amplitude() {
-				if cmplx.Abs(amplitude-direct.Q.Amplitude()[i]) > 1e-12 {
-					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, amplitude, direct.Q.Amplitude()[i])
-				}
-			}
-		}
+		})
 	}
 }

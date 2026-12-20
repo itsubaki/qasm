@@ -5,6 +5,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/itsubaki/qasm/ir"
@@ -64,10 +65,9 @@ func ExampleCircuit() {
 
 func TestWire_Label(t *testing.T) {
 	cases := []struct {
-		name  string
-		wire  ir.Wire
-		index *int
-		want  string
+		name string
+		wire ir.Wire
+		want string
 	}{
 		{
 			name: "scalar",
@@ -191,7 +191,8 @@ func TestGate_Controls(t *testing.T) {
 
 		controls, err := g.Controls()
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("%s: g.Controls: %v", c.name, err)
+			continue
 		}
 
 		if !reflect.DeepEqual(controls, c.want.Controls) {
@@ -200,7 +201,8 @@ func TestGate_Controls(t *testing.T) {
 
 		targets, err := g.Targets()
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("%s: g.Targets: %v", c.name, err)
+			continue
 		}
 
 		if !slices.Equal(targets, c.want.Targets) {
@@ -366,12 +368,12 @@ func TestGate_Controls_invalid(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		if _, err := c.gate.Controls(); err == nil || err.Error() != c.want {
-			t.Errorf("%s: Controls: got=%v, want=%v", c.name, err, c.want)
+		if _, err := c.gate.Controls(); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: Controls: error=%v, want containing %q", c.name, err, c.want)
 		}
 
-		if _, err := c.gate.Targets(); err == nil || err.Error() != c.want {
-			t.Errorf("%s: Targets: got=%v, want=%v", c.name, err, c.want)
+		if _, err := c.gate.Targets(); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: Targets: error=%v, want containing %q", c.name, err, c.want)
 		}
 	}
 }

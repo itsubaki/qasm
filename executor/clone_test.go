@@ -174,50 +174,52 @@ func TestCloneSession(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		var compiled compiler.Session
-		session := executor.NewSession()
+		t.Run(c.name, func(t *testing.T) {
+			var compiled compiler.Session
+			session := executor.NewSession()
 
-		setup, err := compiled.Compile(c.first)
-		if err != nil {
-			t.Fatalf("%s: compile setup: %v", c.name, err)
-		}
-
-		initial, err := session.Execute(setup)
-		if err != nil {
-			t.Fatalf("%s: setup: %v", c.name, err)
-		}
-
-		compiled.Retain(initial.Names)
-		next, err := compiled.Compile(c.next)
-		if err != nil {
-			t.Fatalf("%s: compile next: %v", c.name, err)
-		}
-
-		cloned := executor.CloneSession(session)
-		result, err := cloned.Execute(next)
-		if err != nil {
-			t.Fatalf("%s: execute clone: %v", c.name, err)
-		}
-
-		for name, expected := range c.want.Variables {
-			if got := result.Variables[name]; !reflect.DeepEqual(got, expected) {
-				t.Errorf("%s: variable %s=%v, want=%v", c.name, name, got, expected)
+			setup, err := compiled.Compile(c.first)
+			if err != nil {
+				t.Fatalf("compile setup: %v", err)
 			}
-		}
 
-		for name, expected := range c.want.Clbits {
-			if got := result.Clbits[name]; !reflect.DeepEqual(got, expected) {
-				t.Errorf("%s: clbits %s=%v, want=%v", c.name, name, got, expected)
+			initial, err := session.Execute(setup)
+			if err != nil {
+				t.Fatalf("setup: %v", err)
 			}
-		}
 
-		original := session.Result()
-		if got := original.Variables; !reflect.DeepEqual(got, c.want.OriginalVariables) {
-			t.Errorf("%s: original variables=%v, want=%v", c.name, got, c.want.OriginalVariables)
-		}
+			compiled.Retain(initial.Names)
+			next, err := compiled.Compile(c.next)
+			if err != nil {
+				t.Fatalf("compile next: %v", err)
+			}
 
-		if got := original.Clbits; !reflect.DeepEqual(got, c.want.OriginalClbits) {
-			t.Errorf("%s: original clbits=%v, want=%v", c.name, got, c.want.OriginalClbits)
-		}
+			cloned := executor.CloneSession(session)
+			result, err := cloned.Execute(next)
+			if err != nil {
+				t.Fatalf("execute clone: %v", err)
+			}
+
+			for name, expected := range c.want.Variables {
+				if got := result.Variables[name]; !reflect.DeepEqual(got, expected) {
+					t.Errorf("variable %s=%v, want=%v", name, got, expected)
+				}
+			}
+
+			for name, expected := range c.want.Clbits {
+				if got := result.Clbits[name]; !reflect.DeepEqual(got, expected) {
+					t.Errorf("clbits %s=%v, want=%v", name, got, expected)
+				}
+			}
+
+			original := session.Result()
+			if got := original.Variables; !reflect.DeepEqual(got, c.want.OriginalVariables) {
+				t.Errorf("original variables=%v, want=%v", got, c.want.OriginalVariables)
+			}
+
+			if got := original.Clbits; !reflect.DeepEqual(got, c.want.OriginalClbits) {
+				t.Errorf("original clbits=%v, want=%v", got, c.want.OriginalClbits)
+			}
+		})
 	}
 }

@@ -56,18 +56,20 @@ func TestWithFileIncludes(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		t.Chdir(t.TempDir())
-		if err := os.WriteFile(
-			"stdgates.inc",
-			[]byte(`gate local q { U(0, 0, 0) q; }`),
-			0600,
-		); err != nil {
-			t.Fatal(err)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			if err := os.WriteFile(
+				"stdgates.inc",
+				[]byte(`gate local q { U(0, 0, 0) q; }`),
+				0600,
+			); err != nil {
+				t.Fatalf("os.WriteFile: %v", err)
+			}
 
-		if _, err := compiler.Compile(c.text, c.options...); err != nil {
-			t.Errorf("%s: %v", c.name, err)
-		}
+			if _, err := compiler.Compile(c.text, c.options...); err != nil {
+				t.Errorf("compiler.Compile: %v", err)
+			}
+		})
 	}
 }
 
@@ -116,39 +118,41 @@ func TestWithFileIncludes_invalid(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		files := []struct {
-			name string
-			text string
-		}{
-			{
-				name: "stdgates.inc",
-				text: `gate local q {}`,
-			},
-			{
-				name: "private.inc",
-				text: `gate private q {}`,
-			},
-		}
-
-		dir := t.TempDir()
-		t.Chdir(dir)
-		for _, file := range files {
-			if err := os.WriteFile(file.name, []byte(file.text), 0600); err != nil {
-				t.Fatalf("%s: %v", c.name, err)
+		t.Run(c.name, func(t *testing.T) {
+			files := []struct {
+				name string
+				text string
+			}{
+				{
+					name: "stdgates.inc",
+					text: `gate local q {}`,
+				},
+				{
+					name: "private.inc",
+					text: `gate private q {}`,
+				},
 			}
-		}
 
-		if c.absolute {
-			c.text = fmt.Sprintf(`include %q;`, filepath.Join(dir, "stdgates.inc"))
-		}
+			dir := t.TempDir()
+			t.Chdir(dir)
+			for _, file := range files {
+				if err := os.WriteFile(file.name, []byte(file.text), 0600); err != nil {
+					t.Fatalf("os.WriteFile: %v", err)
+				}
+			}
 
-		circuit, err := compiler.Compile(c.text, compiler.WithFileIncludes(false))
-		if !errors.Is(err, c.want) {
-			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
-		}
+			if c.absolute {
+				c.text = fmt.Sprintf(`include %q;`, filepath.Join(dir, "stdgates.inc"))
+			}
 
-		if circuit != nil {
-			t.Errorf("%s: returned partial circuit", c.name)
-		}
+			circuit, err := compiler.Compile(c.text, compiler.WithFileIncludes(false))
+			if !errors.Is(err, c.want) {
+				t.Errorf("got=%v, want=%v", err, c.want)
+			}
+
+			if circuit != nil {
+				t.Error("returned partial circuit")
+			}
+		})
 	}
 }

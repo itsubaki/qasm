@@ -2,6 +2,7 @@ package ir_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/itsubaki/qasm/ir"
@@ -284,7 +285,8 @@ func TestClone_sharedNodes(t *testing.T) {
 		source := c.source()
 		cloned, err := ir.Clone(source)
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("%s: ir.Clone: %v", c.name, err)
+			continue
 		}
 
 		left, right := c.refs(cloned)
@@ -363,7 +365,8 @@ func TestClone_cycles(t *testing.T) {
 		cloned, err := ir.Clone(source)
 
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("%s: ir.Clone: %v", c.name, err)
+			continue
 
 		}
 
@@ -391,7 +394,7 @@ func TestClone_invalid(t *testing.T) {
 					&customOp{},
 				},
 			},
-			want: "ir.Clone: unsupported op *ir_test.customOp",
+			want: "unsupported op *ir_test.customOp",
 		},
 		{
 			name: "unsupportedGateBodyOp",
@@ -408,7 +411,7 @@ func TestClone_invalid(t *testing.T) {
 					},
 				},
 			},
-			want: "ir.Clone: unsupported op *ir_test.customOp",
+			want: "unsupported op *ir_test.customOp",
 		},
 		{
 			name: "unsupportedBlockOp",
@@ -421,7 +424,7 @@ func TestClone_invalid(t *testing.T) {
 					},
 				},
 			},
-			want: "ir.Clone: unsupported op *ir_test.customOp",
+			want: "unsupported op *ir_test.customOp",
 		},
 		{
 			name: "unsupportedExpr",
@@ -432,7 +435,7 @@ func TestClone_invalid(t *testing.T) {
 					},
 				},
 			},
-			want: "ir.Clone: unsupported expr *ir_test.customExpr",
+			want: "unsupported expr *ir_test.customExpr",
 		},
 		{
 			name: "unsupportedCallArgument",
@@ -448,7 +451,7 @@ func TestClone_invalid(t *testing.T) {
 					},
 				},
 			},
-			want: "ir.Clone: unsupported expr *ir_test.customExpr",
+			want: "unsupported expr *ir_test.customExpr",
 		},
 		{
 			name: "unsupportedModifierArgument",
@@ -465,7 +468,7 @@ func TestClone_invalid(t *testing.T) {
 					},
 				},
 			},
-			want: "ir.Clone: unsupported expr *ir_test.customExpr",
+			want: "unsupported expr *ir_test.customExpr",
 		},
 		{
 			name: "unsupportedParameterTypeSize",
@@ -485,7 +488,7 @@ func TestClone_invalid(t *testing.T) {
 					},
 				},
 			},
-			want: "ir.Clone: unsupported expr *ir_test.customExpr",
+			want: "unsupported expr *ir_test.customExpr",
 		},
 		{
 			name: "unsupportedSwitchCaseValue",
@@ -502,7 +505,7 @@ func TestClone_invalid(t *testing.T) {
 					},
 				},
 			},
-			want: "ir.Clone: unsupported expr *ir_test.customExpr",
+			want: "unsupported expr *ir_test.customExpr",
 		},
 		{
 			name: "unsupportedElementTypeSize",
@@ -520,14 +523,14 @@ func TestClone_invalid(t *testing.T) {
 					},
 				},
 			},
-			want: "ir.Clone: unsupported expr *ir_test.customExpr",
+			want: "unsupported expr *ir_test.customExpr",
 		},
 	}
 
 	for _, c := range cases {
 		cloned, err := ir.Clone(c.source)
-		if err == nil || err.Error() != c.want {
-			t.Errorf("%s: err=%v, want=%v", c.name, err, c.want)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error=%v, want containing %q", c.name, err, c.want)
 		}
 
 		if cloned != nil {

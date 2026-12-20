@@ -199,62 +199,44 @@ func TestWithMaxSteps_invalid(t *testing.T) {
 }
 
 func TestWithInputs(t *testing.T) {
-	type want struct {
+	text := `input float a; qubit q; U(a,0,0) q;`
+	inputs := map[string]any{
+		"a": math.Pi,
+	}
+	want := struct {
 		Params []float64
 		Inputs map[string]any
-	}
-
-	cases := []struct {
-		name   string
-		text   string
-		inputs map[string]any
-		want   want
 	}{
-		{
-			name: "floatParameter",
-			text: `input float a; qubit q; U(a,0,0) q;`,
-			inputs: map[string]any{
-				"a": math.Pi,
-			},
-			want: want{
-				Params: []float64{math.Pi, 0, 0},
-				Inputs: map[string]any{
-					"a": math.Pi,
-				},
-			},
+		Params: []float64{math.Pi, 0, 0},
+		Inputs: map[string]any{
+			"a": math.Pi,
 		},
 	}
 
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.text)
-		if err != nil {
-			t.Errorf("%s: compile: %v", c.name, err)
-			continue
-		}
+	circuit, err := compiler.Compile(text)
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
 
-		resolved, err := lowering.Lower(circuit, lowering.WithInputs(c.inputs))
-		if err != nil {
-			t.Errorf("%s: lower: %v", c.name, err)
-			continue
-		}
+	resolved, err := lowering.Lower(circuit, lowering.WithInputs(inputs))
+	if err != nil {
+		t.Fatalf("lower: %v", err)
+	}
 
-		if len(resolved.Ops) != 1 {
-			t.Errorf("%s: got=%d operations, want=1", c.name, len(resolved.Ops))
-			continue
-		}
+	if len(resolved.Ops) != 1 {
+		t.Fatalf("got=%d operations, want=1", len(resolved.Ops))
+	}
 
-		gate, ok := resolved.Ops[0].(*ir.Gate)
-		if !ok {
-			t.Errorf("%s: got=%T, want=*ir.Gate", c.name, resolved.Ops[0])
-			continue
-		}
+	gate, ok := resolved.Ops[0].(*ir.Gate)
+	if !ok {
+		t.Fatalf("got=%T, want=*ir.Gate", resolved.Ops[0])
+	}
 
-		if !reflect.DeepEqual(gate.Params, c.want.Params) {
-			t.Errorf("%s: params=%v, want=%v", c.name, gate.Params, c.want.Params)
-		}
+	if !reflect.DeepEqual(gate.Params, want.Params) {
+		t.Errorf("params=%v, want=%v", gate.Params, want.Params)
+	}
 
-		if !reflect.DeepEqual(c.inputs, c.want.Inputs) {
-			t.Errorf("%s: inputs=%v, want=%v", c.name, c.inputs, c.want.Inputs)
-		}
+	if !reflect.DeepEqual(inputs, want.Inputs) {
+		t.Errorf("inputs=%v, want=%v", inputs, want.Inputs)
 	}
 }

@@ -726,23 +726,8 @@ func TestValidate_invalid(t *testing.T) {
 			},
 			want: "operation[0]: qubit 1 out of range for size 1",
 		},
-	}
-
-	for _, c := range cases {
-		if err := ir.Validate(c.circuit); err == nil || err.Error() != c.want {
-			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
-		}
-	}
-}
-
-func TestValidate_invalidRecursion(t *testing.T) {
-	cases := []struct {
-		name    string
-		circuit *ir.Circuit
-		want    string
-	}{
 		{
-			name: "direct",
+			name: "direct recursion",
 			circuit: func() *ir.Circuit {
 				self := &ir.Gate{
 					Name:   "self",
@@ -762,7 +747,7 @@ func TestValidate_invalidRecursion(t *testing.T) {
 			want: `recursive gate "self"`,
 		},
 		{
-			name: "indirect",
+			name: "indirect recursion",
 			circuit: func() *ir.Circuit {
 				g := &ir.Gate{
 					Name:   "g",
@@ -839,7 +824,7 @@ func TestValidate_invalidRecursion(t *testing.T) {
 
 	for _, c := range cases {
 		if err := ir.Validate(c.circuit); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
+			t.Errorf("%s: error=%v, want containing %q", c.name, err, c.want)
 		}
 	}
 }

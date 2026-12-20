@@ -128,69 +128,71 @@ func TestOptimize_cancelStaticCalls(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		circuit, err := compiler.Compile(c.source)
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-
-		before, err := ir.Clone(circuit)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		direct, err := executor.Execute(before, executor.WithRand(func() float64 { return 0.25 }))
-		if err != nil {
-			t.Fatalf("%s: original: %v", c.name, err)
-		}
-
-		optimized, err := optimizer.Optimize(circuit)
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-
-		var calls int
-		for _, op := range optimized.Ops {
-			if _, ok := op.(*ir.GateCall); ok {
-				calls++
+		t.Run(c.name, func(t *testing.T) {
+			circuit, err := compiler.Compile(c.source)
+			if err != nil {
+				t.Fatalf("compiler.Compile: %v", err)
 			}
-		}
 
-		if calls != c.want {
-			t.Errorf("%s: calls=%d, want=%d", c.name, calls, c.want)
-		}
-
-		if !ir.Equal(circuit, before) {
-			t.Errorf("%s: input changed", c.name)
-		}
-
-		// Optimize the already optimized circuit again and check that it remains unchanged.
-		again, err := optimizer.Optimize(optimized)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if !ir.Equal(optimized, again) {
-			t.Errorf("%s: not idempotent", c.name)
-		}
-
-		got, err := executor.Execute(optimized, executor.WithRand(func() float64 { return 0.25 }))
-		if err != nil {
-			t.Fatalf("%s: optimized: %v", c.name, err)
-		}
-
-		if !reflect.DeepEqual(got.Variables, direct.Variables) || !reflect.DeepEqual(got.Clbits, direct.Clbits) ||
-			!reflect.DeepEqual(got.Qubits, direct.Qubits) {
-			t.Errorf("%s: bindings changed", c.name)
-		}
-
-		if len(got.Q.Amplitude()) != len(direct.Q.Amplitude()) {
-			t.Fatalf("%s: state dimensions changed", c.name)
-		}
-
-		for i, amplitude := range got.Q.Amplitude() {
-			if cmplx.Abs(amplitude-direct.Q.Amplitude()[i]) > 1e-12 {
-				t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, amplitude, direct.Q.Amplitude()[i])
+			before, err := ir.Clone(circuit)
+			if err != nil {
+				t.Fatalf("ir.Clone: %v", err)
 			}
-		}
+
+			direct, err := executor.Execute(before, executor.WithRand(func() float64 { return 0.25 }))
+			if err != nil {
+				t.Fatalf("original: %v", err)
+			}
+
+			optimized, err := optimizer.Optimize(circuit)
+			if err != nil {
+				t.Fatalf("optimizer.Optimize: %v", err)
+			}
+
+			var calls int
+			for _, op := range optimized.Ops {
+				if _, ok := op.(*ir.GateCall); ok {
+					calls++
+				}
+			}
+
+			if calls != c.want {
+				t.Errorf("calls=%d, want=%d", calls, c.want)
+			}
+
+			if !ir.Equal(circuit, before) {
+				t.Error("input changed")
+			}
+
+			// Optimize the already optimized circuit again and check that it remains unchanged.
+			again, err := optimizer.Optimize(optimized)
+			if err != nil {
+				t.Fatalf("optimizer.Optimize: %v", err)
+			}
+
+			if !ir.Equal(optimized, again) {
+				t.Error("not idempotent")
+			}
+
+			got, err := executor.Execute(optimized, executor.WithRand(func() float64 { return 0.25 }))
+			if err != nil {
+				t.Fatalf("optimized: %v", err)
+			}
+
+			if !reflect.DeepEqual(got.Variables, direct.Variables) || !reflect.DeepEqual(got.Clbits, direct.Clbits) ||
+				!reflect.DeepEqual(got.Qubits, direct.Qubits) {
+				t.Error("bindings changed")
+			}
+
+			if len(got.Q.Amplitude()) != len(direct.Q.Amplitude()) {
+				t.Fatal("state dimensions changed")
+			}
+
+			for i, amplitude := range got.Q.Amplitude() {
+				if cmplx.Abs(amplitude-direct.Q.Amplitude()[i]) > 1e-12 {
+					t.Errorf("amplitude[%d]=%v, want=%v", i, amplitude, direct.Q.Amplitude()[i])
+				}
+			}
+		})
 	}
 }

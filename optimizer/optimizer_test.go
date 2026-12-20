@@ -164,12 +164,14 @@ func TestOptimize(t *testing.T) {
 	for _, c := range cases {
 		circuit, err := compiler.Compile(c.source)
 		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
+			t.Errorf("%s: %v", c.name, err)
+			continue
 		}
 
 		optimized, err := optimizer.Optimize(circuit)
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("%s: optimizer.Optimize: %v", c.name, err)
+			continue
 		}
 
 		if literal, ok := optimized.Ops[len(optimized.Ops)-1].(*ir.Declaration).Value.(*ir.Literal); !ok || literal.Value != c.want {

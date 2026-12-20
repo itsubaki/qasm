@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math/cmplx"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -50,6 +48,7 @@ func TestLower(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
+		file string
 	}{
 		{
 			name: "empty",
@@ -80,107 +79,304 @@ func TestLower(t *testing.T) {
 			name: "hardware and end",
 			text: `include "stdgates.inc"; h $12; cx $12, $5; end; x $8;`,
 		},
+		{
+			name: "functions",
+			text: `include "stdgates.inc";
+			def twice(float a) -> float { return a*2; }
+			def rotate(qubit[2] q, float a) { rx(twice(a)) q; }
+			qubit[2] q; rotate(q, pi/7);`,
+		},
+		{
+			name: "recursive classical function",
+			text: `def factorial(int n) -> int {
+			if (n <= 1) { return 1; } return n*factorial(n-1); }
+			qubit q; U(pi/factorial(4), 0, 0) q;`,
+		},
+		{
+			name: "math",
+			text: `qubit q; float a = sin(pi/4)+cos(pi/3)+tan(0)+sqrt(4)+exp(0)+log(1);
+			float b = arcsin(0)+arccos(1)+arctan(1)+ceiling(0.2)+floor(1.9)+mod(2.5, 2.0);
+			int c = (2**3) + (1<<2) + (8>>2) + (~1 & 3) + mod(7, 3);
+			if (!(a < 0) && b >= 0 || false) { U(a+b+c, 0, 0) q; }`,
+		},
+		{
+			name: "short circuit",
+			text: `qubit q; bit m = measure q;
+			if (false && m) { U(pi, 0, pi) q; }
+			if (true || m) { U(pi/2, 0, pi) q; }`,
+		},
+		{
+			name: "nestedSliceIndex",
+			text: `int index;
+			def next() -> int { int n = index; index += 1; return n; }
+			def flip(qubit q) { U(pi, 0, pi) q; }
+			qubit[4] q; flip((q[next():])[0]);
+			if (index == 1) { U(pi, 0, pi) q[3]; }`,
+		},
+		{
+			name: "nestedSetIndex",
+			text: `int index;
+			def next() -> int { int n = index; index += 1; return n; }
+			def flip(qubit q) { U(pi, 0, pi) q; }
+			qubit[6] q; flip((q[{next(), next()}])[0]);
+			if (index == 2) { U(pi, 0, pi) q[5]; }`,
+		},
+		{
+			name: "nestedIndexEvaluationOrder",
+			text: `int index;
+			def next() -> int { int n = index; index += 1; return n; }
+			def flip(qubit q) { U(pi, 0, pi) q; }
+			qubit[4] q; flip((q[next():])[next()]);
+			if (index == 2) { U(pi, 0, pi) q[0]; }`,
+		},
+		{
+			name: "typed arithmetic",
+			text: `include "stdgates.inc";
+			int[4] a = 7; a += 2; uint[4] b = 17; float[32] c = 0.3;
+			angle[4] d = angle[4]("1000"); qubit q;
+			rx(a+int(b)+c+d) q; rz(float(uint[64]("1000000000000000000000000000000000000000000000000000000000000001"))) q;`,
+		},
+		{
+			name: "slices and aliases",
+			text: `include "stdgates.inc"; qubit[4] q;
+			let a = q[3:-1:1] ++ q[0]; x a[{0, 2}]; h q[:];
+			cx q[0:1], q[2:3]; barrier a;`,
+		},
+		{
+			name: "measurement and reset",
+			text: `include "stdgates.inc"; qubit[2] q;
+			x q[0]; h q[1]; bit[2] m = measure q; reset q;
+			h q[0]; m[{1, 0}] = measure q; measure q[1];`,
+		},
+		{
+			name: "measurement evaluation order",
+			text: `int index = 0;
+			def next() -> int { int n = index; index += 1; return n; }
+			qubit[2] q; bit[2] m; U(pi,0,pi) q[1];
+			m[next()] = measure q[next()];`,
+		},
+		{
+			name: "phase before allocation",
+			text: `gphase(pi/7); qubit a;
+			U(pi/2,0,pi) a; gphase(pi/9); qubit b; U(pi,0,pi) b;`,
+		},
+		{
+			name: "zero classical initializers",
+			text: `qubit[2] q; bit[2] m = "00"; bit n = 0;
+			m = measure q; n = measure q[0];`,
+		},
+		{
+			name: "empty registers",
+			text: `qubit[0] q; bit[0] c; U(0, 0, 0) q; c = measure q; reset q;`,
+		},
+		{
+			name: "measurementInitializerShadowsQubit",
+			text: `qubit q; U(pi, 0, pi) q; { bit q = measure q; }`,
+		},
+		{
+			name: "measurementInitializerShadowsArray",
+			text: `qubit[2] q; U(pi/2, 0, pi) q[1]; { bit[2] q = measure q; }`,
+		},
+		{
+			name: "zeroInitializerShadowsInteger",
+			text: `int n; { bit n = n; }`,
+		},
+		{
+			name: "initializerFunctionCapturesShadowedQubit",
+			text: `qubit q; {
+				def initialize() -> int { U(pi, 0, pi) q; return 0; }
+				bit q = initialize();
+			}`,
+		},
+		{
+			name: "emptyInitializerShadowsArray",
+			text: `qubit[0] q; { bit[0] q = measure q; }`,
+		},
+		{
+			name: "broadcast",
+			text: `include "stdgates.inc"; qubit[3] q; qubit c;
+			x c; h q; ctrl @ rz(pi/3) c, q;`,
+		},
+		{
+			name: "gate local indices and phase",
+			text: `include "stdgates.inc";
+			gate pair(a) p, q { h q; cx q, p; gphase(a); }
+			qubit[4] q; x q[3]; negctrl @ inv @ pair(pi/7) q[0], q[3], q[2];
+			pow(0.5) @ ctrl @ pair(pi/9) q[3], q[1], q[2];`,
+		},
+		{
+			name: "modifier order",
+			text: `include "stdgates.inc"; qubit[3] q; h q;
+			pow(0.5) @ negctrl @ inv @ rx(pi/3) q[2], q[0];
+			inv @ ctrl @ pow(-2) @ rz(pi/5) q[0], q[1];`,
+		},
+		{
+			name: "gate loop and empty body",
+			text: `include "stdgates.inc";
+			gate empty p { }
+			gate repeated(a) p { for int i in [0:2] { rx(a) p; barrier p; } }
+			qubit[2] q; repeated(pi/8) q; ctrl @ empty q[1], q[0];`,
+		},
+		{
+			name: "staticFunctionReturn",
+			text: `def twice(float a) -> float { return a*2; }
+			gate rotate(a) q { U(twice(a), 0, 0) q; }
+			qubit q; rotate(pi/4) q;`,
+		},
+		{
+			name: "staticFunctionLocalsAndControlFlow",
+			text: `def twice(float a) -> float {
+				float result;
+				for int i in [0:1] { result += a; }
+				return result;
+			}
+			def magnitude(float a) -> float {
+				if (a < 0) { return twice(-a); }
+				return twice(a);
+			}
+			gate rotate(a) q { U(magnitude(a), 0, 0) q; gphase(twice(a)); }
+			qubit[2] q; U(pi/2, 0, pi) q[0];
+			ctrl @ inv @ rotate(-pi/7) q[0], q[1];`,
+		},
+		{
+			name: "example/bell",
+			file: "testdata/bell.qasm",
+		},
+		{
+			name: "example/qft",
+			file: "testdata/qft.qasm",
+		},
+		{
+			name: "example/grover",
+			file: "testdata/grover.qasm",
+		},
+		{
+			name: "example/shor15",
+			file: "testdata/shor15.qasm",
+		},
+		{
+			name: "example/quantum_counting",
+			file: "testdata/quantum_counting.qasm",
+		},
+		{
+			name: "example/qsp",
+			file: "testdata/qsp.qasm",
+		},
+		{
+			name: "example/stdgates",
+			file: "testdata/stdgates.qasm",
+		},
+		{
+			name: "example/deutsch_jozsa_balanced",
+			file: "testdata/deutsch_jozsa_balanced.qasm",
+		},
+		{
+			name: "example/deutsch_jozsa_constant",
+			file: "testdata/deutsch_jozsa_constant.qasm",
+		},
 	}
 
 	for _, c := range cases {
-		input, err := compiler.Compile(c.text)
-		if err != nil {
-			t.Errorf("%s: compile: %v", c.name, err)
-			continue
-		}
+		t.Run(c.name, func(t *testing.T) {
+			var input *ir.Circuit
+			var err error
+			if c.file != "" {
+				t.Chdir("..")
+				input, err = compiler.CompileFile(c.file)
+			} else {
+				input, err = compiler.Compile(c.text)
+			}
+			if err != nil {
+				t.Fatalf("compile: %v", err)
+			}
 
-		before, err := ir.Clone(input)
-		if err != nil {
-			t.Fatalf("%s: clone: %v", c.name, err)
-		}
+			before, err := ir.Clone(input)
+			if err != nil {
+				t.Fatalf("clone: %v", err)
+			}
 
-		// Compare amplitudes directly, including the global phase, and use identical
-		// randomness to compare measurement and reset behavior.
-		execOptions := []executor.Option{
-			executor.WithRand(func() float64 { return 0.37 }),
-			executor.WithMaxSteps(1_000_000),
-		}
+			// Compare amplitudes directly, including the global phase, and use identical
+			// randomness to compare measurement and reset behavior.
+			execOptions := []executor.Option{
+				executor.WithRand(func() float64 { return 0.37 }),
+				executor.WithMaxSteps(1_000_000),
+			}
 
-		direct, err := executor.Execute(input, execOptions...)
-		if err != nil {
-			t.Fatalf("%s: execute input: %v", c.name, err)
-		}
+			direct, err := executor.Execute(input, execOptions...)
+			if err != nil {
+				t.Fatalf("execute input: %v", err)
+			}
 
-		resolved, err := lowering.Lower(input)
-		if err != nil {
-			t.Errorf("%s: lower: %v", c.name, err)
-			continue
-		}
+			resolved, err := lowering.Lower(input)
+			if err != nil {
+				t.Fatalf("lower: %v", err)
+			}
 
-		if !ir.Equal(input, before) {
-			t.Errorf("%s: input modified", c.name)
-		}
+			if !ir.Equal(input, before) {
+				t.Error("input modified")
+			}
 
-		for _, op := range resolved.Ops {
-			switch op := op.(type) {
-			case *ir.Gate, *ir.Measurement:
-			case *ir.Reset:
-				if op.Operand != nil {
-					t.Errorf("%s: unresolved reset", c.name)
+			for _, op := range resolved.Ops {
+				switch op := op.(type) {
+				case *ir.Gate, *ir.Measurement:
+				case *ir.Reset:
+					if op.Operand != nil {
+						t.Error("unresolved reset")
+					}
+				case *ir.Barrier:
+					if len(op.Operands) != 0 {
+						t.Error("unresolved barrier")
+					}
+				default:
+					t.Errorf("unresolved operation %T", op)
 				}
-			case *ir.Barrier:
-				if len(op.Operands) != 0 {
-					t.Errorf("%s: unresolved barrier", c.name)
+			}
+
+			if err := ir.Validate(resolved); err != nil {
+				t.Fatalf("validate: %v", err)
+			}
+
+			got, err := executor.Execute(resolved, execOptions...)
+			if err != nil {
+				t.Fatalf("execute resolved: %v", err)
+			}
+
+			if len(got.Q.Amplitude()) != len(direct.Q.Amplitude()) {
+				t.Fatalf("lowered circuit has %d amplitudes, want %d", len(got.Q.Amplitude()), len(direct.Q.Amplitude()))
+			}
+
+			for i, v := range direct.Q.Amplitude() {
+				if diff := cmplx.Abs(v - got.Q.Amplitude()[i]); diff > 1e-10 {
+					t.Errorf("amplitude[%d]=%v, want=%v", i, got.Q.Amplitude()[i], v)
 				}
-			default:
-				t.Errorf("%s: unresolved operation %T", c.name, op)
 			}
-		}
 
-		if err := ir.Validate(resolved); err != nil {
-			t.Errorf("%s: validate: %v", c.name, err)
-			continue
-		}
-
-		got, err := executor.Execute(resolved, execOptions...)
-		if err != nil {
-			t.Errorf("%s: execute resolved: %v", c.name, err)
-			continue
-		}
-
-		if len(got.Q.Amplitude()) != len(direct.Q.Amplitude()) {
-			t.Errorf("%s: state dimensions differ", c.name)
-			continue
-		}
-
-		for i, v := range direct.Q.Amplitude() {
-			if diff := cmplx.Abs(v - got.Q.Amplitude()[i]); diff > 1e-10 {
-				t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got.Q.Amplitude()[i], v)
+			for label, bits := range direct.Clbits {
+				// Empty registers have no wires or source bindings in resolved IR.
+				if len(bits) > 0 && !reflect.DeepEqual(got.Clbits[label], bits) {
+					t.Errorf("clbits[%s]=%v, want=%v", label, got.Clbits[label], bits)
+				}
 			}
-		}
 
-		for label, bits := range direct.Clbits {
-			// Empty registers have no wires or source bindings in resolved IR.
-			if len(bits) > 0 && !reflect.DeepEqual(got.Clbits[label], bits) {
-				t.Errorf("%s: clbits[%s]=%v, want=%v", c.name, label, got.Clbits[label], bits)
+			// Lower the resolved circuit again and check that it remains unchanged.
+			again, err := lowering.Lower(resolved)
+			if err != nil {
+				t.Fatalf("lower resolved: %v", err)
 			}
-		}
 
-		// Lower the resolved circuit again and check that it remains unchanged.
-		again, err := lowering.Lower(resolved)
-		if err != nil {
-			t.Errorf("%s: lower resolved: %v", c.name, err)
-			continue
-		}
+			if !ir.Equal(again, resolved) {
+				t.Error("resolved circuit changed on second lowering")
+			}
 
-		if !ir.Equal(again, resolved) {
-			t.Errorf("%s: resolved circuit changed on second lowering", c.name)
-		}
+			optimized, err := optimizer.Optimize(resolved)
+			if err != nil {
+				t.Fatalf("optimize: %v", err)
+			}
 
-		optimized, err := optimizer.Optimize(resolved)
-		if err != nil {
-			t.Errorf("%s: optimize: %v", c.name, err)
-			continue
-		}
-
-		if _, err := executor.Execute(optimized, execOptions...); err != nil {
-			t.Errorf("%s: execute optimized: %v", c.name, err)
-		}
+			if _, err := executor.Execute(optimized, execOptions...); err != nil {
+				t.Errorf("execute optimized: %v", err)
+			}
+		})
 	}
 }
 
@@ -250,6 +446,36 @@ func TestLower_invalidNotStatic(t *testing.T) {
 			text: `qubit q; U(0,0,0)[10ns] q;`,
 			want: lowering.ErrNotStatic,
 		},
+		{
+			name: "qubitAllocation",
+			text: `def parameter() -> float { qubit tmp; return 0; }
+			gate g q { U(parameter(), 0, 0) q; }
+			qubit q; g q;`,
+			want: lowering.ErrNotStatic,
+		},
+		{
+			name: "reset",
+			text: `qubit q;
+			def parameter() -> float { reset q; return 0; }
+			gate g p { U(parameter(), 0, 0) p; }
+			g q;`,
+			want: lowering.ErrNotStatic,
+		},
+		{
+			name: "measurement",
+			text: `qubit q;
+			def parameter() -> float { measure q; return 0; }
+			gate g p { U(parameter(), 0, 0) p; }
+			g q;`,
+			want: lowering.ErrNotStatic,
+		},
+		{
+			name: "hardwareQubit",
+			text: `def parameter() -> float { U(pi, 0, pi) $0; return 0; }
+			gate g q { U(parameter(), 0, 0) q; }
+			qubit q; g q;`,
+			want: lowering.ErrNotStatic,
+		},
 	}
 
 	for _, c := range cases {
@@ -261,7 +487,8 @@ func TestLower_invalidNotStatic(t *testing.T) {
 
 		before, err := ir.Clone(input)
 		if err != nil {
-			t.Fatalf("%s: clone: %v", c.name, err)
+			t.Errorf("%s: clone: %v", c.name, err)
+			continue
 		}
 
 		got, err := lowering.Lower(input)
@@ -361,148 +588,6 @@ func TestLower_invalid(t *testing.T) {
 
 		if got != nil {
 			t.Errorf("%s: returned partial circuit", c.name)
-		}
-	}
-}
-
-func TestLower_examples(t *testing.T) {
-	cases := []struct {
-		name string
-	}{
-		{
-			name: "bell",
-		},
-		{
-			name: "qft",
-		},
-		{
-			name: "grover",
-		},
-		{
-			name: "shor15",
-		},
-		{
-			name: "quantum_counting",
-		},
-		{
-			name: "qsp",
-		},
-		{
-			name: "stdgates",
-		},
-		{
-			name: "deutsch_jozsa_balanced",
-		},
-		{
-			name: "deutsch_jozsa_constant",
-		},
-	}
-
-	for _, c := range cases {
-		dir, err := os.Getwd()
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		t.Chdir("..")
-		input, err := compiler.CompileFile(filepath.Join("testdata", c.name+".qasm"))
-		t.Chdir(dir)
-		if err != nil {
-			t.Errorf("%s: compile: %v", c.name, err)
-			continue
-		}
-
-		before, err := ir.Clone(input)
-		if err != nil {
-			t.Fatalf("%s: clone: %v", c.name, err)
-		}
-
-		// Compare amplitudes directly, including the global phase, and use identical
-		// randomness to compare measurement and reset behavior.
-		execOptions := []executor.Option{
-			executor.WithRand(func() float64 { return 0.37 }),
-			executor.WithMaxSteps(1_000_000),
-		}
-
-		direct, err := executor.Execute(input, execOptions...)
-		if err != nil {
-			t.Fatalf("%s: execute input: %v", c.name, err)
-		}
-
-		resolved, err := lowering.Lower(input)
-		if err != nil {
-			t.Errorf("%s: lower: %v", c.name, err)
-			continue
-		}
-
-		if !ir.Equal(input, before) {
-			t.Errorf("%s: input modified", c.name)
-		}
-
-		for _, op := range resolved.Ops {
-			switch op := op.(type) {
-			case *ir.Gate, *ir.Measurement:
-			case *ir.Reset:
-				if op.Operand != nil {
-					t.Errorf("%s: unresolved reset", c.name)
-				}
-			case *ir.Barrier:
-				if len(op.Operands) != 0 {
-					t.Errorf("%s: unresolved barrier", c.name)
-				}
-			default:
-				t.Errorf("%s: unresolved operation %T", c.name, op)
-			}
-		}
-
-		if err := ir.Validate(resolved); err != nil {
-			t.Errorf("%s: validate: %v", c.name, err)
-			continue
-		}
-
-		got, err := executor.Execute(resolved, execOptions...)
-		if err != nil {
-			t.Errorf("%s: execute resolved: %v", c.name, err)
-			continue
-		}
-
-		if len(got.Q.Amplitude()) != len(direct.Q.Amplitude()) {
-			t.Errorf("%s: state dimensions differ", c.name)
-			continue
-		}
-
-		for i, v := range direct.Q.Amplitude() {
-			if diff := cmplx.Abs(v - got.Q.Amplitude()[i]); diff > 1e-10 {
-				t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got.Q.Amplitude()[i], v)
-			}
-		}
-
-		for label, bits := range direct.Clbits {
-			// Empty registers have no wires or source bindings in resolved IR.
-			if len(bits) > 0 && !reflect.DeepEqual(got.Clbits[label], bits) {
-				t.Errorf("%s: clbits[%s]=%v, want=%v", c.name, label, got.Clbits[label], bits)
-			}
-		}
-
-		// Lower the resolved circuit again and check that it remains unchanged.
-		again, err := lowering.Lower(resolved)
-		if err != nil {
-			t.Errorf("%s: lower resolved: %v", c.name, err)
-			continue
-		}
-
-		if !ir.Equal(again, resolved) {
-			t.Errorf("%s: resolved circuit changed on second lowering", c.name)
-		}
-
-		optimized, err := optimizer.Optimize(resolved)
-		if err != nil {
-			t.Errorf("%s: optimize: %v", c.name, err)
-			continue
-		}
-
-		if _, err := executor.Execute(optimized, execOptions...); err != nil {
-			t.Errorf("%s: execute optimized: %v", c.name, err)
 		}
 	}
 }

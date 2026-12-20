@@ -85,12 +85,12 @@ func TestValue_BitAnd(t *testing.T) {
 	for _, c := range cases {
 		got, err := value.New(c.a).BitAnd(value.New(c.b))
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).BitAnd(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if !reflect.DeepEqual(got.Value(), c.want) {
-			t.Errorf("%s: got=%v (%T), want=%v (%T)", c.name, got.Value(), got.Value(), c.want, c.want)
+			t.Errorf("%s: Value(%v).BitAnd(%v) = %v (%T), want=%v (%T)", c.name, c.a, c.b, got.Value(), got.Value(), c.want, c.want)
 		}
 	}
 }
@@ -140,8 +140,7 @@ func TestValue_BitAnd_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		if _, err := value.New(c.a).BitAnd(value.New(c.b)); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).BitAnd(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -224,12 +223,12 @@ func TestValue_BitOr(t *testing.T) {
 	for _, c := range cases {
 		got, err := value.New(c.a).BitOr(value.New(c.b))
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).BitOr(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if !reflect.DeepEqual(got.Value(), c.want) {
-			t.Errorf("%s: got=%v (%T), want=%v (%T)", c.name, got.Value(), got.Value(), c.want, c.want)
+			t.Errorf("%s: Value(%v).BitOr(%v) = %v (%T), want=%v (%T)", c.name, c.a, c.b, got.Value(), got.Value(), c.want, c.want)
 		}
 	}
 }
@@ -279,8 +278,7 @@ func TestValue_BitOr_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		if _, err := value.New(c.a).BitOr(value.New(c.b)); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).BitOr(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -363,12 +361,12 @@ func TestValue_BitXor(t *testing.T) {
 	for _, c := range cases {
 		got, err := value.New(c.a).BitXor(value.New(c.b))
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).BitXor(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if !reflect.DeepEqual(got.Value(), c.want) {
-			t.Errorf("%s: got=%v (%T), want=%v (%T)", c.name, got.Value(), got.Value(), c.want, c.want)
+			t.Errorf("%s: Value(%v).BitXor(%v) = %v (%T), want=%v (%T)", c.name, c.a, c.b, got.Value(), got.Value(), c.want, c.want)
 		}
 	}
 }
@@ -418,8 +416,7 @@ func TestValue_BitXor_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		if _, err := value.New(c.a).BitXor(value.New(c.b)); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).BitXor(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -520,12 +517,12 @@ func TestValue_ShiftLeft(t *testing.T) {
 	for _, c := range cases {
 		got, err := value.New(c.a).ShiftLeft(value.New(c.b))
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).ShiftLeft(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if !reflect.DeepEqual(got.Value(), c.want) {
-			t.Errorf("%s: got=%v (%T), want=%v (%T)", c.name, got.Value(), got.Value(), c.want, c.want)
+			t.Errorf("%s: Value(%v).ShiftLeft(%v) = %v (%T), want=%v (%T)", c.name, c.a, c.b, got.Value(), got.Value(), c.want, c.want)
 		}
 	}
 }
@@ -570,8 +567,7 @@ func TestValue_ShiftLeft_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		if _, err := value.New(c.a).ShiftLeft(value.New(c.b)); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).ShiftLeft(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -678,12 +674,12 @@ func TestValue_ShiftRight(t *testing.T) {
 	for _, c := range cases {
 		got, err := value.New(c.a).ShiftRight(value.New(c.b))
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).ShiftRight(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if !reflect.DeepEqual(got.Value(), c.want) {
-			t.Errorf("%s: got=%v (%T), want=%v (%T)", c.name, got.Value(), got.Value(), c.want, c.want)
+			t.Errorf("%s: Value(%v).ShiftRight(%v) = %v (%T), want=%v (%T)", c.name, c.a, c.b, got.Value(), got.Value(), c.want, c.want)
 		}
 	}
 }
@@ -728,8 +724,7 @@ func TestValue_ShiftRight_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		if _, err := value.New(c.a).ShiftRight(value.New(c.b)); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).ShiftRight(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }

@@ -1706,7 +1706,8 @@ func TestExecute_reusable(t *testing.T) {
 
 		before, err := ir.Clone(circuit)
 		if err != nil {
-			t.Fatalf("%s: clone: %v", c.name, err)
+			t.Errorf("%s: clone: %v", c.name, err)
+			continue
 		}
 
 		first, err := executor.Execute(circuit, executor.WithRand(func() float64 { return 0.8 }))
@@ -1746,58 +1747,43 @@ func TestExecute_reusable(t *testing.T) {
 }
 
 func TestExecute_hardwareQubits(t *testing.T) {
-	type want struct {
+	text := `U(pi,0,pi) $1000000000; U(pi,0,pi) $2; U(pi,0,pi) $1000000000;`
+	want := struct {
 		HardwareQubits map[int64]q.Qubit
 		Amplitudes     []complex128
-	}
-
-	cases := []struct {
-		name string
-		text string
-		want want
 	}{
-		{
-			name: "sparse physical labels",
-			text: `U(pi,0,pi) $1000000000; U(pi,0,pi) $2; U(pi,0,pi) $1000000000;`,
-			want: want{
-				HardwareQubits: map[int64]q.Qubit{
-					1000000000: 0,
-					2:          1,
-				},
-				Amplitudes: []complex128{
-					0,
-					-1i,
-					0,
-					0,
-				},
-			},
+		HardwareQubits: map[int64]q.Qubit{
+			1000000000: 0,
+			2:          1,
+		},
+		Amplitudes: []complex128{
+			0,
+			-1i,
+			0,
+			0,
 		},
 	}
 
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.text)
-		if err != nil {
-			t.Errorf("%s: %v", c.name, err)
-			continue
-		}
+	circuit, err := compiler.Compile(text)
+	if err != nil {
+		t.Fatalf("compiler.Compile: %v", err)
+	}
 
-		result, err := executor.Execute(circuit, executor.WithMaxQubits(2))
-		if err != nil {
-			t.Errorf("%s: %v", c.name, err)
-			continue
-		}
+	result, err := executor.Execute(circuit, executor.WithMaxQubits(2))
+	if err != nil {
+		t.Fatalf("executor.Execute: %v", err)
+	}
 
-		if !reflect.DeepEqual(result.HardwareQubits, c.want.HardwareQubits) {
-			t.Errorf("%s: got=%v, want=%v", c.name, result.HardwareQubits, c.want.HardwareQubits)
-		}
+	if !reflect.DeepEqual(result.HardwareQubits, want.HardwareQubits) {
+		t.Errorf("got=%v, want=%v", result.HardwareQubits, want.HardwareQubits)
+	}
 
-		if got := result.Q.Amplitude(); len(got) != len(c.want.Amplitudes) {
-			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.want.Amplitudes))
-		} else {
-			for i, v := range c.want.Amplitudes {
-				if cmplx.Abs(got[i]-v) > 1e-8 {
-					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
-				}
+	if got := result.Q.Amplitude(); len(got) != len(want.Amplitudes) {
+		t.Errorf("amplitudes length=%d, want=%d", len(got), len(want.Amplitudes))
+	} else {
+		for i, v := range want.Amplitudes {
+			if cmplx.Abs(got[i]-v) > 1e-8 {
+				t.Errorf("amplitude[%d]=%v, want=%v", i, got[i], v)
 			}
 		}
 	}
@@ -1970,6 +1956,200 @@ func TestExecute_invalid(t *testing.T) {
 			text: `angle[1] a = pi; bit b = bit(a);`,
 			want: "angle to bit requires an explicit width",
 		},
+		{
+			name: "measurementSizeMismatch",
+			text: `
+				qubit[3] q;
+				bit c;
+				measure q -> c;
+			`,
+			want: "expected scalar bit",
+		},
+		{
+			name: "zeroStepAscending",
+			text: `for int i in [0:0:3] { break; }`,
+			want: "step must not be zero",
+		},
+		{
+			name: "zeroStepDescending",
+			text: `for int i in [3:0:0] { break; }`,
+			want: "step must not be zero",
+		},
+		{
+			name: "missingEnd",
+			text: `for int i in [0:] { break; }`,
+			want: "requires both endpoints",
+		},
+		{
+			name: "missingStart",
+			text: `for int i in [:3] { break; }`,
+			want: "requires both endpoints",
+		},
+		{
+			name: "unequalRegisters",
+			text: `qubit[2] c; qubit[3] t; ctrl @ U(pi,0,pi) c,t;`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "shortControl",
+			text: `qubit[1] c; qubit[2] t; ctrl @ U(pi,0,pi) c,t;`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "shortTarget",
+			text: `qubit[2] c; qubit[1] t; ctrl @ U(pi,0,pi) c,t;`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "shortNegativeControl",
+			text: `qubit[1] c; qubit[2] t; negctrl @ U(pi,0,pi) c,t;`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "unequalControls",
+			text: `qubit[1] a; qubit[2] b; qubit t; ctrl(2) @ U(pi,0,pi) a,b,t;`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "unequalLegacyRegisters",
+			text: `qreg c[1]; qreg t[2]; ctrl @ U(pi,0,pi) c,t;`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "shortAlias",
+			text: `qubit[1] c; qubit[2] t; let a=c; ctrl @ U(pi,0,pi) a,t;`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "concatenatedAlias",
+			text: `qubit a; qubit b; let c=a++b; qubit[1] t; ctrl @ U(pi,0,pi) c,t;`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "customControlledGate",
+			text: `gate cx c,t { ctrl @ U(pi,0,pi) c,t; } qubit[1] c; qubit[2] t; cx c,t;`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "customTwoQubitGate",
+			text: `gate g a,b { U(pi,0,pi) a; U(pi,0,pi) b; } qubit[1] a; qubit[2] b; g a,b;`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "emptyGate",
+			text: `gate g a,b {} qubit[1] a; qubit[2] b; g a,b;`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "functionRegisters",
+			text: `def f(qubit[1] c, qubit[2] t) { ctrl @ U(pi,0,pi) c,t; } qubit[1] c; qubit[2] t; f(c,t);`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "true & 1",
+			text: `true & 1;`,
+			want: "unexpected bool and int64",
+		},
+		{
+			name: "1 | true",
+			text: `1 | true;`,
+			want: "unexpected int64 and bool",
+		},
+		{
+			name: "1 ^ false",
+			text: `1 ^ false;`,
+			want: "unexpected int64 and bool",
+		},
+		{
+			name: "1.5 & 2",
+			text: `1.5 & 2;`,
+			want: "unexpected float64 &",
+		},
+		{
+			name: "1 | 2.5",
+			text: `1 | 2.5;`,
+			want: "unexpected float64 |",
+		},
+		{
+			name: "1.5 ^ 2.5",
+			text: `1.5 ^ 2.5;`,
+			want: "unexpected float64 ^",
+		},
+		{
+			name: `"10" & "1"`,
+			text: `"10" & "1";`,
+			want: "operands have different sizes",
+		},
+		{
+			name: `"1" | "10"`,
+			text: `"1" | "10";`,
+			want: "operands have different sizes",
+		},
+		{
+			name: `"10" ^ "1"`,
+			text: `"10" ^ "1";`,
+			want: "operands have different sizes",
+		},
+		{
+			name: `true & "1"`,
+			text: `true & "1";`,
+			want: "unexpected bool and []bool",
+		},
+		{
+			name: `"1" | true`,
+			text: `"1" | true;`,
+			want: "unexpected []bool and bool",
+		},
+		{
+			name: `"1" ^ 1`,
+			text: `"1" ^ 1;`,
+			want: "unexpected []bool and int64",
+		},
+		{
+			name: "~1.5",
+			text: `~1.5;`,
+			want: "unexpected type: float64",
+		},
+		{
+			name: "1.5 << 1",
+			text: `1.5 << 1;`,
+			want: "shift operand type",
+		},
+		{
+			name: "1 >> 1.5",
+			text: `1 >> 1.5;`,
+			want: "shift count type",
+		},
+		{
+			name: "1 << true",
+			text: `1 << true;`,
+			want: "shift count type",
+		},
+		{
+			name: "1 << -1",
+			text: `1 << -1;`,
+			want: "negative shift count",
+		},
+		{
+			name: "1 >> -1",
+			text: `1 >> -1;`,
+			want: "negative shift count",
+		},
+		{
+			name: `"10" << -1`,
+			text: `"10" << -1;`,
+			want: "negative shift count",
+		},
+		{
+			name: "true >> -1",
+			text: `true >> -1;`,
+			want: "negative shift count",
+		},
+		{
+			name: "1 << int(-1)",
+			text: `1 << int(-1);`,
+			want: "negative shift count",
+		},
 	}
 
 	for _, c := range cases {
@@ -1980,7 +2160,7 @@ func TestExecute_invalid(t *testing.T) {
 		}
 
 		if _, err := executor.Execute(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got=%v, want=%q", c.name, err, c.want)
+			t.Errorf("%s: Execute after compiling %q: error=%v, want containing %q", c.name, c.text, err, c.want)
 		}
 	}
 }
@@ -3035,50 +3215,36 @@ func TestExecute_returnStopsExecution(t *testing.T) {
 }
 
 func TestExecute_emptyReturn(t *testing.T) {
-	type want struct {
-		Touched int64
-		After   int64
-	}
-
-	cases := []struct {
-		name string
-		text string
-		want want
-	}{
-		{
-			name: "earlyReturnFromVoidFunction",
-			text: `
+	text := `
 		int touched = 0;
 		def f() { if (true) { return; } touched = 1; }
 		f();
 		int after = 2;
-	`,
-			want: want{
-				Touched: 0,
-				After:   2,
-			},
-		},
+	`
+	want := struct {
+		Touched int64
+		After   int64
+	}{
+		Touched: 0,
+		After:   2,
 	}
 
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.text)
-		if err != nil {
-			t.Errorf("%s: compile: %v", c.name, err)
-			continue
-		}
+	circuit, err := compiler.Compile(text)
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
 
-		result, err := executor.Execute(circuit)
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
+	result, err := executor.Execute(circuit)
+	if err != nil {
+		t.Fatalf("executor.Execute: %v", err)
+	}
 
-		if got := result.Variables["touched"]; got != c.want.Touched {
-			t.Errorf("%s: touched=%v, want=%v", c.name, got, c.want.Touched)
-		}
+	if got := result.Variables["touched"]; got != want.Touched {
+		t.Errorf("touched=%v, want=%v", got, want.Touched)
+	}
 
-		if got := result.Variables["after"]; got != c.want.After {
-			t.Errorf("%s: after=%v, want=%v", c.name, got, c.want.After)
-		}
+	if got := result.Variables["after"]; got != want.After {
+		t.Errorf("after=%v, want=%v", got, want.After)
 	}
 }
 
@@ -3183,26 +3349,26 @@ func TestExecute_endInInclude(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		path := filepath.Join(t.TempDir(), "included.qasm")
-		if err := os.WriteFile(path, []byte(c.code), 0600); err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "included.qasm")
+			if err := os.WriteFile(path, []byte(c.code), 0600); err != nil {
+				t.Fatalf("os.WriteFile: %v", err)
+			}
 
-		circuit, err := compiler.Compile(fmt.Sprintf(`int touched=0; include %q; touched=1;`, path))
-		if err != nil {
-			t.Errorf("%s: compile: %v", c.name, err)
-			continue
-		}
+			circuit, err := compiler.Compile(fmt.Sprintf(`int touched=0; include %q; touched=1;`, path))
+			if err != nil {
+				t.Fatalf("compile: %v", err)
+			}
 
-		result, err := executor.Execute(circuit)
-		if err != nil {
-			t.Errorf("%s: %s: %v", c.name, c.code, err)
-			continue
-		}
+			result, err := executor.Execute(circuit)
+			if err != nil {
+				t.Fatalf("%s: %v", c.code, err)
+			}
 
-		if got := result.Variables["touched"]; got != c.want {
-			t.Errorf("%s: %s: touched=%v, want=%v", c.name, c.code, got, c.want)
-		}
+			if got := result.Variables["touched"]; got != c.want {
+				t.Errorf("%s: touched=%v, want=%v", c.code, got, c.want)
+			}
+		})
 	}
 }
 
@@ -3463,263 +3629,6 @@ func TestExecute_bitwiseDoesNotMutateOperands(t *testing.T) {
 	}
 }
 
-func TestExecute_invalidSource(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-	}{
-		{
-			name: "duplicateConstant",
-			text: "const int a = 42; const int a = 43;",
-		},
-		{
-			name: "sliceAliasShadowsRegister",
-			text: "qubit[5] q; let q = q[1:4];",
-		},
-		{
-			name: "scalarAliasShadowsQubit",
-			text: "qubit q; let q = q;",
-		},
-		{
-			name: "measurementSizeMismatch",
-			text: `
-				qubit[3] q;
-				bit c;
-				measure q -> c;
-			`,
-		},
-		{
-			name: "duplicateGate",
-			text: `
-				gate u q { }
-				gate u q { }
-			`,
-		},
-		{
-			name: "unknownGate",
-			text: `qubit[2] q; myg(pi, 0, pi) q;`,
-		},
-		{
-			name: "gateArity",
-			text: `
-				gate u(p0, p1, p2) q { U(p0, p1, p2) q; }
-				qubit q;
-				u(a, 0, pi) q;
-			`,
-		},
-		{
-			name: "classicalGateArgument",
-			text: `
-				gate myg q { }
-				int a = 1;
-				myg a;
-			`,
-		},
-		{
-			name: "unknownNestedGate",
-			text: `
-				gate myg q { myx q; }
-				qubit q;
-				myg q;
-			`,
-		},
-		{
-			name: "unknownGateAfterBarrier",
-			text: `gate g a { barrier a; missing a; } qubit q; g q;`,
-		},
-		{
-			name: "unknownFunction",
-			text: `
-				qubit q;
-				xm(q);
-			`,
-		},
-		{
-			name: "duplicateFunction",
-			text: "def f(qubit q) -> bit { return 1; } def f(qubit q) -> bit { return 0; }",
-		},
-		{
-			name: "zeroStepAscending",
-			text: `for int i in [0:0:3] { break; }`,
-		},
-		{
-			name: "zeroStepDescending",
-			text: `for int i in [3:0:0] { break; }`,
-		},
-		{
-			name: "missingEnd",
-			text: `for int i in [0:] { break; }`,
-		},
-		{
-			name: "missingStart",
-			text: `for int i in [:3] { break; }`,
-		},
-		{
-			name: "undefinedReturn",
-			text: `def f() -> int { return missing; } int result = f();`,
-		},
-		{
-			name: "unequalRegisters",
-			text: `qubit[2] c; qubit[3] t; ctrl @ U(pi,0,pi) c,t;`,
-		},
-		{
-			name: "shortControl",
-			text: `qubit[1] c; qubit[2] t; ctrl @ U(pi,0,pi) c,t;`,
-		},
-		{
-			name: "shortTarget",
-			text: `qubit[2] c; qubit[1] t; ctrl @ U(pi,0,pi) c,t;`,
-		},
-		{
-			name: "shortNegativeControl",
-			text: `qubit[1] c; qubit[2] t; negctrl @ U(pi,0,pi) c,t;`,
-		},
-		{
-			name: "unequalControls",
-			text: `qubit[1] a; qubit[2] b; qubit t; ctrl(2) @ U(pi,0,pi) a,b,t;`,
-		},
-		{
-			name: "unequalLegacyRegisters",
-			text: `qreg c[1]; qreg t[2]; ctrl @ U(pi,0,pi) c,t;`,
-		},
-		{
-			name: "shortAlias",
-			text: `qubit[1] c; qubit[2] t; let a=c; ctrl @ U(pi,0,pi) a,t;`,
-		},
-		{
-			name: "concatenatedAlias",
-			text: `qubit a; qubit b; let c=a++b; qubit[1] t; ctrl @ U(pi,0,pi) c,t;`,
-		},
-		{
-			name: "customControlledGate",
-			text: `gate cx c,t { ctrl @ U(pi,0,pi) c,t; } qubit[1] c; qubit[2] t; cx c,t;`,
-		},
-		{
-			name: "customTwoQubitGate",
-			text: `gate g a,b { U(pi,0,pi) a; U(pi,0,pi) b; } qubit[1] a; qubit[2] b; g a,b;`,
-		},
-		{
-			name: "emptyGate",
-			text: `gate g a,b {} qubit[1] a; qubit[2] b; g a,b;`,
-		},
-		{
-			name: "functionRegisters",
-			text: `def f(qubit[1] c, qubit[2] t) { ctrl @ U(pi,0,pi) c,t; } qubit[1] c; qubit[2] t; f(c,t);`,
-		},
-		{
-			name: "true & 1",
-			text: `true & 1;`,
-		},
-		{
-			name: "1 | true",
-			text: `1 | true;`,
-		},
-		{
-			name: "1 ^ false",
-			text: `1 ^ false;`,
-		},
-		{
-			name: "1.5 & 2",
-			text: `1.5 & 2;`,
-		},
-		{
-			name: "1 | 2.5",
-			text: `1 | 2.5;`,
-		},
-		{
-			name: "1.5 ^ 2.5",
-			text: `1.5 ^ 2.5;`,
-		},
-		{
-			name: `"10" & "1"`,
-			text: `"10" & "1";`,
-		},
-		{
-			name: `"1" | "10"`,
-			text: `"1" | "10";`,
-		},
-		{
-			name: `"10" ^ "1"`,
-			text: `"10" ^ "1";`,
-		},
-		{
-			name: `true & "1"`,
-			text: `true & "1";`,
-		},
-		{
-			name: `"1" | true`,
-			text: `"1" | true;`,
-		},
-		{
-			name: `"1" ^ 1`,
-			text: `"1" ^ 1;`,
-		},
-		{
-			name: "~1.5",
-			text: `~1.5;`,
-		},
-		{
-			name: "1.5 << 1",
-			text: `1.5 << 1;`,
-		},
-		{
-			name: "1 >> 1.5",
-			text: `1 >> 1.5;`,
-		},
-		{
-			name: "1 << true",
-			text: `1 << true;`,
-		},
-		{
-			name: "1 << -1",
-			text: `1 << -1;`,
-		},
-		{
-			name: "1 >> -1",
-			text: `1 >> -1;`,
-		},
-		{
-			name: `"10" << -1`,
-			text: `"10" << -1;`,
-		},
-		{
-			name: "true >> -1",
-			text: `true >> -1;`,
-		},
-		{
-			name: "1 << int(-1)",
-			text: `1 << int(-1);`,
-		},
-		{
-			name: "missing & true",
-			text: `missing & true;`,
-		},
-		{
-			name: "true | missing",
-			text: `true | missing;`,
-		},
-		{
-			name: "true ^ missing",
-			text: `true ^ missing;`,
-		},
-		{
-			name: "true << missing",
-			text: `true << missing;`,
-		},
-	}
-
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.text)
-		if err != nil {
-			continue
-		}
-
-		if _, err := executor.Execute(circuit); err == nil {
-			t.Errorf("%s: expected error", c.name)
-		}
-	}
-}
-
 func TestExecute_endPropagation(t *testing.T) {
 	cases := []struct {
 		name string
@@ -3924,12 +3833,14 @@ func TestExecute_endPropagation(t *testing.T) {
 
 		circuit, err := compiler.Compile(text)
 		if err != nil {
-			t.Fatalf("%s: compile: %v", c.name, err)
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
 		}
 
 		result, err := executor.Execute(circuit)
 		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
+			t.Errorf("%s: %v", c.name, err)
+			continue
 		}
 
 		if got := result.Variables["touched"]; got != int64(0) {
@@ -4281,113 +4192,86 @@ func TestExecute_floatExpression(t *testing.T) {
 	}
 }
 
-func TestExecute_logicalExpression(t *testing.T) {
+func TestExecute_scalarExpression(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
-		want bool
+		want any
 	}{
 		{
 			name: "false || false",
-			text: "false || false;",
+			text: "bool result = false || false;",
 			want: false,
 		},
 		{
 			name: "true || false",
-			text: "true || false;",
+			text: "bool result = true || false;",
 			want: true,
 		},
 		{
 			name: "false || true",
-			text: "false || true;",
+			text: "bool result = false || true;",
 			want: true,
 		},
 		{
 			name: "true || true",
-			text: "true || true;",
+			text: "bool result = true || true;",
 			want: true,
 		},
 		{
 			name: "false && false",
-			text: "false && false;",
+			text: "bool result = false && false;",
 			want: false,
 		},
 		{
 			name: "true && false",
-			text: "true && false;",
+			text: "bool result = true && false;",
 			want: false,
 		},
 		{
 			name: "false && true",
-			text: "false && true;",
+			text: "bool result = false && true;",
 			want: false,
 		},
 		{
 			name: "true && true",
-			text: "true && true;",
+			text: "bool result = true && true;",
 			want: true,
 		},
-	}
-
-	for _, c := range cases {
-		circuit, err := compiler.Compile("bool result = " + c.text)
-		if err != nil {
-			t.Errorf("%s: compile: %v", c.name, err)
-			continue
-		}
-
-		result, err := executor.Execute(circuit)
-		if err != nil {
-			t.Errorf("%s: execute: %v", c.name, err)
-			continue
-		}
-
-		if got := result.Variables["result"]; got != c.want {
-			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
-		}
-	}
-}
-
-func TestExecute_integerExpression(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-		want int64
-	}{
 		{
 			name: "10 & 12",
-			text: "10 & 12;",
-			want: 8,
+			text: "int result = 10 & 12;",
+			want: int64(8),
 		},
 		{
 			name: "10 | 12",
-			text: "10 | 12;",
-			want: 14,
+			text: "int result = 10 | 12;",
+			want: int64(14),
 		},
 		{
 			name: "10 ^ 12",
-			text: "10 ^ 12;",
-			want: 6,
+			text: "int result = 10 ^ 12;",
+			want: int64(6),
 		},
 		{
 			name: "11 << 2",
-			text: "11 << 2;",
-			want: 44,
+			text: "int result = 11 << 2;",
+			want: int64(44),
 		},
 		{
 			name: "11 >> 1",
-			text: "11 >> 1;",
-			want: 5,
+			text: "int result = 11 >> 1;",
+			want: int64(5),
 		},
 		{
 			name: "11 >> 1 << 1",
-			text: "11 >> 1 << 1;",
-			want: 10,
+			text: "int result = 11 >> 1 << 1;",
+			want: int64(10),
 		},
 	}
 
 	for _, c := range cases {
-		circuit, err := compiler.Compile("int result = " + c.text)
+		circuit, err := compiler.Compile(c.text)
 		if err != nil {
 			t.Errorf("%s: compile: %v", c.name, err)
 			continue
@@ -4911,13 +4795,15 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 
 		// Bind the final expression to a typed variable so its value is observable.
 		if len(circuit.Ops) == 0 {
-			t.Fatalf("%s: missing expression", c.name)
+			t.Errorf("%s: missing expression", c.name)
+			continue
 		}
 
 		last := len(circuit.Ops) - 1
 		expr, ok := circuit.Ops[last].(*ir.ExpressionStatement)
 		if !ok {
-			t.Fatalf("%s: expected final expression, got %T", c.name, circuit.Ops[last])
+			t.Errorf("%s: expected final expression, got %T", c.name, circuit.Ops[last])
+			continue
 		}
 
 		circuit.Ops[last] = &ir.Declaration{

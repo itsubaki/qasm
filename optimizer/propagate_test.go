@@ -61,12 +61,14 @@ func TestPropagateConstants(t *testing.T) {
 	for _, c := range cases {
 		circuit, err := compiler.Compile(c.source)
 		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
+			t.Errorf("%s: %v", c.name, err)
+			continue
 		}
 
 		changed, err := optimizer.PropagateConstants(circuit)
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("%s: optimizer.PropagateConstants: %v", c.name, err)
+			continue
 		}
 
 		if changed != (c.want != nil) {

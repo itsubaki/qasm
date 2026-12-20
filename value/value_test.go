@@ -154,7 +154,7 @@ func TestPromote(t *testing.T) {
 	for _, c := range cases {
 		v, w, err := value.Promote(value.New(c.a), value.New(c.b))
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Promote(%v, %v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
@@ -179,12 +179,16 @@ func TestPromote_invalid(t *testing.T) {
 			a:    complex(1, 2),
 			b:    1,
 		},
+		{
+			name: "boolean and integer",
+			a:    true,
+			b:    1,
+		},
 	}
 
 	for _, c := range cases {
 		if _, _, err := value.Promote(value.New(c.a), value.New(c.b)); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Promote(%v, %v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -227,12 +231,12 @@ func TestValue_Add(t *testing.T) {
 
 		v, err := a.Add(b)
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).Add(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if got := v.Value(); got != c.want {
-			t.Errorf("%s: got=%v (%T), want %v (%T)", c.name, got, got, c.want, c.want)
+			t.Errorf("%s: Value(%v).Add(%v) = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -259,8 +263,7 @@ func TestValue_Add_invalid(t *testing.T) {
 		a, b := value.New(c.a), value.New(c.b)
 
 		if _, err := a.Add(b); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).Add(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -303,12 +306,12 @@ func TestValue_Sub(t *testing.T) {
 
 		v, err := a.Sub(b)
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).Sub(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if got := v.Value(); got != c.want {
-			t.Errorf("%s: got=%v (%T), want %v (%T)", c.name, got, got, c.want, c.want)
+			t.Errorf("%s: Value(%v).Sub(%v) = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -335,8 +338,7 @@ func TestValue_Sub_invalid(t *testing.T) {
 		a, b := value.New(c.a), value.New(c.b)
 
 		if _, err := a.Sub(b); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).Sub(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -379,12 +381,12 @@ func TestValue_Mul(t *testing.T) {
 
 		v, err := a.Mul(b)
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).Mul(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if got := v.Value(); got != c.want {
-			t.Errorf("%s: got=%v (%T), want %v (%T)", c.name, got, got, c.want, c.want)
+			t.Errorf("%s: Value(%v).Mul(%v) = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -411,8 +413,7 @@ func TestValue_Mul_invalid(t *testing.T) {
 		a, b := value.New(c.a), value.New(c.b)
 
 		if _, err := a.Mul(b); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).Mul(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -479,19 +480,19 @@ func TestValue_Div(t *testing.T) {
 
 		v, err := a.Div(b)
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).Div(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if expected, ok := c.want.(float64); ok && math.IsNaN(expected) {
 			if got, ok := v.Value().(float64); !ok || !math.IsNaN(got) {
-				t.Errorf("%s: got=%v, want NaN", c.name, v.Value())
+				t.Errorf("%s: Value(%v).Div(%v) = %v, want NaN", c.name, c.a, c.b, v.Value())
 			}
 			continue
 		}
 
 		if got := v.Value(); got != c.want {
-			t.Errorf("%s: got=%v (%T), want %v (%T)", c.name, got, got, c.want, c.want)
+			t.Errorf("%s: Value(%v).Div(%v) = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -548,8 +549,7 @@ func TestValue_Div_invalid(t *testing.T) {
 		a, b := value.New(c.a), value.New(c.b)
 
 		if _, err := a.Div(b); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).Div(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -586,12 +586,12 @@ func TestValue_Mod(t *testing.T) {
 
 		v, err := a.Mod(b)
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).Mod(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if got := v.Value(); got != c.want {
-			t.Errorf("%s: got=%v (%T), want %v (%T)", c.name, got, got, c.want, c.want)
+			t.Errorf("%s: Value(%v).Mod(%v) = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -648,8 +648,7 @@ func TestValue_Mod_invalid(t *testing.T) {
 		a, b := value.New(c.a), value.New(c.b)
 
 		if _, err := a.Mod(b); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).Mod(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -686,12 +685,12 @@ func TestValue_Pow(t *testing.T) {
 
 		v, err := a.Pow(b)
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).Pow(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if got := v.Value(); got != c.want {
-			t.Errorf("%s: got=%v (%T), want %v (%T)", c.name, got, got, c.want, c.want)
+			t.Errorf("%s: Value(%v).Pow(%v) = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -718,8 +717,7 @@ func TestValue_Pow_invalid(t *testing.T) {
 		a, b := value.New(c.a), value.New(c.b)
 
 		if _, err := a.Pow(b); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).Pow(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -737,6 +735,18 @@ func TestValue_Eq(t *testing.T) {
 			b:    true,
 			want: true,
 		},
+		{
+			name: "true == false",
+			a:    true,
+			b:    false,
+			want: false,
+		},
+		{
+			name: "equal after numeric promotion",
+			a:    int64(2),
+			b:    2.0,
+			want: true,
+		},
 	}
 
 	for _, c := range cases {
@@ -744,12 +754,12 @@ func TestValue_Eq(t *testing.T) {
 
 		got, err := a.Eq(b)
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).Eq(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if got.Value() != c.want {
-			t.Errorf("%s: got=%v, want=%v", c.name, got.Value(), c.want)
+			t.Errorf("%s: Value(%v).Eq(%v) = %v, want=%v", c.name, c.a, c.b, got.Value(), c.want)
 		}
 	}
 }
@@ -765,14 +775,18 @@ func TestValue_Eq_invalid(t *testing.T) {
 			a:    complex(1, 2),
 			b:    1,
 		},
+		{
+			name: "boolean and integer",
+			a:    true,
+			b:    1,
+		},
 	}
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
 
 		if _, err := a.Eq(b); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).Eq(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -821,12 +835,12 @@ func TestValue_NotEq(t *testing.T) {
 
 		v, err := a.NotEq(b)
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).NotEq(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if got := v.Value(); got != c.want {
-			t.Errorf("%s: got=%v (%T), want %v (%T)", c.name, got, got, c.want, c.want)
+			t.Errorf("%s: Value(%v).NotEq(%v) = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -842,14 +856,18 @@ func TestValue_NotEq_invalid(t *testing.T) {
 			a:    complex(1, 2),
 			b:    1,
 		},
+		{
+			name: "boolean and integer",
+			a:    true,
+			b:    1,
+		},
 	}
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
 
 		if _, err := a.NotEq(b); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).NotEq(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -904,12 +922,12 @@ func TestValue_LessThan(t *testing.T) {
 
 		v, err := a.LessThan(b)
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).LessThan(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if got := v.Value(); got != c.want {
-			t.Errorf("%s: got=%v (%T), want %v (%T)", c.name, got, got, c.want, c.want)
+			t.Errorf("%s: Value(%v).LessThan(%v) = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -936,8 +954,7 @@ func TestValue_LessThan_invalid(t *testing.T) {
 		a, b := value.New(c.a), value.New(c.b)
 
 		if _, err := a.LessThan(b); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).LessThan(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -992,12 +1009,12 @@ func TestValue_LessThanOrEqual(t *testing.T) {
 
 		v, err := a.LessThanOrEqual(b)
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).LessThanOrEqual(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if got := v.Value(); got != c.want {
-			t.Errorf("%s: got=%v (%T), want %v (%T)", c.name, got, got, c.want, c.want)
+			t.Errorf("%s: Value(%v).LessThanOrEqual(%v) = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -1024,8 +1041,7 @@ func TestValue_LessThanOrEqual_invalid(t *testing.T) {
 		a, b := value.New(c.a), value.New(c.b)
 
 		if _, err := a.LessThanOrEqual(b); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).LessThanOrEqual(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -1078,12 +1094,12 @@ func TestValue_GreaterThan(t *testing.T) {
 
 		v, err := a.GreaterThan(b)
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).GreaterThan(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if got := v.Value(); got != c.want {
-			t.Errorf("%s: got=%v (%T), want %v (%T)", c.name, got, got, c.want, c.want)
+			t.Errorf("%s: Value(%v).GreaterThan(%v) = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -1110,8 +1126,7 @@ func TestValue_GreaterThan_invalid(t *testing.T) {
 		a, b := value.New(c.a), value.New(c.b)
 
 		if _, err := a.GreaterThan(b); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).GreaterThan(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -1166,12 +1181,12 @@ func TestValue_GreaterThanOrEqual(t *testing.T) {
 
 		v, err := a.GreaterThanOrEqual(b)
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).GreaterThanOrEqual(%v): %v", c.name, c.a, c.b, err)
 			continue
 		}
 
 		if got := v.Value(); got != c.want {
-			t.Errorf("%s: got=%v (%T), want %v (%T)", c.name, got, got, c.want, c.want)
+			t.Errorf("%s: Value(%v).GreaterThanOrEqual(%v) = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.want, c.want)
 		}
 	}
 }
@@ -1198,8 +1213,7 @@ func TestValue_GreaterThanOrEqual_invalid(t *testing.T) {
 		a, b := value.New(c.a), value.New(c.b)
 
 		if _, err := a.GreaterThanOrEqual(b); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).GreaterThanOrEqual(%v) returned nil error", c.name, c.a, c.b)
 		}
 	}
 }
@@ -1230,7 +1244,7 @@ func TestValue_Int(t *testing.T) {
 	for _, c := range cases {
 		v, err := value.New(c.v).Int()
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).Int(): %v", c.name, c.v, err)
 			continue
 		}
 
@@ -1257,8 +1271,7 @@ func TestValue_Int_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		if _, err := value.New(c.v).Int(); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).Int() returned nil error", c.name, c.v)
 		}
 	}
 }
@@ -1289,7 +1302,7 @@ func TestValue_Int64(t *testing.T) {
 	for _, c := range cases {
 		v, err := value.New(c.v).Int64()
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).Int64(): %v", c.name, c.v, err)
 			continue
 		}
 
@@ -1316,8 +1329,7 @@ func TestValue_Int64_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		if _, err := value.New(c.v).Int64(); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).Int64() returned nil error", c.name, c.v)
 		}
 	}
 }
@@ -1348,7 +1360,7 @@ func TestValue_UInt(t *testing.T) {
 	for _, c := range cases {
 		v, err := value.New(c.v).UInt()
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).UInt(): %v", c.name, c.v, err)
 			continue
 		}
 
@@ -1375,8 +1387,7 @@ func TestValue_UInt_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		if _, err := value.New(c.v).UInt(); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).UInt() returned nil error", c.name, c.v)
 		}
 	}
 }
@@ -1412,7 +1423,7 @@ func TestValue_Float64(t *testing.T) {
 	for _, c := range cases {
 		v, err := value.New(c.v).Float64()
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).Float64(): %v", c.name, c.v, err)
 			continue
 		}
 
@@ -1439,8 +1450,7 @@ func TestValue_Float64_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		if _, err := value.New(c.v).Float64(); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).Float64() returned nil error", c.name, c.v)
 		}
 	}
 }
@@ -1471,7 +1481,7 @@ func TestValue_Negative(t *testing.T) {
 	for _, c := range cases {
 		v, err := value.New(c.v).Negative()
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).Negative(): %v", c.name, c.v, err)
 			continue
 		}
 
@@ -1498,8 +1508,7 @@ func TestValue_Negative_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		if _, err := value.New(c.v).Negative(); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).Negative() returned nil error", c.name, c.v)
 		}
 	}
 }
@@ -1550,7 +1559,7 @@ func TestValue_BitNot(t *testing.T) {
 	for _, c := range cases {
 		v, err := value.New(c.v).BitNot()
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).BitNot(): %v", c.name, c.v, err)
 			continue
 		}
 
@@ -1569,12 +1578,15 @@ func TestValue_BitNot_invalid(t *testing.T) {
 			name: "complex(1, 2)",
 			v:    complex(1, 2),
 		},
+		{
+			name: "floating point",
+			v:    1.5,
+		},
 	}
 
 	for _, c := range cases {
 		if _, err := value.New(c.v).BitNot(); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).BitNot() returned nil error", c.name, c.v)
 		}
 	}
 }
@@ -1590,12 +1602,17 @@ func TestValue_BoolNot(t *testing.T) {
 			v:    true,
 			want: false,
 		},
+		{
+			name: "false",
+			v:    false,
+			want: true,
+		},
 	}
 
 	for _, c := range cases {
 		v, err := value.New(c.v).BoolNot()
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).BoolNot(): %v", c.name, c.v, err)
 			continue
 		}
 
@@ -1630,8 +1647,7 @@ func TestValue_BoolNot_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		if _, err := value.New(c.v).BoolNot(); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+			t.Errorf("%s: Value(%v).BoolNot() returned nil error", c.name, c.v)
 		}
 	}
 }
@@ -1672,12 +1688,12 @@ func TestValue_Positive(t *testing.T) {
 	for _, c := range cases {
 		result, err := value.New(c.v).Positive()
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Value(%v).Positive(): %v", c.name, c.v, err)
 			continue
 		}
 
 		if got := result.Value(); got != c.want {
-			t.Errorf("%s: got=%v (%T), want=%v (%T)", c.name, got, got, c.want, c.want)
+			t.Errorf("%s: Value(%v).Positive() = %v (%T), want=%v (%T)", c.name, c.v, got, got, c.want, c.want)
 		}
 	}
 }
@@ -1707,7 +1723,7 @@ func TestValue_Positive_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		if _, err := value.New(c.v).Positive(); err == nil {
-			t.Errorf("%s: expected error", c.name)
+			t.Errorf("%s: Value(%v).Positive() returned nil error", c.name, c.v)
 		}
 	}
 }

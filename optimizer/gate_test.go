@@ -69,7 +69,8 @@ func TestRemoveIdentities(t *testing.T) {
 
 		changed, err := optimizer.RemoveIdentities(circuit)
 		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
+			t.Errorf("%s: %v", c.name, err)
+			continue
 		}
 
 		if changed != c.want.Changed || len(circuit.Ops) != c.want.Ops {
@@ -128,7 +129,8 @@ func TestCancelInverses(t *testing.T) {
 
 		changed, err := optimizer.CancelInverses(circuit)
 		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
+			t.Errorf("%s: %v", c.name, err)
+			continue
 		}
 
 		if changed != c.want.Changed || len(circuit.Ops) != c.want.Ops {
@@ -194,7 +196,8 @@ func TestMergeRotations(t *testing.T) {
 
 		changed, err := optimizer.MergeRotations(circuit)
 		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
+			t.Errorf("%s: %v", c.name, err)
+			continue
 		}
 
 		if changed != c.want.Changed || len(circuit.Ops) != c.want.Ops {

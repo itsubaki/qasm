@@ -46,141 +46,113 @@ func ExampleSession() {
 	// 3
 }
 
-func TestSession(t *testing.T) {
-	type want struct {
+func TestSession_Execute(t *testing.T) {
+	texts := []string{
+		`include "stdgates.inc"; int n = 1; qubit[2] q; h q[0];`,
+		`gate bell a,b { cx a,b; } bell q[0],q[1]; bit[2] b = measure q;`,
+		`def add(int x) -> int { n += x; return n; } int result = add(2);`,
+		`result = add(3);`,
+	}
+	want := struct {
 		Variables map[string]any
 		Clbits    map[string][]bool
-	}
-
-	cases := []struct {
-		name  string
-		texts []string
-		want  want
 	}{
-		{
-			name: "global state and definitions",
-			texts: []string{
-				`include "stdgates.inc"; int n = 1; qubit[2] q; h q[0];`,
-				`gate bell a,b { cx a,b; } bell q[0],q[1]; bit[2] b = measure q;`,
-				`def add(int x) -> int { n += x; return n; } int result = add(2);`,
-				`result = add(3);`,
-			},
-			want: want{
-				Variables: map[string]any{
-					"n":      int64(6),
-					"result": int64(6),
-				},
-				Clbits: map[string][]bool{
-					"b": {
-						false,
-						false,
-					},
-				},
+		Variables: map[string]any{
+			"n":      int64(6),
+			"result": int64(6),
+		},
+		Clbits: map[string][]bool{
+			"b": {
+				false,
+				false,
 			},
 		},
 	}
 
-	for _, c := range cases {
-		var compiled compiler.Session
-		session := executor.NewSession(executor.WithRand(func() float64 { return 0.4 }))
+	var compiled compiler.Session
+	session := executor.NewSession(executor.WithRand(func() float64 { return 0.4 }))
 
-		for _, text := range c.texts {
-			circuit, err := compiled.Compile(text)
-			if err != nil {
-				t.Fatalf("%s: compile %q: %v", c.name, text, err)
-			}
-
-			fragment, err := session.Execute(circuit)
-			if err != nil {
-				t.Fatalf("%s: execute %q: %v", c.name, text, err)
-			}
-
-			compiled.Retain(fragment.Names)
+	for _, text := range texts {
+		circuit, err := compiled.Compile(text)
+		if err != nil {
+			t.Fatalf("compile %q: %v", text, err)
 		}
 
-		result := session.Result()
-		if got := result.Variables; !reflect.DeepEqual(got, c.want.Variables) {
-			t.Errorf("%s: variables=%v, want=%v", c.name, got, c.want.Variables)
+		fragment, err := session.Execute(circuit)
+		if err != nil {
+			t.Fatalf("execute %q: %v", text, err)
 		}
 
-		if got := result.Clbits; !reflect.DeepEqual(got, c.want.Clbits) {
-			t.Errorf("%s: clbits=%v, want=%v", c.name, got, c.want.Clbits)
-		}
+		compiled.Retain(fragment.Names)
+	}
+
+	result := session.Result()
+	if got := result.Variables; !reflect.DeepEqual(got, want.Variables) {
+		t.Errorf("variables=%v, want=%v", got, want.Variables)
+	}
+
+	if got := result.Clbits; !reflect.DeepEqual(got, want.Clbits) {
+		t.Errorf("clbits=%v, want=%v", got, want.Clbits)
 	}
 }
 
-func TestSession_snapshot(t *testing.T) {
-	type want struct {
+func TestSession_Execute_snapshot(t *testing.T) {
+	firstText := `include "stdgates.inc"; int n=1; qubit[2] q; h q[0];`
+	secondText := `cx q[0],q[1]; bit[2] b = measure q; n=2;`
+	want := struct {
 		Variables  map[string]any
 		Amplitudes []complex128
-	}
-
-	cases := []struct {
-		name   string
-		first  string
-		second string
-		want   want
 	}{
-		{
-			name:   "earlier result survives later execution",
-			first:  `include "stdgates.inc"; int n=1; qubit[2] q; h q[0];`,
-			second: `cx q[0],q[1]; bit[2] b = measure q; n=2;`,
-			want: want{
-				Variables: map[string]any{
-					"n": int64(1),
-				},
-				Amplitudes: []complex128{
-					complex(1/math.Sqrt2, 0),
-					0,
-					complex(1/math.Sqrt2, 0),
-					0,
-				},
-			},
+		Variables: map[string]any{
+			"n": int64(1),
+		},
+		Amplitudes: []complex128{
+			complex(1/math.Sqrt2, 0),
+			0,
+			complex(1/math.Sqrt2, 0),
+			0,
 		},
 	}
 
-	for _, c := range cases {
-		var compiled compiler.Session
-		session := executor.NewSession(executor.WithRand(func() float64 { return 0.4 }))
+	var compiled compiler.Session
+	session := executor.NewSession(executor.WithRand(func() float64 { return 0.4 }))
 
-		setup, err := compiled.Compile(c.first)
-		if err != nil {
-			t.Fatalf("%s: compile first: %v", c.name, err)
-		}
+	setup, err := compiled.Compile(firstText)
+	if err != nil {
+		t.Fatalf("compile first: %v", err)
+	}
 
-		first, err := session.Execute(setup)
-		if err != nil {
-			t.Fatal(err)
-		}
+	first, err := session.Execute(setup)
+	if err != nil {
+		t.Fatalf("session.Execute: %v", err)
+	}
 
-		compiled.Retain(first.Names)
-		next, err := compiled.Compile(c.second)
-		if err != nil {
-			t.Fatalf("%s: compile second: %v", c.name, err)
-		}
+	compiled.Retain(first.Names)
+	next, err := compiled.Compile(secondText)
+	if err != nil {
+		t.Fatalf("compile second: %v", err)
+	}
 
-		if _, err := session.Execute(next); err != nil {
-			t.Errorf("%s: %v", c.name, err)
-			continue
-		}
+	if _, err := session.Execute(next); err != nil {
+		t.Fatalf("session.Execute: %v", err)
+	}
 
-		if got := first.Q.Amplitude(); len(got) != len(c.want.Amplitudes) {
-			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.want.Amplitudes))
-		} else {
-			for i, v := range c.want.Amplitudes {
-				if cmplx.Abs(got[i]-v) > 1e-8 {
-					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
-				}
+	if got := first.Q.Amplitude(); len(got) != len(want.Amplitudes) {
+		t.Errorf("amplitudes length=%d, want=%d", len(got), len(want.Amplitudes))
+	} else {
+		for i, v := range want.Amplitudes {
+			if cmplx.Abs(got[i]-v) > 1e-8 {
+				t.Errorf("amplitude[%d]=%v, want=%v", i, got[i], v)
 			}
 		}
+	}
 
-		if got := first.Variables; !reflect.DeepEqual(got, c.want.Variables) {
-			t.Errorf("%s: variables=%v, want=%v", c.name, got, c.want.Variables)
-		}
+	if got := first.Variables; !reflect.DeepEqual(got, want.Variables) {
+		t.Errorf("variables=%v, want=%v", got, want.Variables)
 	}
 }
 
-func TestSession_invalidFragment(t *testing.T) {
+func TestSession_Execute_invalidFragment(t *testing.T) {
 	type want struct {
 		Variables           map[string]any
 		Clbits              map[string][]bool
@@ -270,92 +242,93 @@ func TestSession_invalidFragment(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		var compiled compiler.Session
-		session := executor.NewSession(executor.WithMaxQubits(3))
+		t.Run(c.name, func(t *testing.T) {
+			var compiled compiler.Session
+			session := executor.NewSession(executor.WithMaxQubits(3))
 
-		setup, err := compiled.Compile(`
+			setup, err := compiled.Compile(`
    include "stdgates.inc"; qubit q; bit[2] b = "10";
    array[int,2] a = {1,2}; int n = 1;
    def f(mutable array[int,2] data) { data[0] += 1; b[0] = false; n += 1; x q; }
   `)
-		if err != nil {
-			t.Fatalf("%s: compile setup: %v", c.name, err)
-		}
+			if err != nil {
+				t.Fatalf("compile setup: %v", err)
+			}
 
-		initial, err := session.Execute(setup)
-		if err != nil {
-			t.Fatalf("%s: setup: %v", c.name, err)
-		}
+			initial, err := session.Execute(setup)
+			if err != nil {
+				t.Fatalf("setup: %v", err)
+			}
 
-		compiled.Retain(initial.Names)
-		next := compiled
-		invalid, err := next.Compile(c.text)
-		if err != nil {
-			t.Fatalf("%s: compile invalid fragment: %v", c.name, err)
-		}
+			compiled.Retain(initial.Names)
+			next := compiled
+			invalid, err := next.Compile(c.text)
+			if err != nil {
+				t.Fatalf("compile invalid fragment: %v", err)
+			}
 
-		if _, err := session.Execute(invalid); err == nil {
-			t.Errorf("%s: expected error", c.name)
-		}
+			if _, err := session.Execute(invalid); err == nil {
+				t.Error("expected error")
+			}
 
-		result := session.Result()
-		if got := result.Q.NumQubits(); got != 1 {
-			t.Errorf("%s: qubits=%d, want=1", c.name, got)
-		}
+			result := session.Result()
+			if got := result.Q.NumQubits(); got != 1 {
+				t.Errorf("qubits=%d, want=1", got)
+			}
 
-		if got := result.Q.Amplitude(); len(got) != len(c.want.Amplitudes) {
-			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.want.Amplitudes))
-		} else {
-			for i, v := range c.want.Amplitudes {
-				if cmplx.Abs(got[i]-v) > 1e-8 {
-					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
+			if got := result.Q.Amplitude(); len(got) != len(c.want.Amplitudes) {
+				t.Errorf("amplitudes length=%d, want=%d", len(got), len(c.want.Amplitudes))
+			} else {
+				for i, v := range c.want.Amplitudes {
+					if cmplx.Abs(got[i]-v) > 1e-8 {
+						t.Errorf("amplitude[%d]=%v, want=%v", i, got[i], v)
+					}
 				}
 			}
-		}
 
-		if got := result.Variables; !reflect.DeepEqual(got, c.want.Variables) {
-			t.Errorf("%s: variables=%v, want=%v", c.name, got, c.want.Variables)
-		}
+			if got := result.Variables; !reflect.DeepEqual(got, c.want.Variables) {
+				t.Errorf("variables=%v, want=%v", got, c.want.Variables)
+			}
 
-		if got := result.Clbits; !reflect.DeepEqual(got, c.want.Clbits) {
-			t.Errorf("%s: clbits=%v, want=%v", c.name, got, c.want.Clbits)
-		}
+			if got := result.Clbits; !reflect.DeepEqual(got, c.want.Clbits) {
+				t.Errorf("clbits=%v, want=%v", got, c.want.Clbits)
+			}
 
-		recovery, err := compiled.Compile(`
+			recovery, err := compiled.Compile(`
    let alias = q; gate temporary a { x a; } qubit temporaryQ;
    def temporaryFunction() -> int { return 1; } f(a); temporary alias;
   `)
-		if err != nil {
-			t.Fatalf("%s: compile recovery: %v", c.name, err)
-		}
+			if err != nil {
+				t.Fatalf("compile recovery: %v", err)
+			}
 
-		if _, err := session.Execute(recovery); err != nil {
-			t.Errorf("%s: recovery failed: %v", c.name, err)
-			continue
-		}
+			if _, err := session.Execute(recovery); err != nil {
+				t.Fatalf("recovery failed: %v", err)
+			}
 
-		recovered := session.Result()
-		if got := recovered.Q.Amplitude(); len(got) != len(c.want.RecoveredAmplitudes) {
-			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.want.RecoveredAmplitudes))
-		} else {
-			for i, v := range c.want.RecoveredAmplitudes {
-				if cmplx.Abs(got[i]-v) > 1e-8 {
-					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
+			recovered := session.Result()
+			if got := recovered.Q.Amplitude(); len(got) != len(c.want.RecoveredAmplitudes) {
+				t.Errorf("amplitudes length=%d, want=%d", len(got), len(c.want.RecoveredAmplitudes))
+			} else {
+				for i, v := range c.want.RecoveredAmplitudes {
+					if cmplx.Abs(got[i]-v) > 1e-8 {
+						t.Errorf("amplitude[%d]=%v, want=%v", i, got[i], v)
+					}
 				}
 			}
-		}
 
-		if got := recovered.Variables; !reflect.DeepEqual(got, c.want.RecoveredVariables) {
-			t.Errorf("%s: recovered variables=%v, want=%v", c.name, got, c.want.RecoveredVariables)
-		}
+			if got := recovered.Variables; !reflect.DeepEqual(got, c.want.RecoveredVariables) {
+				t.Errorf("recovered variables=%v, want=%v", got, c.want.RecoveredVariables)
+			}
 
-		if got := recovered.Clbits; !reflect.DeepEqual(got, c.want.RecoveredClbits) {
-			t.Errorf("%s: recovered clbits=%v, want=%v", c.name, got, c.want.RecoveredClbits)
-		}
+			if got := recovered.Clbits; !reflect.DeepEqual(got, c.want.RecoveredClbits) {
+				t.Errorf("recovered clbits=%v, want=%v", got, c.want.RecoveredClbits)
+			}
+		})
 	}
 }
 
-func TestSession_invalidLimits(t *testing.T) {
+func TestSession_Execute_invalidLimits(t *testing.T) {
 	cases := []struct {
 		name    string
 		texts   []string
@@ -388,33 +361,35 @@ func TestSession_invalidLimits(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		var compiled compiler.Session
-		session := executor.NewSession(c.options...)
+		t.Run(c.name, func(t *testing.T) {
+			var compiled compiler.Session
+			session := executor.NewSession(c.options...)
 
-		for i, text := range c.texts {
-			circuit, err := compiled.Compile(text)
-			if err != nil {
-				t.Fatalf("%s: compile %q: %v", c.name, text, err)
-			}
-
-			result, err := session.Execute(circuit)
-			if i < len(c.texts)-1 {
+			for i, text := range c.texts {
+				circuit, err := compiled.Compile(text)
 				if err != nil {
-					t.Fatalf("%s: setup: %v", c.name, err)
+					t.Fatalf("compile %q: %v", text, err)
 				}
 
-				compiled.Retain(result.Names)
-				continue
-			}
+				result, err := session.Execute(circuit)
+				if i < len(c.texts)-1 {
+					if err != nil {
+						t.Fatalf("setup: %v", err)
+					}
 
-			if !errors.Is(err, c.want) {
-				t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
+					compiled.Retain(result.Names)
+					continue
+				}
+
+				if !errors.Is(err, c.want) {
+					t.Errorf("got=%v, want=%v", err, c.want)
+				}
 			}
-		}
+		})
 	}
 }
 
-func TestSession_invalidCircuit(t *testing.T) {
+func TestSession_Execute_invalidCircuit(t *testing.T) {
 	cases := []struct {
 		name    string
 		circuit *ir.Circuit
@@ -457,7 +432,7 @@ func TestSession_invalidCircuit(t *testing.T) {
 	}
 }
 
-func TestExecute_resultIndex(t *testing.T) {
+func TestResult_Index(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
@@ -510,7 +485,7 @@ func TestExecute_resultIndex(t *testing.T) {
 	}
 }
 
-func TestExecute_resultIndexResolved(t *testing.T) {
+func TestResult_Index_resolved(t *testing.T) {
 	type want struct {
 		Index  [][]int
 		States []string

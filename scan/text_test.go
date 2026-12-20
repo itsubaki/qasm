@@ -3,9 +3,9 @@ package scan_test
 import (
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/itsubaki/qasm/scan"
 )
@@ -38,94 +38,56 @@ func TestText(t *testing.T) {
 			input: "",
 			want:  "",
 		},
+		{
+			name:  "normalizeLineEndings",
+			input: "a\r\n\nb\n",
+			want:  "a\n\nb\n",
+		},
 	}
 
 	for _, c := range cases {
 		got, err := scan.Text(strings.NewReader(c.input))
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+			t.Errorf("%s: Text(%q): %v", c.name, c.input, err)
 			continue
 		}
 
 		if got != c.want {
-			t.Errorf("%s: got=%q, want=%q", c.name, got, c.want)
+			t.Errorf("%s: Text(%q) = %q, want %q", c.name, c.input, got, c.want)
 		}
 	}
 }
 
 func TestText_invalid(t *testing.T) {
-	cases := []struct {
-		name   string
-		reader io.Reader
-		want   error
-	}{
-		{
-			name:   "readFailure",
-			reader: &errorReader{},
-			want:   errRead,
-		},
+	want := errors.New("read failed")
+
+	got, err := scan.Text(iotest.ErrReader(want))
+	if !errors.Is(err, want) {
+		t.Errorf("Text error = %v, want %v", err, want)
 	}
 
-	for _, c := range cases {
-		if _, err := scan.Text(c.reader); !errors.Is(err, c.want) {
-			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
-		}
+	if got != "" {
+		t.Errorf("Text returned %q on read failure, want empty string", got)
 	}
 }
 
 func TestMustText(t *testing.T) {
-	cases := []struct {
-		name  string
-		input string
-		want  string
-	}{
-		{
-			name:  "appendNewline",
-			input: "const int a = 42;",
-			want:  "const int a = 42;\n",
-		},
-	}
+	const input = "const int a = 42;"
+	const want = "const int a = 42;\n"
 
-	for _, c := range cases {
-		if got := scan.MustText(strings.NewReader(c.input)); got != c.want {
-			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
-		}
+	if got := scan.MustText(strings.NewReader(input)); got != want {
+		t.Errorf("MustText(%q) = %q, want %q", input, got, want)
 	}
 }
 
 func TestMust_invalid(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-		err  error
-	}{
-		{
-			name: "panicOnError",
-			text: "",
-			err:  errRead,
-		},
-	}
-
-	for _, c := range cases {
-		var got any
-		func() {
-			defer func() {
-				got = recover()
-			}()
-
-			scan.Must(c.text, c.err)
-		}()
-
-		if got != c.err {
-			t.Errorf("%s: panic=%v, want=%v", c.name, got, c.err)
+	want := errors.New("read failed")
+	defer func() {
+		got := recover()
+		if err, ok := got.(error); !ok || !errors.Is(err, want) {
+			t.Errorf("Must panic = %v, want %v", got, want)
 		}
-	}
-}
+	}()
 
-var errRead = errors.New("something went wrong")
-
-type errorReader struct{}
-
-func (e *errorReader) Read(p []byte) (n int, err error) {
-	return 0, errRead
+	scan.Must("", want)
 }

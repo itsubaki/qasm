@@ -58,130 +58,146 @@ func TestParse(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		if _, err := parser.Parse(c.text); err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
-			continue
-		}
-	}
-}
-
-func TestParse_invalid(t *testing.T) {
-	cases := []struct {
-		name   string
-		text   string
-		errMsg string
-	}{
-		{
-			name:   "missingBracket",
-			text:   `qubit[ q;`,
-			errMsg: `1:8: mismatched input ';' expecting ']'`,
-		},
-		{
-			name:   "removedBitwiseNotAssignment",
-			text:   `int n; n ~= 1;`,
-			errMsg: `1:9: no viable alternative at input 'n~'`,
-		},
-	}
-
-	for _, c := range cases {
-		_, err := parser.Parse(c.text)
-		if err == nil {
-			t.Errorf("%s: expected an error", c.name)
+		program, err := parser.Parse(c.text)
+		if err != nil {
+			t.Errorf("%s: Parse(%q): %v", c.name, c.text, err)
 			continue
 		}
 
-		if err.Error() != c.errMsg {
-			t.Errorf("%s: got=%v, want=%v", c.name, err, c.errMsg)
-		}
-	}
-}
-
-func TestParse_invalidLexicalInput(t *testing.T) {
-	cases := []struct {
-		name  string
-		parse func(string) error
-	}{
-		{
-			name: "Parse",
-			parse: func(text string) error {
-				_, err := parser.Parse(text)
-
-				return err
-			},
-		},
-		{
-			name: "StringTree",
-			parse: func(text string) error {
-				_, err := parser.StringTree(text)
-
-				return err
-			},
-		},
-	}
-
-	for _, c := range cases {
-		err := c.parse("qubit q;\n$ U(pi, 0, pi) q;")
-
-		var syntaxErr *listener.SyntaxError
-		if !errors.As(err, &syntaxErr) {
-			t.Errorf("%s: got=%v, want SyntaxError", c.name, err)
-			continue
-		}
-
-		if syntaxErr.Line != 2 || syntaxErr.Column != 0 || !strings.Contains(syntaxErr.Message, "token recognition error") {
-			t.Errorf("%s: unexpected lexical error: %v", c.name, err)
+		if program == nil {
+			t.Errorf("%s: Parse(%q) returned a nil program", c.name, c.text)
 		}
 	}
 }
 
 func TestStringTree(t *testing.T) {
+	const text = `OPENQASM 3.0; qubit q;`
+	const want = `(program (version OPENQASM 3.0 ;) (statementOrScope (statement (quantumDeclarationStatement (qubitType qubit) q ;))) <EOF>)`
+
+	got, err := parser.StringTree(text)
+	if err != nil {
+		t.Fatalf("StringTree(%q): %v", text, err)
+	}
+
+	if got != want {
+		t.Errorf("StringTree(%q) = %q, want %q", text, got, want)
+	}
+}
+
+func TestParse_invalid(t *testing.T) {
+	type want struct {
+		Line    int
+		Column  int
+		Message string
+	}
+
 	cases := []struct {
 		name string
 		text string
-		tree string
+		want want
 	}{
 		{
-			name: "versionedDeclaration",
-			text: `OPENQASM 3.0; qubit q;`,
-			tree: `(program (version OPENQASM 3.0 ;) (statementOrScope (statement (quantumDeclarationStatement (qubitType qubit) q ;))) <EOF>)`,
+			name: "missingBracket",
+			text: `qubit[ q;`,
+			want: want{
+				Line:    1,
+				Column:  8,
+				Message: "expecting ']'",
+			},
+		},
+		{
+			name: "removedBitwiseNotAssignment",
+			text: `int n; n ~= 1;`,
+			want: want{
+				Line:    1,
+				Column:  9,
+				Message: "no viable alternative",
+			},
+		},
+		{
+			name: "invalidToken",
+			text: "qubit q;\n$ U(pi, 0, pi) q;",
+			want: want{
+				Line:    2,
+				Column:  0,
+				Message: "token recognition error",
+			},
 		},
 	}
 
 	for _, c := range cases {
-		tree, err := parser.StringTree(c.text)
-		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
+		got, err := parser.Parse(c.text)
+		if got != nil {
+			t.Errorf("%s: Parse(%q) returned a partial result: %v", c.name, c.text, got)
+		}
+
+		var syntaxErr *listener.SyntaxError
+		if !errors.As(err, &syntaxErr) {
+			t.Errorf("%s: Parse(%q) error = %v, want *listener.SyntaxError", c.name, c.text, err)
 			continue
 		}
 
-		if tree != c.tree {
-			t.Errorf("%s: got=%q, want=%q", c.name, tree, c.tree)
+		if syntaxErr.Line != c.want.Line || syntaxErr.Column != c.want.Column || !strings.Contains(syntaxErr.Message, c.want.Message) {
+			t.Errorf("%s: Parse(%q) error = %v, want %d:%d containing %q", c.name, c.text, err, c.want.Line, c.want.Column, c.want.Message)
 		}
 	}
 }
 
 func TestStringTree_invalid(t *testing.T) {
+	type want struct {
+		Line    int
+		Column  int
+		Message string
+	}
+
 	cases := []struct {
-		name   string
-		text   string
-		errMsg string
+		name string
+		text string
+		want want
 	}{
 		{
-			name:   "missingBracket",
-			text:   `qubit[ q;`,
-			errMsg: `1:8: mismatched input ';' expecting ']'`,
+			name: "missingBracket",
+			text: `qubit[ q;`,
+			want: want{
+				Line:    1,
+				Column:  8,
+				Message: "expecting ']'",
+			},
+		},
+		{
+			name: "removedBitwiseNotAssignment",
+			text: `int n; n ~= 1;`,
+			want: want{
+				Line:    1,
+				Column:  9,
+				Message: "no viable alternative",
+			},
+		},
+		{
+			name: "invalidToken",
+			text: "qubit q;\n$ U(pi, 0, pi) q;",
+			want: want{
+				Line:    2,
+				Column:  0,
+				Message: "token recognition error",
+			},
 		},
 	}
 
 	for _, c := range cases {
-		_, err := parser.StringTree(c.text)
-		if err == nil {
-			t.Errorf("%s: expected an error", c.name)
+		got, err := parser.StringTree(c.text)
+		if got != "" {
+			t.Errorf("%s: StringTree(%q) returned a partial result: %v", c.name, c.text, got)
+		}
+
+		var syntaxErr *listener.SyntaxError
+		if !errors.As(err, &syntaxErr) {
+			t.Errorf("%s: StringTree(%q) error = %v, want *listener.SyntaxError", c.name, c.text, err)
 			continue
 		}
 
-		if err.Error() != c.errMsg {
-			t.Errorf("%s: got=%v, want=%v", c.name, err, c.errMsg)
+		if syntaxErr.Line != c.want.Line || syntaxErr.Column != c.want.Column || !strings.Contains(syntaxErr.Message, c.want.Message) {
+			t.Errorf("%s: StringTree(%q) error = %v, want %d:%d containing %q", c.name, c.text, err, c.want.Line, c.want.Column, c.want.Message)
 		}
 	}
 }

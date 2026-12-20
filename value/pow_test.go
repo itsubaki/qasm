@@ -35,7 +35,7 @@ func TestPow(t *testing.T) {
 
 	for _, c := range cases {
 		if got := value.Pow(c.a, c.r); got != c.want {
-			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
+			t.Errorf("%s: Pow(%d, %d) = %d, want %d", c.name, c.a, c.r, got, c.want)
 		}
 	}
 }
