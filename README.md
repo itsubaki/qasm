@@ -24,6 +24,8 @@ go install github.com/itsubaki/qasm@latest
 ```shell
 % qasm -help
 Usage of qasm:
+  -emit
+        Write the transformed circuit as OpenQASM instead of executing it
   -f string
         filepath
   -format
@@ -32,8 +34,12 @@ Usage of qasm:
         Automatically include stdgates.inc in REPL mode
   -lex
         Lex the input into a sequence of tokens
+  -lower
+        Resolve the circuit statically before execution or emission
   -max-qubits int
         Maximum number of qubits (0 or less for unlimited)
+  -optimize
+        Optimize the circuit before execution or emission
   -parse
         Parse the input and convert it into an AST (abstract syntax tree)
   -repl
@@ -51,13 +57,6 @@ Usage of qasm:
 ```
 
 ## Examples
-
-Format source from standard input or a file and write the result to standard output:
-
-```shell
-qasm -format < testdata/bell.qasm
-qasm -format -f testdata/bell.qasm
-```
 
 ```shell
 % qasm < testdata/bell.qasm

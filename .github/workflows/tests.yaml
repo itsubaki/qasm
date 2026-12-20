@@ -48,11 +48,15 @@ jobs:
         run: |
           make svg
 
-      - name: Shor's algorithm
+      - name: Emit (Optimize/Lower)
+        run: |
+          make emit
+
+      - name: Shor's Algorithm
         run: |
           make shor
 
-      - name: Grover's algorithm
+      - name: Grover's Algorithm
         run: |
           make grover
 

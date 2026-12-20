@@ -1,10 +1,14 @@
 package main_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	qasm "github.com/itsubaki/qasm"
+	"github.com/itsubaki/qasm/compiler"
+	"github.com/itsubaki/qasm/ir"
+	"github.com/itsubaki/qasm/lowering"
 )
 
 func TestRunREPL(t *testing.T) {
@@ -42,5 +46,132 @@ func TestRunREPL(t *testing.T) {
 		if got := out.String(); got != c.want {
 			t.Errorf("%s: got=%q, want=%q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestPrepare(t *testing.T) {
+	type want struct {
+		calls int
+		gates int
+		loops int
+	}
+
+	// The h calls cancel before lowering. Only after expanding the loop
+	// can the optimizer remove U(0, 0, 0).
+	cases := []struct {
+		name     string
+		optimize bool
+		lower    bool
+		want     want
+	}{
+		{
+			name:     "unchanged",
+			optimize: false,
+			lower:    false,
+			want: want{
+				calls: 2,
+				gates: 0,
+				loops: 1,
+			},
+		},
+		{
+			name:     "cancel h calls",
+			optimize: true,
+			lower:    false,
+			want: want{
+				calls: 0,
+				gates: 0,
+				loops: 1,
+			},
+		},
+		{
+			name:     "expand loop",
+			optimize: false,
+			lower:    true,
+			want: want{
+				calls: 0,
+				gates: 4,
+				loops: 0,
+			},
+		},
+		{
+			name:     "cancel calls and remove expanded identity",
+			optimize: true,
+			lower:    true,
+			want: want{
+				calls: 0,
+				gates: 1,
+				loops: 0,
+			},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			circuit, err := compiler.Compile(`
+				include "stdgates.inc";
+				qubit q;
+				h q;
+				h q;
+				for int i in [0:1] { U(i, 0, 0) q; }
+			`, compiler.WithFileIncludes(false))
+			if err != nil {
+				t.Fatalf("compiler.Compile: %v", err)
+			}
+
+			prepared, err := qasm.Prepare(circuit, c.optimize, c.lower)
+			if err != nil {
+				t.Fatalf("Prepare(optimize=%t, lower=%t): %v", c.optimize, c.lower, err)
+			}
+
+			var got want
+			for _, op := range prepared.Ops {
+				switch op.(type) {
+				case *ir.GateCall:
+					got.calls++
+				case *ir.Gate:
+					got.gates++
+				case *ir.For:
+					got.loops++
+				}
+			}
+
+			if got != c.want {
+				t.Errorf("Prepare(optimize=%t, lower=%t) operations = %+v, want %+v", c.optimize, c.lower, got, c.want)
+			}
+		})
+	}
+}
+
+func TestPrepare_dynamic(t *testing.T) {
+	cases := []struct {
+		name  string
+		lower bool
+		want  error
+	}{
+		{
+			name:  "preserve measurement feedback",
+			lower: false,
+			want:  nil,
+		},
+		{
+			name:  "reject static lowering of measurement feedback",
+			lower: true,
+			want:  lowering.ErrNotStatic,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			circuit, err := compiler.Compile("qubit q; bit b; b = measure q; if (b) { reset q; }")
+			if err != nil {
+				t.Fatalf("compiler.Compile: %v", err)
+			}
+
+			_, err = qasm.Prepare(circuit, true, c.lower)
+			if !errors.Is(err, c.want) {
+				t.Errorf("Prepare(optimize=true, lower=%t) error = %v, want %v", c.lower, err, c.want)
+			}
+		})
 	}
 }

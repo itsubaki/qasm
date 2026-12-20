@@ -1,3 +1,6 @@
 package main
 
-var RunREPL = repl
+var (
+	RunREPL = repl
+	Prepare = prepare
+)
