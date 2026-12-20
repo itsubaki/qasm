@@ -10,7 +10,6 @@ import (
 
 func ExampleAngle() {
 	a := angle.New(4, math.Pi)
-
 	fmt.Println(a.Radian())
 
 	fmt.Println("bits:", a.Bits)

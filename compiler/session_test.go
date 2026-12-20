@@ -65,6 +65,51 @@ func TestSession_Compile(t *testing.T) {
 	}
 }
 
+func TestSession_Compile_invalid(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+	}{
+		{
+			name: "undefined assignment",
+			text: `int temporary; missing = 1;`,
+		},
+		{
+			name: "unsupported version",
+			text: `OPENQASM 2.0;`,
+		},
+		{
+			name: "syntax error",
+			text: `int malformed = ;`,
+		},
+		{
+			name: "redeclared register",
+			text: `qubit q;`,
+		},
+		{
+			name: "redeclared function",
+			text: `def f(int x) -> int { return x; }`,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var session compiler.Session
+			if _, err := session.Compile(`int result; qubit q; def f(int x) -> int { return x; }`); err != nil {
+				t.Fatalf("session.Compile: %v", err)
+			}
+
+			if _, err := session.Compile(c.text); err == nil {
+				t.Errorf("Session.Compile(%q) returned nil error", c.text)
+			}
+
+			if _, err := session.Compile(`int temporary; result = f(1); U(0,0,0) q;`); err != nil {
+				t.Errorf("failed fragment changed the scope: %v", err)
+			}
+		})
+	}
+}
+
 func TestSession_Compile_withFileIncludes(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -199,51 +244,6 @@ func TestSession_Compile_invalidInclude(t *testing.T) {
 
 			if _, err := session.Compile(`int temporary; h q;`); err != nil {
 				t.Errorf("failed include changed session: %v", err)
-			}
-		})
-	}
-}
-
-func TestSession_Compile_invalid(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-	}{
-		{
-			name: "undefined assignment",
-			text: `int temporary; missing = 1;`,
-		},
-		{
-			name: "unsupported version",
-			text: `OPENQASM 2.0;`,
-		},
-		{
-			name: "syntax error",
-			text: `int malformed = ;`,
-		},
-		{
-			name: "redeclared register",
-			text: `qubit q;`,
-		},
-		{
-			name: "redeclared function",
-			text: `def f(int x) -> int { return x; }`,
-		},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			var session compiler.Session
-			if _, err := session.Compile(`int result; qubit q; def f(int x) -> int { return x; }`); err != nil {
-				t.Fatalf("session.Compile: %v", err)
-			}
-
-			if _, err := session.Compile(c.text); err == nil {
-				t.Errorf("Session.Compile(%q) returned nil error", c.text)
-			}
-
-			if _, err := session.Compile(`int temporary; result = f(1); U(0,0,0) q;`); err != nil {
-				t.Errorf("failed fragment changed the scope: %v", err)
 			}
 		})
 	}

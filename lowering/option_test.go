@@ -199,10 +199,6 @@ func TestWithMaxSteps_invalid(t *testing.T) {
 }
 
 func TestWithInputs(t *testing.T) {
-	text := `input float a; qubit q; U(a,0,0) q;`
-	inputs := map[string]any{
-		"a": math.Pi,
-	}
 	want := struct {
 		Params []float64
 		Inputs map[string]any
@@ -211,6 +207,11 @@ func TestWithInputs(t *testing.T) {
 		Inputs: map[string]any{
 			"a": math.Pi,
 		},
+	}
+
+	text := `input float a; qubit q; U(a,0,0) q;`
+	inputs := map[string]any{
+		"a": math.Pi,
 	}
 
 	circuit, err := compiler.Compile(text)
