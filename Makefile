@@ -16,6 +16,7 @@ update:
 	GOPROXY=direct go get github.com/itsubaki/q@HEAD
 	go get -u ./...
 	go mod tidy
+	pinact run -u
 
 antlr:
 	cd grammar && curl -s -O https://raw.githubusercontent.com/openqasm/openqasm/refs/heads/main/source/grammar/qasm3Lexer.g4
