@@ -58,13 +58,6 @@ Usage of qasm:
 
 ## Examples
 
-Format source from standard input or a file and write the result to standard output:
-
-```shell
-qasm -format < testdata/bell.qasm
-qasm -format -f testdata/bell.qasm
-```
-
 ```shell
 % qasm < testdata/bell.qasm
 [00] ( 0.7071 0.0000i): 0.5000
