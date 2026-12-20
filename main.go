@@ -98,16 +98,10 @@ func main() {
 			os.Exit(1)
 		}
 
-		layout, err := renderer.NewLayout(circuit)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-
 		config := renderer.DefaultConfig
 		config.Theme = renderer.Switch(strings.ToLower(theme))
 
-		diagram, err := renderer.Render(layout, config)
+		diagram, err := renderer.SVG(circuit, config)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

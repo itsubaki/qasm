@@ -7,11 +7,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/svg"
 )
 
 func ExampleSVG() {
-	diagram, err := svg.SVG(`include "stdgates.inc"; qubit q; h q;`, svg.DefaultConfig)
+	circuit, err := compiler.Compile(`include "stdgates.inc"; qubit q; h q;`)
+	if err != nil {
+		panic(err)
+	}
+
+	diagram, err := svg.SVG(circuit, svg.DefaultConfig)
 	if err != nil {
 		panic(err)
 	}
@@ -24,8 +30,12 @@ func ExampleSVG() {
 
 func TestSVG(t *testing.T) {
 	const text = `OPENQASM 3.0; include "stdgates.inc"; qubit[2] q; h q[0]; ctrl @ x q[0], q[1]; measure q;`
+	circuit, err := compiler.Compile(text)
+	if err != nil {
+		t.Fatalf("Compile(%q): %v", text, err)
+	}
 
-	diagram, err := svg.SVG(text, svg.DefaultConfig)
+	diagram, err := svg.SVG(circuit, svg.DefaultConfig)
 	if err != nil {
 		t.Fatalf("SVG(%q): %v", text, err)
 	}
@@ -64,7 +74,13 @@ func TestSVG_measurementAssignment(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		diagram, err := svg.SVG(c.text, svg.DefaultConfig)
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: unexpected error: %v", c.name, err)
+			continue
+		}
+
+		diagram, err := svg.SVG(circuit, svg.DefaultConfig)
 		if err != nil {
 			t.Errorf("%s: %s: unexpected error: %v", c.name, c.text, err)
 			continue
@@ -92,7 +108,12 @@ func TestSVG_invalid(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		if _, err := svg.SVG(c.text, svg.DefaultConfig); err == nil {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			continue
+		}
+
+		if _, err := svg.SVG(circuit, svg.DefaultConfig); err == nil {
 			t.Errorf("%s: expected an error", c.name)
 			continue
 		}
@@ -118,7 +139,13 @@ func TestSVG_negativeControl(t *testing.T) {
 		config := svg.DefaultConfig
 		config.Theme = c.theme
 
-		diagram, err := svg.SVG(`include "stdgates.inc"; qubit[3] q; ctrl @ negctrl @ x q[0], q[1], q[2];`, config)
+		circuit, err := compiler.Compile(`include "stdgates.inc"; qubit[3] q; ctrl @ negctrl @ x q[0], q[1], q[2];`)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+
+		diagram, err := svg.SVG(circuit, config)
 		if err != nil {
 			t.Errorf("%s: %v", c.name, err)
 			continue
@@ -210,7 +237,13 @@ func TestSVG_fixtures(t *testing.T) {
 			continue
 		}
 
-		diagram, err := svg.SVG(string(text), svg.DefaultConfig)
+		circuit, err := compiler.Compile(string(text))
+		if err != nil {
+			t.Errorf("%s: %s: compile: %v", c.name, c.file, err)
+			continue
+		}
+
+		diagram, err := svg.SVG(circuit, svg.DefaultConfig)
 		if err != nil {
 			t.Errorf("%s: %s: render SVG: %v", c.name, c.file, err)
 			continue
@@ -236,7 +269,12 @@ func TestSVG_measurementCoordinates(t *testing.T) {
 	const text = `bit c; qubit q; measure q -> c; qubit r;`
 	const want = "126,154 122,148 130,148"
 
-	diagram, err := svg.SVG(text, svg.DefaultConfig)
+	circuit, err := compiler.Compile(text)
+	if err != nil {
+		t.Fatalf("Compile(%q): %v", text, err)
+	}
+
+	diagram, err := svg.SVG(circuit, svg.DefaultConfig)
 	if err != nil {
 		t.Fatalf("SVG(%q): %v", text, err)
 	}
@@ -319,7 +357,13 @@ func TestSVG_elements(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		diagram, err := svg.SVG(c.text, svg.DefaultConfig)
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: unexpected error: %v", c.name, err)
+			continue
+		}
+
+		diagram, err := svg.SVG(circuit, svg.DefaultConfig)
 		if err != nil {
 			t.Errorf("%s: unexpected error: %v", c.name, err)
 			continue

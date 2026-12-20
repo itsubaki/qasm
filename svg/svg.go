@@ -1,13 +1,8 @@
 package svg
 
-import "github.com/itsubaki/qasm/compiler"
+import "github.com/itsubaki/qasm/ir"
 
-func SVG(text string, config Config) (string, error) {
-	circuit, err := compiler.Compile(text)
-	if err != nil {
-		return "", err
-	}
-
+func SVG(circuit *ir.Circuit, config Config) (string, error) {
 	layout, err := NewLayout(circuit)
 	if err != nil {
 		return "", err
