@@ -578,7 +578,6 @@ func TestFormatter_Format(t *testing.T) {
 
 		f := formatter.New(stream)
 		antlr.ParseTreeWalkerDefault.Walk(f, tree)
-
 		if got := f.Format(); got != c.want {
 			t.Errorf("%s: got=%q, want=%q", c.name, got, c.want)
 		}

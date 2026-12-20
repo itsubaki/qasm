@@ -47,6 +47,7 @@ func TestNewLayout(t *testing.T) {
 				measure ancilla -> flag;
 				measure q -> c;
 			`
+
 	want := struct {
 		Labels       []string
 		Measurements []ir.Measurement
@@ -211,6 +212,7 @@ func TestNewLayout_layers(t *testing.T) {
 				h q[2];
 				measure q[0] -> c[0]; measure q[1] -> c[1];
 			`
+
 	want := struct {
 		OpsPerLayer  []int
 		ControlWires []int
@@ -425,10 +427,7 @@ func TestNewLayout_resolved(t *testing.T) {
 
 func TestNewLayout_scopeAndEnd(t *testing.T) {
 	text := `include "stdgates.inc"; qubit q; { qubit q; x q; } h q; end; x q;`
-	want := [][]ir.Qubit{
-		{1},
-		{0},
-	}
+	want := [][]ir.Qubit{{1}, {0}}
 
 	circuit, err := compiler.Compile(text)
 	if err != nil {
@@ -589,7 +588,6 @@ func TestNewLayout_invalid(t *testing.T) {
 
 func TestNewLayout_invalidCircuit(t *testing.T) {
 	want := "nil circuit"
-
 	if _, err := svg.NewLayout(nil); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("error=%v, want containing %q", err, want)
 	}

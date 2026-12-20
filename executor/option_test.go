@@ -248,8 +248,7 @@ func TestWithMaxFractionalPowerQubits(t *testing.T) {
 
 	for _, c := range cases {
 		// Only two of the three allocated qubits participate in the power.
-		circuit, err := compiler.Compile(fmt.Sprintf(`gate g a,b { U(pi,0,pi) a; U(pi,0,pi) b; }
-			qubit[3] q; pow(%s) @ g q[0],q[1];`, c.power))
+		circuit, err := compiler.Compile(fmt.Sprintf(`gate g a,b { U(pi,0,pi) a; U(pi,0,pi) b; } qubit[3] q; pow(%s) @ g q[0],q[1];`, c.power))
 		if err != nil {
 			t.Errorf("%s: compile: %v", c.name, err)
 			continue
@@ -289,8 +288,7 @@ func TestWithMaxFractionalPowerQubits_invalid(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		circuit, err := compiler.Compile(`gate g a,b { U(pi,0,pi) a; U(pi,0,pi) b; }
-			qubit[3] q; pow(0.5) @ g q[0],q[1];`)
+		circuit, err := compiler.Compile(`gate g a,b { U(pi,0,pi) a; U(pi,0,pi) b; } qubit[3] q; pow(0.5) @ g q[0],q[1];`)
 		if err != nil {
 			t.Errorf("%s: compile: %v", c.name, err)
 			continue

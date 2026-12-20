@@ -61,6 +61,7 @@ func TestOptimize_sharedScopes(t *testing.T) {
 			},
 		},
 	}
+
 	want := int64(6)
 
 	before, err := ir.Clone(circuit)

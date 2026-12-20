@@ -226,18 +226,18 @@ func FuzzPow(f *testing.F) {
 		f.Add(c.p, c.theta, c.phi, c.lambda)
 	}
 
-	isValid := func(v ...float64) bool {
+	isInvalid := func(v ...float64) bool {
 		for _, f := range v {
 			if math.IsNaN(f) || math.IsInf(f, 0) {
-				return false
+				return true
 			}
 		}
 
-		return true
+		return false
 	}
 
 	f.Fuzz(func(t *testing.T, p, theta, phi, lambda float64) {
-		if !isValid(p, theta, phi, lambda) {
+		if isInvalid(p, theta, phi, lambda) {
 			return
 		}
 
@@ -250,6 +250,7 @@ func FuzzPow(f *testing.F) {
 		phi = math.Mod(phi, 2*math.Pi)
 		lambda = math.Mod(lambda, 2*math.Pi)
 		u := gate.U(theta, phi, lambda)
+
 		up, err := executor.Pow(u, p)
 		if err != nil {
 			t.Errorf("Pow(%v, %v): %v", u, p, err)
@@ -262,9 +263,7 @@ func FuzzPow(f *testing.F) {
 			return
 		}
 
-		if !up.
-			MatMul(inverse).
-			Equal(matrix.Identity(2)) {
+		if !up.MatMul(inverse).Equal(matrix.Identity(2)) {
 			t.Errorf("p=%v, theta=%v, phi=%v, lambda=%v", p, theta, phi, lambda)
 		}
 	})

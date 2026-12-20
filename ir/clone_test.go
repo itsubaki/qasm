@@ -176,7 +176,6 @@ func TestClone(t *testing.T) {
 		}
 
 		c.mutate(cloned)
-
 		if !ir.Equal(c.circuit, c.want) {
 			t.Errorf("%s: mutating clone changed source", c.name)
 		}
@@ -363,7 +362,6 @@ func TestClone_cycles(t *testing.T) {
 		}
 
 		cloned, err := ir.Clone(source)
-
 		if err != nil {
 			t.Errorf("%s: ir.Clone: %v", c.name, err)
 			continue

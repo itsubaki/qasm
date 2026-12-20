@@ -176,13 +176,12 @@ func TestCloneSession(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var compiled compiler.Session
-			session := executor.NewSession()
-
 			setup, err := compiled.Compile(c.first)
 			if err != nil {
 				t.Fatalf("compile setup: %v", err)
 			}
 
+			session := executor.NewSession()
 			initial, err := session.Execute(setup)
 			if err != nil {
 				t.Fatalf("setup: %v", err)

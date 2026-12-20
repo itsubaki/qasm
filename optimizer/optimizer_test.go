@@ -131,7 +131,6 @@ func TestOptimizeWith(t *testing.T) {
 
 	for _, c := range cases {
 		circuit := &ir.Circuit{}
-
 		got, err := optimizer.OptimizeWith(circuit, c.funcs)
 		if c.want.Err == "" && err != nil || c.want.Err != "" && (err == nil || !strings.Contains(err.Error(), c.want.Err)) {
 			t.Errorf("%s: err=%v, want=%s", c.name, err, c.want.Err)

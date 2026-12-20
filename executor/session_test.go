@@ -53,6 +53,7 @@ func TestSession_Execute(t *testing.T) {
 		`def add(int x) -> int { n += x; return n; } int result = add(2);`,
 		`result = add(3);`,
 	}
+
 	want := struct {
 		Variables map[string]any
 		Clbits    map[string][]bool
@@ -69,9 +70,9 @@ func TestSession_Execute(t *testing.T) {
 		},
 	}
 
-	var compiled compiler.Session
 	session := executor.NewSession(executor.WithRand(func() float64 { return 0.4 }))
 
+	var compiled compiler.Session
 	for _, text := range texts {
 		circuit, err := compiled.Compile(text)
 		if err != nil {
@@ -99,6 +100,7 @@ func TestSession_Execute(t *testing.T) {
 func TestSession_Execute_snapshot(t *testing.T) {
 	firstText := `include "stdgates.inc"; int n=1; qubit[2] q; h q[0];`
 	secondText := `cx q[0],q[1]; bit[2] b = measure q; n=2;`
+
 	want := struct {
 		Variables  map[string]any
 		Amplitudes []complex128
@@ -114,9 +116,9 @@ func TestSession_Execute_snapshot(t *testing.T) {
 		},
 	}
 
-	var compiled compiler.Session
 	session := executor.NewSession(executor.WithRand(func() float64 { return 0.4 }))
 
+	var compiled compiler.Session
 	setup, err := compiled.Compile(firstText)
 	if err != nil {
 		t.Fatalf("compile first: %v", err)
@@ -243,9 +245,9 @@ func TestSession_Execute_invalidFragment(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var compiled compiler.Session
 			session := executor.NewSession(executor.WithMaxQubits(3))
 
+			var compiled compiler.Session
 			setup, err := compiled.Compile(`
    include "stdgates.inc"; qubit q; bit[2] b = "10";
    array[int,2] a = {1,2}; int n = 1;
@@ -362,9 +364,9 @@ func TestSession_Execute_invalidLimits(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var compiled compiler.Session
 			session := executor.NewSession(c.options...)
 
+			var compiled compiler.Session
 			for i, text := range c.texts {
 				circuit, err := compiled.Compile(text)
 				if err != nil {
@@ -575,9 +577,7 @@ func TestResult_Index_resolved(t *testing.T) {
 			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want.Index)
 		}
 
-		states := result.Q.Qubit().
-			State(result.Index()...)
-
+		states := result.Q.Qubit().State(result.Index()...)
 		if len(states) != 1 {
 			t.Errorf("%s: got %d states, want 1", c.name, len(states))
 			continue

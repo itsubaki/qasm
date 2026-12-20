@@ -268,10 +268,6 @@ func TestSession_Compile_checkpoint(t *testing.T) {
 }
 
 func TestSession_Retain(t *testing.T) {
-	names := []string{
-		"n",
-		"g",
-	}
 	text := `int unexecuted; qubit q; g q; float f = sin(pi/2); n = 2;`
 
 	var session compiler.Session
@@ -281,7 +277,7 @@ func TestSession_Retain(t *testing.T) {
 	}
 
 	checkpoint := session
-	session.Retain(names)
+	session.Retain([]string{"n", "g"})
 	if _, err := session.Compile(text); err != nil {
 		t.Errorf("session.Compile: %v", err)
 	}

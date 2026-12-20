@@ -38,9 +38,7 @@ func ExampleValue_Positive() {
 
 func ExampleValue_Div() {
 	a, b := value.New(1), value.New(0)
-
 	_, err := a.Div(b)
-
 	fmt.Println(err)
 
 	// Output:
@@ -228,7 +226,6 @@ func TestValue_Add(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		v, err := a.Add(b)
 		if err != nil {
 			t.Errorf("%s: Value(%v).Add(%v): %v", c.name, c.a, c.b, err)
@@ -261,7 +258,6 @@ func TestValue_Add_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		if _, err := a.Add(b); err == nil {
 			t.Errorf("%s: Value(%v).Add(%v) returned nil error", c.name, c.a, c.b)
 		}
@@ -303,7 +299,6 @@ func TestValue_Sub(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		v, err := a.Sub(b)
 		if err != nil {
 			t.Errorf("%s: Value(%v).Sub(%v): %v", c.name, c.a, c.b, err)
@@ -336,7 +331,6 @@ func TestValue_Sub_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		if _, err := a.Sub(b); err == nil {
 			t.Errorf("%s: Value(%v).Sub(%v) returned nil error", c.name, c.a, c.b)
 		}
@@ -378,7 +372,6 @@ func TestValue_Mul(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		v, err := a.Mul(b)
 		if err != nil {
 			t.Errorf("%s: Value(%v).Mul(%v): %v", c.name, c.a, c.b, err)
@@ -411,7 +404,6 @@ func TestValue_Mul_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		if _, err := a.Mul(b); err == nil {
 			t.Errorf("%s: Value(%v).Mul(%v) returned nil error", c.name, c.a, c.b)
 		}
@@ -477,7 +469,6 @@ func TestValue_Div(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		v, err := a.Div(b)
 		if err != nil {
 			t.Errorf("%s: Value(%v).Div(%v): %v", c.name, c.a, c.b, err)
@@ -547,7 +538,6 @@ func TestValue_Div_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		if _, err := a.Div(b); err == nil {
 			t.Errorf("%s: Value(%v).Div(%v) returned nil error", c.name, c.a, c.b)
 		}
@@ -583,7 +573,6 @@ func TestValue_Mod(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		v, err := a.Mod(b)
 		if err != nil {
 			t.Errorf("%s: Value(%v).Mod(%v): %v", c.name, c.a, c.b, err)
@@ -646,7 +635,6 @@ func TestValue_Mod_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		if _, err := a.Mod(b); err == nil {
 			t.Errorf("%s: Value(%v).Mod(%v) returned nil error", c.name, c.a, c.b)
 		}
@@ -682,7 +670,6 @@ func TestValue_Pow(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		v, err := a.Pow(b)
 		if err != nil {
 			t.Errorf("%s: Value(%v).Pow(%v): %v", c.name, c.a, c.b, err)
@@ -715,7 +702,6 @@ func TestValue_Pow_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		if _, err := a.Pow(b); err == nil {
 			t.Errorf("%s: Value(%v).Pow(%v) returned nil error", c.name, c.a, c.b)
 		}
@@ -751,7 +737,6 @@ func TestValue_Eq(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		got, err := a.Eq(b)
 		if err != nil {
 			t.Errorf("%s: Value(%v).Eq(%v): %v", c.name, c.a, c.b, err)
@@ -784,7 +769,6 @@ func TestValue_Eq_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		if _, err := a.Eq(b); err == nil {
 			t.Errorf("%s: Value(%v).Eq(%v) returned nil error", c.name, c.a, c.b)
 		}
@@ -832,7 +816,6 @@ func TestValue_NotEq(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		v, err := a.NotEq(b)
 		if err != nil {
 			t.Errorf("%s: Value(%v).NotEq(%v): %v", c.name, c.a, c.b, err)
@@ -865,7 +848,6 @@ func TestValue_NotEq_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		if _, err := a.NotEq(b); err == nil {
 			t.Errorf("%s: Value(%v).NotEq(%v) returned nil error", c.name, c.a, c.b)
 		}
@@ -919,7 +901,6 @@ func TestValue_LessThan(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		v, err := a.LessThan(b)
 		if err != nil {
 			t.Errorf("%s: Value(%v).LessThan(%v): %v", c.name, c.a, c.b, err)
@@ -952,7 +933,6 @@ func TestValue_LessThan_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		if _, err := a.LessThan(b); err == nil {
 			t.Errorf("%s: Value(%v).LessThan(%v) returned nil error", c.name, c.a, c.b)
 		}
@@ -1006,7 +986,6 @@ func TestValue_LessThanOrEqual(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		v, err := a.LessThanOrEqual(b)
 		if err != nil {
 			t.Errorf("%s: Value(%v).LessThanOrEqual(%v): %v", c.name, c.a, c.b, err)
@@ -1039,7 +1018,6 @@ func TestValue_LessThanOrEqual_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		if _, err := a.LessThanOrEqual(b); err == nil {
 			t.Errorf("%s: Value(%v).LessThanOrEqual(%v) returned nil error", c.name, c.a, c.b)
 		}
@@ -1091,7 +1069,6 @@ func TestValue_GreaterThan(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		v, err := a.GreaterThan(b)
 		if err != nil {
 			t.Errorf("%s: Value(%v).GreaterThan(%v): %v", c.name, c.a, c.b, err)
@@ -1124,7 +1101,6 @@ func TestValue_GreaterThan_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		if _, err := a.GreaterThan(b); err == nil {
 			t.Errorf("%s: Value(%v).GreaterThan(%v) returned nil error", c.name, c.a, c.b)
 		}
@@ -1178,7 +1154,6 @@ func TestValue_GreaterThanOrEqual(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		v, err := a.GreaterThanOrEqual(b)
 		if err != nil {
 			t.Errorf("%s: Value(%v).GreaterThanOrEqual(%v): %v", c.name, c.a, c.b, err)
@@ -1211,7 +1186,6 @@ func TestValue_GreaterThanOrEqual_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-
 		if _, err := a.GreaterThanOrEqual(b); err == nil {
 			t.Errorf("%s: Value(%v).GreaterThanOrEqual(%v) returned nil error", c.name, c.a, c.b)
 		}
