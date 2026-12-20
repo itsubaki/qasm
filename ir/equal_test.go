@@ -188,26 +188,6 @@ func TestEqual(t *testing.T) {
 				},
 			},
 		},
-	}
-
-	for _, c := range cases {
-		if got := ir.Equal(c.a, c.b); got != c.want {
-			t.Errorf("%s: Equal(a, b) = %v, want %v", c.name, got, c.want)
-		}
-
-		if got := ir.Equal(c.b, c.a); got != c.want {
-			t.Errorf("%s: Equal(b, a) = %v, want %v", c.name, got, c.want)
-		}
-	}
-}
-
-func TestEqual_nested(t *testing.T) {
-	cases := []struct {
-		name string
-		a    *ir.Circuit
-		b    *ir.Circuit
-		want bool
-	}{
 		{
 			name: "sharedAndIndependentNodes",
 			a: func() *ir.Circuit {
@@ -288,22 +268,6 @@ func TestEqual_nested(t *testing.T) {
 			},
 			want: false,
 		},
-	}
-
-	for _, c := range cases {
-		if got := ir.Equal(c.a, c.b); got != c.want {
-			t.Errorf("%s: Equal(a, b) = %v, want %v", c.name, got, c.want)
-		}
-	}
-}
-
-func TestEqual_cycles(t *testing.T) {
-	cases := []struct {
-		name string
-		a    *ir.Circuit
-		b    *ir.Circuit
-		want bool
-	}{
 		{
 			name: "matching",
 			a: func() *ir.Circuit {
@@ -357,6 +321,10 @@ func TestEqual_cycles(t *testing.T) {
 	for _, c := range cases {
 		if got := ir.Equal(c.a, c.b); got != c.want {
 			t.Errorf("%s: Equal(a, b) = %v, want %v", c.name, got, c.want)
+		}
+
+		if got := ir.Equal(c.b, c.a); got != c.want {
+			t.Errorf("%s: Equal(b, a) = %v, want %v", c.name, got, c.want)
 		}
 	}
 }

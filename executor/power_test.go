@@ -27,36 +27,43 @@ func ExamplePow() {
 
 func TestPow(t *testing.T) {
 	cases := []struct {
+		name string
 		in   *matrix.Matrix
 		p    float64
 		want *matrix.Matrix
 	}{
 		{
+			name: "identityExponent",
 			in:   gate.X(),
 			p:    1,
 			want: gate.X(),
 		},
 		{
+			name: "squaredX",
 			in:   gate.X(),
 			p:    2,
 			want: gate.I(),
 		},
 		{
+			name: "inverseT",
 			in:   gate.T(),
 			p:    -1,
 			want: gate.T().Dagger(),
 		},
 		{
+			name: "zeroExponent",
 			in:   gate.X(),
 			p:    0,
 			want: gate.I(),
 		},
 		{
+			name: "zeroExponentU",
 			in:   gate.U(0.7, 0.3, 1.1),
 			p:    0,
 			want: gate.I(),
 		},
 		{
+			name: "squareRootX",
 			// sqrt(X)
 			in: gate.X(),
 			p:  0.5,
@@ -72,6 +79,7 @@ func TestPow(t *testing.T) {
 			),
 		},
 		{
+			name: "negativeIdentity",
 			// -I
 			in:   matrix.Identity(2).Mul(complex(-1, 0)),
 			p:    2,
@@ -82,71 +90,82 @@ func TestPow(t *testing.T) {
 	for _, c := range cases {
 		got, err := executor.Pow(c.in, c.p)
 		if err != nil {
-			t.Errorf("Pow(%v, %v): %v", c.in, c.p, err)
+			t.Errorf("%s: Pow(%v, %v): %v", c.name, c.in, c.p, err)
 			continue
 		}
 
 		if !got.Equal(c.want) {
-			t.Errorf("Pow(%v, %v) = %v, want %v", c.in, c.p, got, c.want)
+			t.Errorf("%s: Pow(%v, %v) = %v, want %v", c.name, c.in, c.p, got, c.want)
 		}
 	}
 }
 
 func TestPow_compose(t *testing.T) {
 	cases := []struct {
-		in *matrix.Matrix
-		a  float64
-		b  float64
+		name string
+		in   *matrix.Matrix
+		a    float64
+		b    float64
 	}{
 		{
-			in: gate.X(),
-			a:  0.5,
-			b:  0.5,
+			name: "twoHalfX",
+			in:   gate.X(),
+			a:    0.5,
+			b:    0.5,
 		},
 		{
-			in: gate.H(),
-			a:  0.3,
-			b:  0.7,
+			name: "fractionalHadamard",
+			in:   gate.H(),
+			a:    0.3,
+			b:    0.7,
 		},
 		{
-			in: gate.U(0.7, 0.3, 1.1),
-			a:  0.25,
-			b:  0.75,
+			name: "quarterU",
+			in:   gate.U(0.7, 0.3, 1.1),
+			a:    0.25,
+			b:    0.75,
 		},
 		{
-			in: gate.U(1.2, 2.0, 0.5),
-			a:  0.6,
-			b:  0.2,
+			name: "fractionalU",
+			in:   gate.U(1.2, 2.0, 0.5),
+			a:    0.6,
+			b:    0.2,
 		},
 		{
-			in: gate.U(1e-10, 0, 0),
-			a:  0.5,
-			b:  0.5,
+			name: "nearIdentity",
+			in:   gate.U(1e-10, 0, 0),
+			a:    0.5,
+			b:    0.5,
 		},
 		{
-			in: gate.U(math.Pi-1e-10, 0, 0),
-			a:  0.3,
-			b:  0.7,
+			name: "nearPi",
+			in:   gate.U(math.Pi-1e-10, 0, 0),
+			a:    0.3,
+			b:    0.7,
 		},
 		{
-			in: gate.U(0.9, 0.2, 1.3),
-			a:  0.5,
-			b:  -0.5,
+			name: "oppositeU",
+			in:   gate.U(0.9, 0.2, 1.3),
+			a:    0.5,
+			b:    -0.5,
 		},
 		{
-			in: gate.U(0.8, math.Pi, math.Pi),
-			a:  0.49,
-			b:  0.51,
+			name: "nearHalfU",
+			in:   gate.U(0.8, math.Pi, math.Pi),
+			a:    0.49,
+			b:    0.51,
 		},
 		{
-			in: gate.X(),
-			a:  0.5,
-			b:  -0.5,
+			name: "oppositeX",
+			in:   gate.X(),
+			a:    0.5,
+			b:    -0.5,
 		},
 		{
-			in: gate.H(),
-			a:  0.5,
-			b:  -0.5,
+			name: "oppositeHadamard",
+			in:   gate.H(),
+			a:    0.5,
+			b:    -0.5,
 		},
 	}
 
@@ -154,24 +173,24 @@ func TestPow_compose(t *testing.T) {
 		// U^a * U^b = U^(a+b)
 		a, err := executor.Pow(c.in, c.a)
 		if err != nil {
-			t.Errorf("Pow(%v, %v): %v", c.in, c.a, err)
+			t.Errorf("%s: Pow(%v, %v): %v", c.name, c.in, c.a, err)
 			continue
 		}
 
 		b, err := executor.Pow(c.in, c.b)
 		if err != nil {
-			t.Errorf("Pow(%v, %v): %v", c.in, c.b, err)
+			t.Errorf("%s: Pow(%v, %v): %v", c.name, c.in, c.b, err)
 			continue
 		}
 
 		ab, err := executor.Pow(c.in, c.a+c.b)
 		if err != nil {
-			t.Errorf("Pow(%v, %v): %v", c.in, c.a+c.b, err)
+			t.Errorf("%s: Pow(%v, %v): %v", c.name, c.in, c.a+c.b, err)
 			continue
 		}
 
 		if got := a.MatMul(b); !got.Equal(ab) {
-			t.Errorf("Pow(%v, %v) * Pow(%v, %v) = %v, want %v", c.in, c.a, c.in, c.b, got, ab)
+			t.Errorf("%s: Pow(%v, %v) * Pow(%v, %v) = %v, want %v", c.name, c.in, c.a, c.in, c.b, got, ab)
 		}
 	}
 }

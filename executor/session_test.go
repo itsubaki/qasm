@@ -149,54 +149,24 @@ func TestSession_snapshot(t *testing.T) {
 }
 
 func TestSession_invalidFragment(t *testing.T) {
-	type testCase struct {
-		name                    string
-		text                    string
-		wantVariables           map[string]any
-		wantClbits              map[string][]bool
-		wantAmplitudes          []complex128
-		wantRecoveredVariables  map[string]any
-		wantRecoveredClbits     map[string][]bool
-		wantRecoveredAmplitudes []complex128
+	cases := []fragmentCase{
+		prepareFragmentCase(fragmentCase{
+			name: "function side effects",
+			text: `f(a); int fail = 1/0;`,
+		}),
+		prepareFragmentCase(fragmentCase{
+			name: "qubit limit",
+			text: `let alias = q; qubit[3] tooMany;`,
+		}),
+		prepareFragmentCase(fragmentCase{
+			name: "gate and register declarations",
+			text: `gate temporary a { x a; } qubit temporaryQ; int fail = 1/0;`,
+		}),
+		prepareFragmentCase(fragmentCase{
+			name: "function declaration",
+			text: `def temporary() -> int { return 1; } n = 1/0;`,
+		}),
 	}
-
-	cases := func() []testCase {
-		cases := []testCase{
-			{
-				name: "function side effects",
-				text: `f(a); int fail = 1/0;`,
-			},
-			{
-				name: "qubit limit",
-				text: `let alias = q; qubit[3] tooMany;`,
-			},
-			{
-				name: "gate and register declarations",
-				text: `gate temporary a { x a; } qubit temporaryQ; int fail = 1/0;`,
-			},
-			{
-				name: "function declaration",
-				text: `def temporary() -> int { return 1; } n = 1/0;`,
-			},
-		}
-
-		for i := range cases {
-			cases[i].wantVariables = map[string]any{
-				"a": []any{int64(1), int64(2)},
-				"n": int64(1),
-			}
-			cases[i].wantClbits = map[string][]bool{"b": {true, false}}
-			cases[i].wantAmplitudes = []complex128{1, 0}
-			cases[i].wantRecoveredVariables = map[string]any{
-				"a": []any{int64(2), int64(2)},
-				"n": int64(2),
-			}
-			cases[i].wantRecoveredClbits = map[string][]bool{"b": {false, false}}
-			cases[i].wantRecoveredAmplitudes = []complex128{1, 0, 0, 0}
-		}
-
-		return cases
-	}()
 
 	for _, c := range cases {
 		var compiled compiler.Session
@@ -488,7 +458,8 @@ func TestResultIndex_resolved(t *testing.T) {
 			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
 		}
 
-		states := result.Q.Qubit().State(result.Index()...)
+		states := result.Q.Qubit().
+			State(result.Index()...)
 
 		if len(states) != 1 {
 			t.Errorf("%s: got %d states, want 1", c.name, len(states))
@@ -516,4 +487,32 @@ func executeFragment(compiled *compiler.Session, session *executor.Session, text
 	next.Retain(result.Names)
 	*compiled = next
 	return result, nil
+}
+
+type fragmentCase struct {
+	name                    string
+	text                    string
+	wantVariables           map[string]any
+	wantClbits              map[string][]bool
+	wantAmplitudes          []complex128
+	wantRecoveredVariables  map[string]any
+	wantRecoveredClbits     map[string][]bool
+	wantRecoveredAmplitudes []complex128
+}
+
+func prepareFragmentCase(c fragmentCase) fragmentCase {
+	c.wantVariables = map[string]any{
+		"a": []any{int64(1), int64(2)},
+		"n": int64(1),
+	}
+	c.wantClbits = map[string][]bool{"b": {true, false}}
+	c.wantAmplitudes = []complex128{1, 0}
+	c.wantRecoveredVariables = map[string]any{
+		"a": []any{int64(2), int64(2)},
+		"n": int64(2),
+	}
+	c.wantRecoveredClbits = map[string][]bool{"b": {false, false}}
+	c.wantRecoveredAmplitudes = []complex128{1, 0, 0, 0}
+
+	return c
 }

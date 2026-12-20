@@ -85,47 +85,6 @@ func TestFoldConstants(t *testing.T) {
 			name:   "bitstring",
 			source: `bit[2] n = "01";`,
 		},
-	}
-
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.source)
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-
-		changed, err := optimizer.FoldConstants(circuit)
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-
-		if changed != c.changed {
-			t.Errorf("%s: changed=%v, want=%v", c.name, changed, c.changed)
-		}
-
-		if c.want != nil {
-			if got, ok := circuit.Ops[0].(*ir.Declaration).Value.(*ir.Literal); !ok || !reflect.DeepEqual(got.Value, c.want) {
-				t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
-			}
-		}
-
-		again, err := optimizer.FoldConstants(circuit)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if again {
-			t.Errorf("%s: second fold changed the circuit", c.name)
-		}
-	}
-}
-
-func TestFoldConstants_invalid(t *testing.T) {
-	cases := []struct {
-		name    string
-		source  string
-		want    any
-		changed bool
-	}{
 		{
 			name:   "divisionByZero",
 			source: `int n = 1 / 0;`,

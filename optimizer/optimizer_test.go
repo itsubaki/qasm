@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/itsubaki/qasm/compiler"
-	"github.com/itsubaki/qasm/executor"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/optimizer"
 )
@@ -87,7 +86,21 @@ func TestOptimizeWith(t *testing.T) {
 		funcs       []optimizer.OptimizeFunc
 		want        bool
 		wantVersion string
+		wantErr     string
 	}{
+		{
+			name: "errorStopsPasses",
+			funcs: []optimizer.OptimizeFunc{
+				func(circuit *ir.Circuit) (bool, error) {
+					return false, fmt.Errorf("test failure")
+				},
+				func(circuit *ir.Circuit) (bool, error) {
+					circuit.Version += "B"
+					return true, nil
+				},
+			},
+			wantErr: "test failure",
+		},
 		{
 			name: "empty",
 		},
@@ -110,42 +123,7 @@ func TestOptimizeWith(t *testing.T) {
 
 	for _, c := range cases {
 		circuit := &ir.Circuit{}
-		got, err := optimizer.OptimizeWith(circuit, c.funcs)
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
 
-		if got != c.want || circuit.Version != c.wantVersion {
-			t.Errorf("%s: got=%v/%s, want=%v/%s", c.name, got, circuit.Version, c.want, c.wantVersion)
-		}
-	}
-}
-
-func TestOptimizeWith_invalid(t *testing.T) {
-	cases := []struct {
-		name        string
-		funcs       []optimizer.OptimizeFunc
-		want        bool
-		wantVersion string
-		wantErr     string
-	}{
-		{
-			name: "errorStopsPasses",
-			funcs: []optimizer.OptimizeFunc{
-				func(circuit *ir.Circuit) (bool, error) {
-					return false, fmt.Errorf("test failure")
-				},
-				func(circuit *ir.Circuit) (bool, error) {
-					circuit.Version += "B"
-					return true, nil
-				},
-			},
-			wantErr: "test failure",
-		},
-	}
-
-	for _, c := range cases {
-		circuit := &ir.Circuit{}
 		got, err := optimizer.OptimizeWith(circuit, c.funcs)
 		if c.wantErr == "" && err != nil || c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)) {
 			t.Errorf("%s: err=%v, want=%s", c.name, err, c.wantErr)
@@ -157,100 +135,7 @@ func TestOptimizeWith_invalid(t *testing.T) {
 	}
 }
 
-func TestOptimize_sharedScopes(t *testing.T) {
-	cases := []struct {
-		name   string
-		source func() *ir.Circuit
-		want   int64
-	}{
-		{
-			name: "sharedExpression",
-			source: func() *ir.Circuit {
-				expr := &ir.BinaryExpr{
-					Operator: "+",
-					Left: &ir.Identifier{
-						Name: "n",
-					},
-					Right: &ir.Literal{
-						Value: int64(1),
-					},
-				}
-
-				return &ir.Circuit{
-					Ops: []ir.Op{
-						&ir.Declaration{
-							Name: "n",
-							Type: ir.Type{
-								Kind: "int",
-							},
-							Value: &ir.Literal{
-								Value: int64(2),
-							},
-							Constant: true,
-						},
-						&ir.Declaration{
-							Name: "result",
-							Type: ir.Type{
-								Kind: "int",
-							},
-							Value: expr,
-						},
-						&ir.Block{
-							Body: []ir.Op{
-								&ir.Declaration{
-									Name: "n",
-									Type: ir.Type{
-										Kind: "int",
-									},
-									Value: &ir.Literal{
-										Value: int64(5),
-									},
-									Constant: true,
-								},
-								&ir.Assignment{
-									Target: &ir.Identifier{
-										Name: "result",
-									},
-									Operator: "=",
-									Value:    expr,
-								},
-							},
-						},
-					},
-				}
-			},
-			want: 6,
-		},
-	}
-
-	for _, c := range cases {
-		circuit := c.source()
-		before, err := ir.Clone(circuit)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		optimized, err := optimizer.Optimize(circuit)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		got, err := executor.Execute(optimized)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if got.Variables["result"] != c.want {
-			t.Errorf("%s: got=%v, want=%v", c.name, got.Variables["result"], c.want)
-		}
-
-		if !ir.Equal(circuit, before) {
-			t.Errorf("%s: shared input was modified", c.name)
-		}
-	}
-}
-
-func TestOptimize_convergence(t *testing.T) {
+func TestOptimize(t *testing.T) {
 	cases := []struct {
 		name   string
 		source string

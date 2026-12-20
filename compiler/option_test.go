@@ -11,20 +11,21 @@ import (
 )
 
 func ExampleWithFileIncludes() {
-	_, err := compiler.Compile(
+	if _, err := compiler.Compile(
 		`include "stdgates.inc"; qubit q; h q;`,
 		compiler.WithFileIncludes(false),
-	)
-	fmt.Println(err)
+	); err != nil {
+		panic(err)
+	}
 
-	_, err = compiler.Compile(
+	if _, err := compiler.Compile(
 		`include "private.inc";`,
 		compiler.WithFileIncludes(false),
-	)
-	fmt.Println(errors.Is(err, compiler.ErrIncludeNotAllowed))
+	); err != nil {
+		fmt.Println(errors.Is(err, compiler.ErrIncludeNotAllowed))
+	}
 
 	// Output:
-	// <nil>
 	// true
 }
 
@@ -54,16 +55,16 @@ func TestWithFileIncludes(t *testing.T) {
 		},
 	}
 
-	t.Chdir(t.TempDir())
-	if err := os.WriteFile(
-		"stdgates.inc",
-		[]byte(`gate local q { U(0, 0, 0) q; }`),
-		0600,
-	); err != nil {
-		t.Fatal(err)
-	}
-
 	for _, c := range cases {
+		t.Chdir(t.TempDir())
+		if err := os.WriteFile(
+			"stdgates.inc",
+			[]byte(`gate local q { U(0, 0, 0) q; }`),
+			0600,
+		); err != nil {
+			t.Fatal(err)
+		}
+
 		if _, err := compiler.Compile(c.text, c.options...); err != nil {
 			t.Errorf("%s: %v", c.name, err)
 		}
@@ -71,12 +72,11 @@ func TestWithFileIncludes(t *testing.T) {
 }
 
 func TestWithFileIncludes_invalid(t *testing.T) {
-	dir := t.TempDir()
-
 	cases := []struct {
-		name string
-		text string
-		want error
+		name     string
+		text     string
+		absolute bool
+		want     error
 	}{
 		{
 			name: "existing file",
@@ -94,9 +94,9 @@ func TestWithFileIncludes_invalid(t *testing.T) {
 			want: compiler.ErrIncludeNotAllowed,
 		},
 		{
-			name: "absolute standard library path",
-			text: fmt.Sprintf(`include %q;`, filepath.Join(dir, "stdgates.inc")),
-			want: compiler.ErrIncludeNotAllowed,
+			name:     "absolute standard library path",
+			absolute: true,
+			want:     compiler.ErrIncludeNotAllowed,
 		},
 		{
 			name: "inactive branch",
@@ -115,28 +115,33 @@ func TestWithFileIncludes_invalid(t *testing.T) {
 		},
 	}
 
-	files := []struct {
-		name string
-		text string
-	}{
-		{
-			name: "stdgates.inc",
-			text: `gate local q {}`,
-		},
-		{
-			name: "private.inc",
-			text: `gate private q {}`,
-		},
-	}
-
-	t.Chdir(dir)
-	for _, file := range files {
-		if err := os.WriteFile(file.name, []byte(file.text), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	for _, c := range cases {
+		files := []struct {
+			name string
+			text string
+		}{
+			{
+				name: "stdgates.inc",
+				text: `gate local q {}`,
+			},
+			{
+				name: "private.inc",
+				text: `gate private q {}`,
+			},
+		}
+
+		dir := t.TempDir()
+		t.Chdir(dir)
+		for _, file := range files {
+			if err := os.WriteFile(file.name, []byte(file.text), 0600); err != nil {
+				t.Fatalf("%s: %v", c.name, err)
+			}
+		}
+
+		if c.absolute {
+			c.text = fmt.Sprintf(`include %q;`, filepath.Join(dir, "stdgates.inc"))
+		}
+
 		circuit, err := compiler.Compile(c.text, compiler.WithFileIncludes(false))
 		if !errors.Is(err, c.want) {
 			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)

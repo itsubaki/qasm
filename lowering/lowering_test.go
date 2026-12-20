@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"math/cmplx"
+	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,37 +48,44 @@ func ExampleLower() {
 }
 
 func TestLower(t *testing.T) {
-	cases := []lowerCase{
-		prepareLowerCase(t, lowerCase{
-			name: "empty",
-			text: "",
-		}),
-		prepareLowerCase(t, lowerCase{
-			name: "static control flow",
-			text: `include "stdgates.inc"; qubit[3] q; int n;
+	cases := slices.Concat(
+		[]lowerCase{
+			prepareLowerCase(t, lowerCase{
+				name: "empty",
+				text: "",
+			}),
+			prepareLowerCase(t, lowerCase{
+				name: "static control flow",
+				text: `include "stdgates.inc"; qubit[3] q; int n;
 			for int i in [2:-1:0] { if (i == 1) { continue; } x q[i]; n += 1; }
 			while (n < 4) { n += 1; if (n == 4) { break; } h q[1]; }
 			switch (n) { case 4 { z q[0]; } default { x q[2]; } }
 			for int i in {0, 2} { s q[i]; }`,
-		}),
-		prepareLowerCase(t, lowerCase{
-			name: "scope and closure",
-			text: `include "stdgates.inc"; const float a = pi/3;
+			}),
+			prepareLowerCase(t, lowerCase{
+				name: "scope and closure",
+				text: `include "stdgates.inc"; const float a = pi/3;
 			gate g q { rx(a) q; }
 			qubit q; { float a = pi/7; qubit q; h q; }
 			g q; { float a = pi/9; g q; }`,
-		}),
-		prepareLowerCase(t, lowerCase{
-			name: "mutable closure",
-			text: `include "stdgates.inc"; float a = pi/3;
+			}),
+			prepareLowerCase(t, lowerCase{
+				name: "mutable closure",
+				text: `include "stdgates.inc"; float a = pi/3;
 			def rotate(qubit q) { rx(a) q; }
 			qubit q; a = pi/5; rotate(q); { float a = pi/9; rotate(q); }`,
-		}),
-		prepareLowerCase(t, lowerCase{
-			name: "hardware and end",
-			text: `include "stdgates.inc"; h $12; cx $12, $5; end; x $8;`,
-		}),
-	}
+			}),
+			prepareLowerCase(t, lowerCase{
+				name: "hardware and end",
+				text: `include "stdgates.inc"; h $12; cx $12, $5; end; x $8;`,
+			}),
+		},
+		expressionCases(t),
+		gateCases(t),
+		registerCases(t),
+		valueCases(t),
+		fixtureCases(t),
+	)
 
 	for _, c := range cases {
 		if c.input == nil || c.want == nil {
@@ -169,68 +178,71 @@ func TestLower(t *testing.T) {
 }
 
 func TestLower_invalidNotStatic(t *testing.T) {
-	cases := []invalidLowerCase{
-		prepareInvalidLowerCase(t, invalidLowerCase{
-			name: "feedback",
-			text: `qubit q; bit m = measure q; if (m) { reset q; }`,
-			want: lowering.ErrNotStatic,
-		}),
-		prepareInvalidLowerCase(t, invalidLowerCase{
-			name: "parameter feedback",
-			text: `qubit q; bit m = measure q; U(float(m), 0, 0) q;`,
-			want: lowering.ErrNotStatic,
-		}),
-		prepareInvalidLowerCase(t, invalidLowerCase{
-			name: "index feedback",
-			text: `qubit[2] q; bit m = measure q[0]; reset q[int(m)];`,
-			want: lowering.ErrNotStatic,
-		}),
-		prepareInvalidLowerCase(t, invalidLowerCase{
-			name: "scalar measurement",
-			text: `qubit q; bool m = measure q;`,
-			want: lowering.ErrNotStatic,
-		}),
-		prepareInvalidLowerCase(t, invalidLowerCase{
-			name: "compound measurement",
-			text: `qubit q; bit m; m ^= measure q;`,
-			want: lowering.ErrNotStatic,
-		}),
-		prepareInvalidLowerCase(t, invalidLowerCase{
-			name: "nonzero bit initializer",
-			text: `bit[2] m = "01";`,
-			want: lowering.ErrNotStatic,
-		}),
-		prepareInvalidLowerCase(t, invalidLowerCase{
-			name: "bit assignment",
-			text: `bit m; m = 1;`,
-			want: lowering.ErrNotStatic,
-		}),
-		prepareInvalidLowerCase(t, invalidLowerCase{
-			name: "classical array",
-			text: `array[int[32], 2] a = {1, 2};`,
-			want: lowering.ErrNotStatic,
-		}),
-		prepareInvalidLowerCase(t, invalidLowerCase{
-			name: "missing input",
-			text: `input float a; qubit q; U(a, 0, 0) q;`,
-			want: lowering.ErrNotStatic,
-		}),
-		prepareInvalidLowerCase(t, invalidLowerCase{
-			name: "classical output",
-			text: `output int n;`,
-			want: lowering.ErrNotStatic,
-		}),
-		prepareInvalidLowerCase(t, invalidLowerCase{
-			name: "timing",
-			text: `duration d = 10ns;`,
-			want: lowering.ErrNotStatic,
-		}),
-		prepareInvalidLowerCase(t, invalidLowerCase{
-			name: "duration gate",
-			text: `qubit q; U(0,0,0)[10ns] q;`,
-			want: lowering.ErrNotStatic,
-		}),
-	}
+	cases := slices.Concat(
+		[]invalidLowerCase{
+			prepareInvalidLowerCase(t, invalidLowerCase{
+				name: "feedback",
+				text: `qubit q; bit m = measure q; if (m) { reset q; }`,
+				want: lowering.ErrNotStatic,
+			}),
+			prepareInvalidLowerCase(t, invalidLowerCase{
+				name: "parameter feedback",
+				text: `qubit q; bit m = measure q; U(float(m), 0, 0) q;`,
+				want: lowering.ErrNotStatic,
+			}),
+			prepareInvalidLowerCase(t, invalidLowerCase{
+				name: "index feedback",
+				text: `qubit[2] q; bit m = measure q[0]; reset q[int(m)];`,
+				want: lowering.ErrNotStatic,
+			}),
+			prepareInvalidLowerCase(t, invalidLowerCase{
+				name: "scalar measurement",
+				text: `qubit q; bool m = measure q;`,
+				want: lowering.ErrNotStatic,
+			}),
+			prepareInvalidLowerCase(t, invalidLowerCase{
+				name: "compound measurement",
+				text: `qubit q; bit m; m ^= measure q;`,
+				want: lowering.ErrNotStatic,
+			}),
+			prepareInvalidLowerCase(t, invalidLowerCase{
+				name: "nonzero bit initializer",
+				text: `bit[2] m = "01";`,
+				want: lowering.ErrNotStatic,
+			}),
+			prepareInvalidLowerCase(t, invalidLowerCase{
+				name: "bit assignment",
+				text: `bit m; m = 1;`,
+				want: lowering.ErrNotStatic,
+			}),
+			prepareInvalidLowerCase(t, invalidLowerCase{
+				name: "classical array",
+				text: `array[int[32], 2] a = {1, 2};`,
+				want: lowering.ErrNotStatic,
+			}),
+			prepareInvalidLowerCase(t, invalidLowerCase{
+				name: "missing input",
+				text: `input float a; qubit q; U(a, 0, 0) q;`,
+				want: lowering.ErrNotStatic,
+			}),
+			prepareInvalidLowerCase(t, invalidLowerCase{
+				name: "classical output",
+				text: `output int n;`,
+				want: lowering.ErrNotStatic,
+			}),
+			prepareInvalidLowerCase(t, invalidLowerCase{
+				name: "timing",
+				text: `duration d = 10ns;`,
+				want: lowering.ErrNotStatic,
+			}),
+			prepareInvalidLowerCase(t, invalidLowerCase{
+				name: "duration gate",
+				text: `qubit q; U(0,0,0)[10ns] q;`,
+				want: lowering.ErrNotStatic,
+			}),
+		},
+		invalidGateCases(t),
+	)
 
 	for _, c := range cases {
 		if c.input == nil {
@@ -337,10 +349,17 @@ func TestLower_invalid(t *testing.T) {
 	}
 }
 
-func TestLower_examples(t *testing.T) {
-	t.Chdir("..")
+func fixtureCases(t *testing.T) []lowerCase {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	cases := []lowerCase{
+	t.Chdir("..")
+	defer t.Chdir(dir)
+
+	return []lowerCase{
 		prepareFixtureCase(t, lowerCase{
 			name: "bell",
 		}),
@@ -368,95 +387,6 @@ func TestLower_examples(t *testing.T) {
 		prepareFixtureCase(t, lowerCase{
 			name: "deutsch_jozsa_constant",
 		}),
-	}
-
-	for _, c := range cases {
-		if c.input == nil || c.want == nil {
-			continue
-		}
-
-		resolved, err := lowering.Lower(c.input)
-		if err != nil {
-			t.Errorf("%s: lower: %v", c.name, err)
-			continue
-		}
-
-		if !ir.Equal(c.input, c.wantInput) {
-			t.Errorf("%s: input modified", c.name)
-		}
-
-		for _, op := range resolved.Ops {
-			switch op := op.(type) {
-			case *ir.Gate, *ir.Measurement:
-			case *ir.Reset:
-				if op.Operand != nil {
-					t.Errorf("%s: unresolved reset", c.name)
-				}
-			case *ir.Barrier:
-				if len(op.Operands) != 0 {
-					t.Errorf("%s: unresolved barrier", c.name)
-				}
-			default:
-				t.Errorf("%s: unresolved operation %T", c.name, op)
-			}
-		}
-
-		if err := ir.Validate(resolved); err != nil {
-			t.Errorf("%s: validate: %v", c.name, err)
-			continue
-		}
-
-		// Compare amplitudes directly, including the global phase, and use identical
-		// randomness to compare measurement and reset behavior.
-		execOptions := []executor.Option{
-			executor.WithRand(func() float64 { return 0.37 }),
-			executor.WithMaxSteps(1_000_000),
-		}
-
-		got, err := executor.Execute(resolved, execOptions...)
-		if err != nil {
-			t.Errorf("%s: execute resolved: %v", c.name, err)
-			continue
-		}
-
-		if len(got.Q.Amplitude()) != len(c.want.Q.Amplitude()) {
-			t.Errorf("%s: state dimensions differ", c.name)
-			continue
-		}
-
-		for i, v := range c.want.Q.Amplitude() {
-			if diff := cmplx.Abs(v - got.Q.Amplitude()[i]); diff > 1e-10 {
-				t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got.Q.Amplitude()[i], v)
-			}
-		}
-
-		for label, bits := range c.want.Clbits {
-			// Empty registers have no wires or source bindings in resolved IR.
-			if len(bits) > 0 && !reflect.DeepEqual(got.Clbits[label], bits) {
-				t.Errorf("%s: clbits[%s]=%v, want=%v", c.name, label, got.Clbits[label], bits)
-			}
-		}
-
-		// Lower the resolved circuit again and check that it remains unchanged.
-		again, err := lowering.Lower(resolved)
-		if err != nil {
-			t.Errorf("%s: lower resolved: %v", c.name, err)
-			continue
-		}
-
-		if !ir.Equal(again, resolved) {
-			t.Errorf("%s: resolved circuit changed on second lowering", c.name)
-		}
-
-		optimized, err := optimizer.Optimize(resolved)
-		if err != nil {
-			t.Errorf("%s: optimize: %v", c.name, err)
-			continue
-		}
-
-		if _, err := executor.Execute(optimized, execOptions...); err != nil {
-			t.Errorf("%s: execute optimized: %v", c.name, err)
-		}
 	}
 }
 
@@ -624,18 +554,22 @@ func TestLower_numericAngleToBit(t *testing.T) {
 
 func TestLower_invalidNumericAngleToBit(t *testing.T) {
 	cases := []struct {
+		name string
 		text string
 		want string
 	}{
 		{
+			name: "widerRegister",
 			text: `angle[4] a = pi; bit[8] b = bit[8](a);`,
 			want: "angle to bit width mismatch",
 		},
 		{
+			name: "narrowerRegister",
 			text: `angle[4] a = pi; bit[2] b = bit[2](a);`,
 			want: "angle to bit width mismatch",
 		},
 		{
+			name: "implicitWidth",
 			text: `angle[1] a = pi; bit b = bit(a);`,
 			want: "angle to bit requires an explicit width",
 		},
@@ -644,12 +578,12 @@ func TestLower_invalidNumericAngleToBit(t *testing.T) {
 	for _, c := range cases {
 		circuit, err := compiler.Compile(c.text)
 		if err != nil {
-			t.Errorf("compile(%q): %v", c.text, err)
+			t.Errorf("%s: compile(%q): %v", c.name, c.text, err)
 			continue
 		}
 
 		if _, err := lowering.Lower(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("lower(%q): got=%v, want=%q", c.text, err, c.want)
+			t.Errorf("%s: lower(%q): got=%v, want=%q", c.name, c.text, err, c.want)
 		}
 	}
 }

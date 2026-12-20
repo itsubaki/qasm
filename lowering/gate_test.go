@@ -10,11 +10,12 @@ import (
 	"github.com/itsubaki/qasm/executor"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/lowering"
-	"github.com/itsubaki/qasm/optimizer"
 )
 
-func TestLower_gates(t *testing.T) {
-	cases := []lowerCase{
+func gateCases(t *testing.T) []lowerCase {
+	t.Helper()
+
+	return []lowerCase{
 		prepareLowerCase(t, lowerCase{
 			name: "broadcast",
 			text: `include "stdgates.inc"; qubit[3] q; qubit c;
@@ -61,94 +62,6 @@ func TestLower_gates(t *testing.T) {
 			qubit[2] q; U(pi/2, 0, pi) q[0];
 			ctrl @ inv @ rotate(-pi/7) q[0], q[1];`,
 		}),
-	}
-
-	for _, c := range cases {
-		if c.input == nil || c.want == nil {
-			continue
-		}
-
-		resolved, err := lowering.Lower(c.input)
-		if err != nil {
-			t.Errorf("%s: lower: %v", c.name, err)
-			continue
-		}
-
-		if !ir.Equal(c.input, c.wantInput) {
-			t.Errorf("%s: input modified", c.name)
-		}
-
-		for _, op := range resolved.Ops {
-			switch op := op.(type) {
-			case *ir.Gate, *ir.Measurement:
-			case *ir.Reset:
-				if op.Operand != nil {
-					t.Errorf("%s: unresolved reset", c.name)
-				}
-			case *ir.Barrier:
-				if len(op.Operands) != 0 {
-					t.Errorf("%s: unresolved barrier", c.name)
-				}
-			default:
-				t.Errorf("%s: unresolved operation %T", c.name, op)
-			}
-		}
-
-		if err := ir.Validate(resolved); err != nil {
-			t.Errorf("%s: validate: %v", c.name, err)
-			continue
-		}
-
-		// Compare amplitudes directly, including the global phase, and use identical
-		// randomness to compare measurement and reset behavior.
-		execOptions := []executor.Option{
-			executor.WithRand(func() float64 { return 0.37 }),
-			executor.WithMaxSteps(1_000_000),
-		}
-
-		got, err := executor.Execute(resolved, execOptions...)
-		if err != nil {
-			t.Errorf("%s: execute resolved: %v", c.name, err)
-			continue
-		}
-
-		if len(got.Q.Amplitude()) != len(c.want.Q.Amplitude()) {
-			t.Errorf("%s: state dimensions differ", c.name)
-			continue
-		}
-
-		for i, v := range c.want.Q.Amplitude() {
-			if diff := cmplx.Abs(v - got.Q.Amplitude()[i]); diff > 1e-10 {
-				t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got.Q.Amplitude()[i], v)
-			}
-		}
-
-		for label, bits := range c.want.Clbits {
-			// Empty registers have no wires or source bindings in resolved IR.
-			if len(bits) > 0 && !reflect.DeepEqual(got.Clbits[label], bits) {
-				t.Errorf("%s: clbits[%s]=%v, want=%v", c.name, label, got.Clbits[label], bits)
-			}
-		}
-
-		again, err := lowering.Lower(resolved)
-		if err != nil {
-			t.Errorf("%s: lower resolved: %v", c.name, err)
-			continue
-		}
-
-		if !ir.Equal(again, resolved) {
-			t.Errorf("%s: resolved circuit changed on second lowering", c.name)
-		}
-
-		optimized, err := optimizer.Optimize(resolved)
-		if err != nil {
-			t.Errorf("%s: optimize: %v", c.name, err)
-			continue
-		}
-
-		if _, err := executor.Execute(optimized, execOptions...); err != nil {
-			t.Errorf("%s: execute optimized: %v", c.name, err)
-		}
 	}
 }
 
@@ -327,8 +240,10 @@ func mixedGateParameterCircuit(effect ir.Op) *ir.Circuit {
 	}
 }
 
-func TestLower_invalidGateFunction(t *testing.T) {
-	cases := []invalidLowerCase{
+func invalidGateCases(t *testing.T) []invalidLowerCase {
+	t.Helper()
+
+	return []invalidLowerCase{
 		prepareInvalidLowerCase(t, invalidLowerCase{
 			name: "qubitAllocation",
 			text: `def parameter() -> float { qubit tmp; return 0; }
@@ -359,25 +274,6 @@ func TestLower_invalidGateFunction(t *testing.T) {
 			qubit q; g q;`,
 			want: lowering.ErrNotStatic,
 		}),
-	}
-
-	for _, c := range cases {
-		if c.input == nil {
-			continue
-		}
-
-		got, err := lowering.Lower(c.input)
-		if !errors.Is(err, c.want) {
-			t.Errorf("%s: err=%v, want=%v", c.name, err, c.want)
-		}
-
-		if got != nil {
-			t.Errorf("%s: returned partial circuit", c.name)
-		}
-
-		if !ir.Equal(c.input, c.wantInput) {
-			t.Errorf("%s: input modified on error", c.name)
-		}
 	}
 }
 

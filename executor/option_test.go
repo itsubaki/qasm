@@ -45,7 +45,7 @@ func ExampleWithMaxFractionalPowerQubits() {
 	// 3
 }
 
-func TestWithMaxQubits_enclosed(t *testing.T) {
+func TestWithMaxQubits(t *testing.T) {
 	cases := []struct {
 		name  string
 		text  string

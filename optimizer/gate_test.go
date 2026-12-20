@@ -41,31 +41,6 @@ func TestRemoveIdentities(t *testing.T) {
 			},
 			want: 1,
 		},
-	}
-
-	for _, c := range cases {
-		circuit := &ir.Circuit{
-			Ops: c.ops,
-		}
-
-		changed, err := optimizer.RemoveIdentities(circuit)
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-
-		if changed != c.changed || len(circuit.Ops) != c.want {
-			t.Errorf("%s: got=%v/%d, want=%v/%d", c.name, changed, len(circuit.Ops), c.changed, c.want)
-		}
-	}
-}
-
-func TestRemoveIdentities_invalidSignature(t *testing.T) {
-	cases := []struct {
-		name    string
-		ops     []ir.Op
-		want    int
-		changed bool
-	}{
 		{
 			name: "invalidPrimitiveSignature",
 			ops: []ir.Op{

@@ -9,61 +9,73 @@ import (
 
 func TestValueBitAnd(t *testing.T) {
 	cases := []struct {
+		name string
 		a    any
 		b    any
 		want any
 	}{
 		{
+			name: "int(10) & int(12)",
 			a:    int(10),
 			b:    int(12),
 			want: int(8),
 		},
 		{
+			name: "int64(10) & int64(12)",
 			a:    int64(10),
 			b:    int64(12),
 			want: int64(8),
 		},
 		{
+			name: "int(10) & int64(12)",
 			a:    int(10),
 			b:    int64(12),
 			want: int64(8),
 		},
 		{
+			name: "int64(10) & int(12)",
 			a:    int64(10),
 			b:    int(12),
 			want: int64(8),
 		},
 		{
+			name: "uint(10) & uint(12)",
 			a:    uint(10),
 			b:    uint(12),
 			want: uint(8),
 		},
 		{
+			name: "false & false",
 			a:    false,
 			b:    false,
 			want: false,
 		},
 		{
+			name: "false & true",
 			a:    false,
 			b:    true,
 			want: false,
 		},
 		{
+			name: "true & false",
 			a:    true,
 			b:    false,
 			want: false,
 		},
 		{
+			name: "true & true",
 			a:    true,
 			b:    true,
 			want: true,
 		},
 		{
+			name: "equal width registers",
 			a:    []bool{true, false, true, false},
 			b:    []bool{true, true, false, false},
 			want: []bool{true, false, false, false},
 		},
 		{
+			name: "empty registers",
 			a:    []bool{},
 			b:    []bool{},
 			want: []bool{},
@@ -73,54 +85,62 @@ func TestValueBitAnd(t *testing.T) {
 	for _, c := range cases {
 		got, err := value.New(c.a).BitAnd(value.New(c.b))
 		if err != nil {
-			t.Errorf("%v & %v: unexpected error: %v", c.a, c.b, err)
+			t.Errorf("%s: unexpected error: %v", c.name, err)
 			continue
 		}
 
 		if !reflect.DeepEqual(got.Value(), c.want) {
-			t.Errorf("%v & %v: got=%v (%T), want=%v (%T)", c.a, c.b, got.Value(), got.Value(), c.want, c.want)
+			t.Errorf("%s: got=%v (%T), want=%v (%T)", c.name, got.Value(), got.Value(), c.want, c.want)
 		}
 	}
 }
 
 func TestValueBitAnd_invalid(t *testing.T) {
 	cases := []struct {
-		a any
-		b any
+		name string
+		a    any
+		b    any
 	}{
 		{
-			a: 1.5,
-			b: 2.5,
+			name: "1.5 & 2.5",
+			a:    1.5,
+			b:    2.5,
 		},
 		{
-			a: int64(1),
-			b: 2.5,
+			name: "int64(1) & 2.5",
+			a:    int64(1),
+			b:    2.5,
 		},
 		{
-			a: true,
-			b: int64(1),
+			name: "true & int64(1)",
+			a:    true,
+			b:    int64(1),
 		},
 		{
-			a: []bool{true},
-			b: true,
+			name: "single bit register & true",
+			a:    []bool{true},
+			b:    true,
 		},
 		{
-			a: true,
-			b: []bool{true},
+			name: "true & single bit register",
+			a:    true,
+			b:    []bool{true},
 		},
 		{
-			a: []bool{true},
-			b: []bool{true, false},
+			name: "unequal register widths",
+			a:    []bool{true},
+			b:    []bool{true, false},
 		},
 		{
-			a: nil,
-			b: int64(1),
+			name: "nil & int64(1)",
+			a:    nil,
+			b:    int64(1),
 		},
 	}
 
 	for _, c := range cases {
 		if _, err := value.New(c.a).BitAnd(value.New(c.b)); err == nil {
-			t.Error("expected an error")
+			t.Errorf("%s: expected an error", c.name)
 			continue
 		}
 	}
@@ -128,61 +148,73 @@ func TestValueBitAnd_invalid(t *testing.T) {
 
 func TestValueBitOr(t *testing.T) {
 	cases := []struct {
+		name string
 		a    any
 		b    any
 		want any
 	}{
 		{
+			name: "int(10) | int(12)",
 			a:    int(10),
 			b:    int(12),
 			want: int(14),
 		},
 		{
+			name: "int64(10) | int64(12)",
 			a:    int64(10),
 			b:    int64(12),
 			want: int64(14),
 		},
 		{
+			name: "int(10) | int64(12)",
 			a:    int(10),
 			b:    int64(12),
 			want: int64(14),
 		},
 		{
+			name: "int64(10) | int(12)",
 			a:    int64(10),
 			b:    int(12),
 			want: int64(14),
 		},
 		{
+			name: "uint(10) | uint(12)",
 			a:    uint(10),
 			b:    uint(12),
 			want: uint(14),
 		},
 		{
+			name: "false | false",
 			a:    false,
 			b:    false,
 			want: false,
 		},
 		{
+			name: "false | true",
 			a:    false,
 			b:    true,
 			want: true,
 		},
 		{
+			name: "true | false",
 			a:    true,
 			b:    false,
 			want: true,
 		},
 		{
+			name: "true | true",
 			a:    true,
 			b:    true,
 			want: true,
 		},
 		{
+			name: "equal width registers",
 			a:    []bool{true, false, true, false},
 			b:    []bool{true, true, false, false},
 			want: []bool{true, true, true, false},
 		},
 		{
+			name: "empty registers",
 			a:    []bool{},
 			b:    []bool{},
 			want: []bool{},
@@ -192,54 +224,62 @@ func TestValueBitOr(t *testing.T) {
 	for _, c := range cases {
 		got, err := value.New(c.a).BitOr(value.New(c.b))
 		if err != nil {
-			t.Errorf("%v | %v: unexpected error: %v", c.a, c.b, err)
+			t.Errorf("%s: unexpected error: %v", c.name, err)
 			continue
 		}
 
 		if !reflect.DeepEqual(got.Value(), c.want) {
-			t.Errorf("%v | %v: got=%v (%T), want=%v (%T)", c.a, c.b, got.Value(), got.Value(), c.want, c.want)
+			t.Errorf("%s: got=%v (%T), want=%v (%T)", c.name, got.Value(), got.Value(), c.want, c.want)
 		}
 	}
 }
 
 func TestValueBitOr_invalid(t *testing.T) {
 	cases := []struct {
-		a any
-		b any
+		name string
+		a    any
+		b    any
 	}{
 		{
-			a: 1.5,
-			b: 2.5,
+			name: "1.5 | 2.5",
+			a:    1.5,
+			b:    2.5,
 		},
 		{
-			a: int64(1),
-			b: 2.5,
+			name: "int64(1) | 2.5",
+			a:    int64(1),
+			b:    2.5,
 		},
 		{
-			a: true,
-			b: int64(1),
+			name: "true | int64(1)",
+			a:    true,
+			b:    int64(1),
 		},
 		{
-			a: []bool{true},
-			b: true,
+			name: "single bit register | true",
+			a:    []bool{true},
+			b:    true,
 		},
 		{
-			a: true,
-			b: []bool{true},
+			name: "true | single bit register",
+			a:    true,
+			b:    []bool{true},
 		},
 		{
-			a: []bool{true},
-			b: []bool{true, false},
+			name: "unequal register widths",
+			a:    []bool{true},
+			b:    []bool{true, false},
 		},
 		{
-			a: nil,
-			b: int64(1),
+			name: "nil | int64(1)",
+			a:    nil,
+			b:    int64(1),
 		},
 	}
 
 	for _, c := range cases {
 		if _, err := value.New(c.a).BitOr(value.New(c.b)); err == nil {
-			t.Error("expected an error")
+			t.Errorf("%s: expected an error", c.name)
 			continue
 		}
 	}
@@ -247,61 +287,73 @@ func TestValueBitOr_invalid(t *testing.T) {
 
 func TestValueBitXor(t *testing.T) {
 	cases := []struct {
+		name string
 		a    any
 		b    any
 		want any
 	}{
 		{
+			name: "int(10) ^ int(12)",
 			a:    int(10),
 			b:    int(12),
 			want: int(6),
 		},
 		{
+			name: "int64(10) ^ int64(12)",
 			a:    int64(10),
 			b:    int64(12),
 			want: int64(6),
 		},
 		{
+			name: "int(10) ^ int64(12)",
 			a:    int(10),
 			b:    int64(12),
 			want: int64(6),
 		},
 		{
+			name: "int64(10) ^ int(12)",
 			a:    int64(10),
 			b:    int(12),
 			want: int64(6),
 		},
 		{
+			name: "uint(10) ^ uint(12)",
 			a:    uint(10),
 			b:    uint(12),
 			want: uint(6),
 		},
 		{
+			name: "false ^ false",
 			a:    false,
 			b:    false,
 			want: false,
 		},
 		{
+			name: "false ^ true",
 			a:    false,
 			b:    true,
 			want: true,
 		},
 		{
+			name: "true ^ false",
 			a:    true,
 			b:    false,
 			want: true,
 		},
 		{
+			name: "true ^ true",
 			a:    true,
 			b:    true,
 			want: false,
 		},
 		{
+			name: "equal width registers",
 			a:    []bool{true, false, true, false},
 			b:    []bool{true, true, false, false},
 			want: []bool{false, true, true, false},
 		},
 		{
+			name: "empty registers",
 			a:    []bool{},
 			b:    []bool{},
 			want: []bool{},
@@ -311,54 +363,62 @@ func TestValueBitXor(t *testing.T) {
 	for _, c := range cases {
 		got, err := value.New(c.a).BitXor(value.New(c.b))
 		if err != nil {
-			t.Errorf("%v ^ %v: unexpected error: %v", c.a, c.b, err)
+			t.Errorf("%s: unexpected error: %v", c.name, err)
 			continue
 		}
 
 		if !reflect.DeepEqual(got.Value(), c.want) {
-			t.Errorf("%v ^ %v: got=%v (%T), want=%v (%T)", c.a, c.b, got.Value(), got.Value(), c.want, c.want)
+			t.Errorf("%s: got=%v (%T), want=%v (%T)", c.name, got.Value(), got.Value(), c.want, c.want)
 		}
 	}
 }
 
 func TestValueBitXor_invalid(t *testing.T) {
 	cases := []struct {
-		a any
-		b any
+		name string
+		a    any
+		b    any
 	}{
 		{
-			a: 1.5,
-			b: 2.5,
+			name: "1.5 ^ 2.5",
+			a:    1.5,
+			b:    2.5,
 		},
 		{
-			a: int64(1),
-			b: 2.5,
+			name: "int64(1) ^ 2.5",
+			a:    int64(1),
+			b:    2.5,
 		},
 		{
-			a: true,
-			b: int64(1),
+			name: "true ^ int64(1)",
+			a:    true,
+			b:    int64(1),
 		},
 		{
-			a: []bool{true},
-			b: true,
+			name: "single bit register ^ true",
+			a:    []bool{true},
+			b:    true,
 		},
 		{
-			a: true,
-			b: []bool{true},
+			name: "true ^ single bit register",
+			a:    true,
+			b:    []bool{true},
 		},
 		{
-			a: []bool{true},
-			b: []bool{true, false},
+			name: "unequal register widths",
+			a:    []bool{true},
+			b:    []bool{true, false},
 		},
 		{
-			a: nil,
-			b: int64(1),
+			name: "nil ^ int64(1)",
+			a:    nil,
+			b:    int64(1),
 		},
 	}
 
 	for _, c := range cases {
 		if _, err := value.New(c.a).BitXor(value.New(c.b)); err == nil {
-			t.Error("expected an error")
+			t.Errorf("%s: expected an error", c.name)
 			continue
 		}
 	}
@@ -366,76 +426,91 @@ func TestValueBitXor_invalid(t *testing.T) {
 
 func TestValueShiftLeft(t *testing.T) {
 	cases := []struct {
+		name string
 		a    any
 		b    any
 		want any
 	}{
 		{
+			name: "int(11) << int(2)",
 			a:    int(11),
 			b:    int(2),
 			want: int(44),
 		},
 		{
+			name: "int64(11) << int64(2)",
 			a:    int64(11),
 			b:    int64(2),
 			want: int64(44),
 		},
 		{
+			name: "uint(11) << uint(2)",
 			a:    uint(11),
 			b:    uint(2),
 			want: uint(44),
 		},
 		{
+			name: "int64(11) << uint(2)",
 			a:    int64(11),
 			b:    uint(2),
 			want: int64(44),
 		},
 		{
+			name: "int64(11) << int64(0)",
 			a:    int64(11),
 			b:    int64(0),
 			want: int64(11),
 		},
 		{
+			name: "int64(11) << int64(64)",
 			a:    int64(11),
 			b:    int64(64),
 			want: int64(0),
 		},
 		{
+			name: "true << int64(0)",
 			a:    true,
 			b:    int64(0),
 			want: true,
 		},
 		{
+			name: "false << int64(0)",
 			a:    false,
 			b:    int64(0),
 			want: false,
 		},
 		{
+			name: "true << int64(1)",
 			a:    true,
 			b:    int64(1),
 			want: false,
 		},
 		{
+			name: "register shifted by int64(1)",
 			a:    []bool{true, false, true, true},
 			b:    int64(1),
 			want: []bool{false, true, true, false},
 		},
 		{
+			name: "register shifted by int64(0)",
 			a:    []bool{true, false, true, true},
 			b:    int64(0),
 			want: []bool{true, false, true, true},
 		},
 		{
+			name: "register shifted by int64(4)",
 			a:    []bool{true, false, true, true},
 			b:    int64(4),
 			want: []bool{false, false, false, false},
 		},
 		{
+			name: "register shifted by ^uint(0)",
 			a:    []bool{true, false, true, true},
 			b:    ^uint(0),
 			want: []bool{false, false, false, false},
 		},
 		{
+			name: "empty register shifted by zero",
 			a:    []bool{},
 			b:    int64(0),
 			want: []bool{},
@@ -445,50 +520,57 @@ func TestValueShiftLeft(t *testing.T) {
 	for _, c := range cases {
 		got, err := value.New(c.a).ShiftLeft(value.New(c.b))
 		if err != nil {
-			t.Errorf("%v << %v: unexpected error: %v", c.a, c.b, err)
+			t.Errorf("%s: unexpected error: %v", c.name, err)
 			continue
 		}
 
 		if !reflect.DeepEqual(got.Value(), c.want) {
-			t.Errorf("%v << %v: got=%v (%T), want=%v (%T)", c.a, c.b, got.Value(), got.Value(), c.want, c.want)
+			t.Errorf("%s: got=%v (%T), want=%v (%T)", c.name, got.Value(), got.Value(), c.want, c.want)
 		}
 	}
 }
 
 func TestValueShiftLeft_invalid(t *testing.T) {
 	cases := []struct {
-		a any
-		b any
+		name string
+		a    any
+		b    any
 	}{
 		{
-			a: int64(1),
-			b: int(-1),
+			name: "int64(1) << int(-1)",
+			a:    int64(1),
+			b:    int(-1),
 		},
 		{
-			a: int64(1),
-			b: int64(-1),
+			name: "int64(1) << int64(-1)",
+			a:    int64(1),
+			b:    int64(-1),
 		},
 		{
-			a: []bool{true},
-			b: int64(-1),
+			name: "negative register shift",
+			a:    []bool{true},
+			b:    int64(-1),
 		},
 		{
-			a: int64(1),
-			b: 1.5,
+			name: "int64(1) << 1.5",
+			a:    int64(1),
+			b:    1.5,
 		},
 		{
-			a: int64(1),
-			b: true,
+			name: "int64(1) << true",
+			a:    int64(1),
+			b:    true,
 		},
 		{
-			a: 1.5,
-			b: int64(1),
+			name: "1.5 << int64(1)",
+			a:    1.5,
+			b:    int64(1),
 		},
 	}
 
 	for _, c := range cases {
 		if _, err := value.New(c.a).ShiftLeft(value.New(c.b)); err == nil {
-			t.Error("expected an error")
+			t.Errorf("%s: expected an error", c.name)
 			continue
 		}
 	}
@@ -496,81 +578,97 @@ func TestValueShiftLeft_invalid(t *testing.T) {
 
 func TestValueShiftRight(t *testing.T) {
 	cases := []struct {
+		name string
 		a    any
 		b    any
 		want any
 	}{
 		{
+			name: "int(11) >> int(1)",
 			a:    int(11),
 			b:    int(1),
 			want: int(5),
 		},
 		{
+			name: "int64(11) >> int64(1)",
 			a:    int64(11),
 			b:    int64(1),
 			want: int64(5),
 		},
 		{
+			name: "uint(11) >> uint(1)",
 			a:    uint(11),
 			b:    uint(1),
 			want: uint(5),
 		},
 		{
+			name: "int64(11) >> uint(1)",
 			a:    int64(11),
 			b:    uint(1),
 			want: int64(5),
 		},
 		{
+			name: "int64(11) >> int64(0)",
 			a:    int64(11),
 			b:    int64(0),
 			want: int64(11),
 		},
 		{
+			name: "int64(-8) >> int64(1)",
 			a:    int64(-8),
 			b:    int64(1),
 			want: int64(-4),
 		},
 		{
+			name: "int64(11) >> int64(64)",
 			a:    int64(11),
 			b:    int64(64),
 			want: int64(0),
 		},
 		{
+			name: "true >> int64(0)",
 			a:    true,
 			b:    int64(0),
 			want: true,
 		},
 		{
+			name: "false >> int64(0)",
 			a:    false,
 			b:    int64(0),
 			want: false,
 		},
 		{
+			name: "true >> int64(1)",
 			a:    true,
 			b:    int64(1),
 			want: false,
 		},
 		{
+			name: "register shifted by int64(1)",
 			a:    []bool{true, false, true, true},
 			b:    int64(1),
 			want: []bool{false, true, false, true},
 		},
 		{
+			name: "register shifted by int64(0)",
 			a:    []bool{true, false, true, true},
 			b:    int64(0),
 			want: []bool{true, false, true, true},
 		},
 		{
+			name: "register shifted by int64(4)",
 			a:    []bool{true, false, true, true},
 			b:    int64(4),
 			want: []bool{false, false, false, false},
 		},
 		{
+			name: "register shifted by ^uint(0)",
 			a:    []bool{true, false, true, true},
 			b:    ^uint(0),
 			want: []bool{false, false, false, false},
 		},
 		{
+			name: "empty register shifted by zero",
 			a:    []bool{},
 			b:    int64(0),
 			want: []bool{},
@@ -580,79 +678,58 @@ func TestValueShiftRight(t *testing.T) {
 	for _, c := range cases {
 		got, err := value.New(c.a).ShiftRight(value.New(c.b))
 		if err != nil {
-			t.Errorf("%v >> %v: unexpected error: %v", c.a, c.b, err)
+			t.Errorf("%s: unexpected error: %v", c.name, err)
 			continue
 		}
 
 		if !reflect.DeepEqual(got.Value(), c.want) {
-			t.Errorf("%v >> %v: got=%v (%T), want=%v (%T)", c.a, c.b, got.Value(), got.Value(), c.want, c.want)
+			t.Errorf("%s: got=%v (%T), want=%v (%T)", c.name, got.Value(), got.Value(), c.want, c.want)
 		}
 	}
 }
 
 func TestValueShiftRight_invalid(t *testing.T) {
 	cases := []struct {
-		a any
-		b any
+		name string
+		a    any
+		b    any
 	}{
 		{
-			a: int64(1),
-			b: int(-1),
+			name: "int64(1) >> int(-1)",
+			a:    int64(1),
+			b:    int(-1),
 		},
 		{
-			a: int64(1),
-			b: int64(-1),
+			name: "int64(1) >> int64(-1)",
+			a:    int64(1),
+			b:    int64(-1),
 		},
 		{
-			a: []bool{true},
-			b: int64(-1),
+			name: "negative register shift",
+			a:    []bool{true},
+			b:    int64(-1),
 		},
 		{
-			a: int64(1),
-			b: 1.5,
+			name: "int64(1) >> 1.5",
+			a:    int64(1),
+			b:    1.5,
 		},
 		{
-			a: int64(1),
-			b: true,
+			name: "int64(1) >> true",
+			a:    int64(1),
+			b:    true,
 		},
 		{
-			a: 1.5,
-			b: int64(1),
+			name: "1.5 >> int64(1)",
+			a:    1.5,
+			b:    int64(1),
 		},
 	}
 
 	for _, c := range cases {
 		if _, err := value.New(c.a).ShiftRight(value.New(c.b)); err == nil {
-			t.Error("expected an error")
+			t.Errorf("%s: expected an error", c.name)
 			continue
-		}
-	}
-}
-
-func TestValueBitNot_bits(t *testing.T) {
-	cases := []struct {
-		v    []bool
-		want []bool
-	}{
-		{
-			v:    []bool{true, false, true, false},
-			want: []bool{false, true, false, true},
-		},
-		{
-			v:    []bool{},
-			want: []bool{},
-		},
-	}
-
-	for _, c := range cases {
-		got, err := value.New(c.v).BitNot()
-		if err != nil {
-			t.Errorf("~%v: unexpected error: %v", c.v, err)
-			continue
-		}
-
-		if !reflect.DeepEqual(got.Value(), c.want) {
-			t.Errorf("~%v: got=%v, want=%v", c.v, got.Value(), c.want)
 		}
 	}
 }

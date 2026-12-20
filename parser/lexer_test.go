@@ -20,10 +20,12 @@ func ExampleLex() {
 
 func TestLex(t *testing.T) {
 	cases := []struct {
+		name   string
 		text   string
 		tokens []string
 	}{
 		{
+			name: "versionedDeclaration",
 			text: `OPENQASM 3.0; qubit q;`,
 			tokens: []string{
 				"OPENQASM", "3.0", ";",
@@ -31,6 +33,7 @@ func TestLex(t *testing.T) {
 			},
 		},
 		{
+			name: "incompleteRegister",
 			text: `qubit[ q;`,
 			tokens: []string{
 				"qubit", "[", "q", ";",
@@ -41,13 +44,13 @@ func TestLex(t *testing.T) {
 	for _, c := range cases {
 		tokens := parser.Lex(c.text)
 		if len(tokens) != len(c.tokens) {
-			t.Errorf("got=%d, want=%d", len(tokens), len(c.tokens))
+			t.Errorf("%s: got=%d, want=%d", c.name, len(tokens), len(c.tokens))
 			continue
 		}
 
 		for i, token := range tokens {
 			if token.GetText() != c.tokens[i] {
-				t.Errorf("got=%q, want=%q", token.GetText(), c.tokens[i])
+				t.Errorf("%s: got=%q, want=%q", c.name, token.GetText(), c.tokens[i])
 			}
 		}
 	}

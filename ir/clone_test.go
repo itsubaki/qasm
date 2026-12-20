@@ -7,18 +7,6 @@ import (
 	"github.com/itsubaki/qasm/ir"
 )
 
-var _ ir.Op = (*customOp)(nil)
-
-type customOp struct{}
-
-func (*customOp) QubitIDs() []ir.Qubit {
-	return nil
-}
-
-type customExpr struct {
-	ir.Expr
-}
-
 func ExampleClone() {
 	source := &ir.Circuit{
 		Ops: []ir.Op{
@@ -44,15 +32,28 @@ func ExampleClone() {
 	// h
 }
 
-func TestClone_mutation(t *testing.T) {
+func TestClone(t *testing.T) {
 	cases := []struct {
-		name   string
-		source *ir.Circuit
-		mutate func(*ir.Circuit)
+		name    string
+		circuit *ir.Circuit
+		want    *ir.Circuit
+		mutate  func(*ir.Circuit)
 	}{
 		{
 			name: "nestedGate",
-			source: &ir.Circuit{
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Gate{
+						Name: "custom",
+						Body: []ir.Op{
+							&ir.Gate{
+								Name: "x",
+							},
+						},
+					},
+				},
+			},
+			want: &ir.Circuit{
 				Ops: []ir.Op{
 					&ir.Gate{
 						Name: "custom",
@@ -70,7 +71,16 @@ func TestClone_mutation(t *testing.T) {
 		},
 		{
 			name: "literal",
-			source: &ir.Circuit{
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Return{
+						Value: &ir.Literal{
+							Value: int64(2),
+						},
+					},
+				},
+			},
+			want: &ir.Circuit{
 				Ops: []ir.Op{
 					&ir.Return{
 						Value: &ir.Literal{
@@ -85,7 +95,14 @@ func TestClone_mutation(t *testing.T) {
 		},
 		{
 			name: "wireIndex",
-			source: &ir.Circuit{
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{
+						Index: new(1),
+					},
+				},
+			},
+			want: &ir.Circuit{
 				Qubits: []ir.Wire{
 					{
 						Index: new(1),
@@ -96,26 +113,74 @@ func TestClone_mutation(t *testing.T) {
 				*circuit.Qubits[0].Index = 9
 			},
 		},
+		{
+			name: "resolvedNop",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Nop{
+						Qubits: []ir.Qubit{0, 0},
+					},
+				},
+			},
+			want: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Nop{
+						Qubits: []ir.Qubit{0, 0},
+					},
+				},
+			},
+			mutate: func(circuit *ir.Circuit) {
+				circuit.Ops[0].(*ir.Nop).Qubits[0] = 1
+			},
+		},
+		{
+			name: "symbolicNop",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Nop{
+						Operands: []ir.Expr{
+							&ir.Identifier{
+								Name: "q",
+							},
+						},
+					},
+				},
+			},
+			want: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Nop{
+						Operands: []ir.Expr{
+							&ir.Identifier{
+								Name: "q",
+							},
+						},
+					},
+				},
+			},
+			mutate: func(circuit *ir.Circuit) {
+				circuit.Ops[0].(*ir.Nop).Operands[0].(*ir.Identifier).Name = "changed"
+			},
+		},
 	}
 
 	for _, c := range cases {
-		before, beforeErr := ir.Clone(c.source)
-		if beforeErr != nil {
-			t.Fatal(beforeErr)
+		cloned, err := ir.Clone(c.circuit)
+		if err != nil {
+			t.Errorf("%s: clone: %v", c.name, err)
+			continue
 		}
 
-		cloned, err := ir.Clone(c.source)
-		if err != nil {
-			t.Fatal(err)
+		if !ir.Equal(cloned, c.want) {
+			t.Errorf("%s: clone differs", c.name)
 		}
 
 		c.mutate(cloned)
 
-		if !ir.Equal(c.source, before) {
+		if !ir.Equal(c.circuit, c.want) {
 			t.Errorf("%s: mutating clone changed source", c.name)
 		}
 
-		if ir.Equal(cloned, before) {
+		if ir.Equal(cloned, c.want) {
 			t.Errorf("%s: clone was not mutated", c.name)
 		}
 	}
@@ -298,7 +363,6 @@ func TestClone_cycles(t *testing.T) {
 		cloned, err := ir.Clone(source)
 
 		if err != nil {
-
 			t.Fatal(err)
 
 		}
@@ -472,82 +536,14 @@ func TestClone_invalid(t *testing.T) {
 	}
 }
 
-func TestClone_nop(t *testing.T) {
-	cases := []struct {
-		name    string
-		circuit *ir.Circuit
-		want    *ir.Circuit
-		mutate  func(*ir.Circuit)
-	}{
-		{
-			name: "resolved",
-			circuit: &ir.Circuit{
-				Ops: []ir.Op{
-					&ir.Nop{
-						Qubits: []ir.Qubit{0, 0},
-					},
-				},
-			},
-			want: &ir.Circuit{
-				Ops: []ir.Op{
-					&ir.Nop{
-						Qubits: []ir.Qubit{0, 0},
-					},
-				},
-			},
-			mutate: func(circuit *ir.Circuit) {
-				circuit.Ops[0].(*ir.Nop).Qubits[0] = 1
-			},
-		},
-		{
-			name: "symbolic",
-			circuit: &ir.Circuit{
-				Ops: []ir.Op{
-					&ir.Nop{
-						Operands: []ir.Expr{
-							&ir.Identifier{
-								Name: "q",
-							},
-						},
-					},
-				},
-			},
-			want: &ir.Circuit{
-				Ops: []ir.Op{
-					&ir.Nop{
-						Operands: []ir.Expr{
-							&ir.Identifier{
-								Name: "q",
-							},
-						},
-					},
-				},
-			},
-			mutate: func(circuit *ir.Circuit) {
-				circuit.Ops[0].(*ir.Nop).Operands[0].(*ir.Identifier).Name = "changed"
-			},
-		},
-	}
+var _ ir.Op = (*customOp)(nil)
 
-	for _, c := range cases {
-		cloned, err := ir.Clone(c.circuit)
-		if err != nil {
-			t.Errorf("%s: clone: %v", c.name, err)
-			continue
-		}
+type customOp struct{}
 
-		if !ir.Equal(cloned, c.want) {
-			t.Errorf("%s: clone differs", c.name)
-		}
+func (*customOp) QubitIDs() []ir.Qubit {
+	return nil
+}
 
-		c.mutate(cloned)
-
-		if !ir.Equal(c.circuit, c.want) {
-			t.Errorf("%s: mutating clone changed source", c.name)
-		}
-
-		if ir.Equal(cloned, c.want) {
-			t.Errorf("%s: clone was not mutated", c.name)
-		}
-	}
+type customExpr struct {
+	ir.Expr
 }

@@ -62,19 +62,22 @@ func ExampleCircuit() {
 	// *ir.Measurement: [1]
 }
 
-func TestWireLabel(t *testing.T) {
+func TestWire_Label(t *testing.T) {
 	cases := []struct {
+		name  string
 		wire  ir.Wire
 		index *int
 		want  string
 	}{
 		{
+			name: "scalar",
 			wire: ir.Wire{
 				Name: "q",
 			},
 			want: "q",
 		},
 		{
+			name: "indexed",
 			wire: ir.Wire{
 				Name:  "q",
 				Index: new(2),
@@ -85,12 +88,12 @@ func TestWireLabel(t *testing.T) {
 
 	for _, c := range cases {
 		if got := c.wire.Label(); got != c.want {
-			t.Errorf("got=%v, want=%v", got, c.want)
+			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
 		}
 	}
 }
 
-func TestGateControls(t *testing.T) {
+func TestGate_Controls(t *testing.T) {
 	cases := []struct {
 		name     string
 		mods     []ir.Modifier
@@ -200,15 +203,18 @@ func TestGateControls(t *testing.T) {
 	}
 }
 
-func TestGateControls_invalid(t *testing.T) {
+func TestGate_Controls_invalid(t *testing.T) {
 	cases := []struct {
+		name string
 		gate *ir.Gate
 		want string
 	}{
 		{
+			name: "nilGate",
 			want: "nil gate",
 		},
 		{
+			name: "unknownModifier",
 			gate: &ir.Gate{
 				Modifiers: []ir.Modifier{
 					{
@@ -219,6 +225,7 @@ func TestGateControls_invalid(t *testing.T) {
 			want: `unknown modifier "unknown"`,
 		},
 		{
+			name: "zeroControls",
 			gate: &ir.Gate{
 				Qubits: []ir.Qubit{0},
 				Modifiers: []ir.Modifier{
@@ -230,6 +237,7 @@ func TestGateControls_invalid(t *testing.T) {
 			want: "invalid ctrl count 0",
 		},
 		{
+			name: "negativeCount",
 			gate: &ir.Gate{
 				Modifiers: []ir.Modifier{
 					{
@@ -241,6 +249,7 @@ func TestGateControls_invalid(t *testing.T) {
 			want: "invalid negctrl count -1",
 		},
 		{
+			name: "missingTarget",
 			gate: &ir.Gate{
 				Qubits: []ir.Qubit{0},
 				Modifiers: []ir.Modifier{
@@ -253,6 +262,7 @@ func TestGateControls_invalid(t *testing.T) {
 			want: "invalid ctrl count 2",
 		},
 		{
+			name: "overlappingControls",
 			gate: &ir.Gate{
 				Qubits: []ir.Qubit{0},
 				Modifiers: []ir.Modifier{
@@ -269,6 +279,7 @@ func TestGateControls_invalid(t *testing.T) {
 			want: "invalid negctrl count 1",
 		},
 		{
+			name: "controlWithPower",
 			gate: &ir.Gate{
 				Qubits: []ir.Qubit{0},
 				Modifiers: []ir.Modifier{
@@ -282,6 +293,7 @@ func TestGateControls_invalid(t *testing.T) {
 			want: "ctrl modifier has a power",
 		},
 		{
+			name: "inverseWithCount",
 			gate: &ir.Gate{
 				Modifiers: []ir.Modifier{
 					{
@@ -293,6 +305,7 @@ func TestGateControls_invalid(t *testing.T) {
 			want: "inv modifier has a count or power",
 		},
 		{
+			name: "inverseWithPower",
 			gate: &ir.Gate{
 				Modifiers: []ir.Modifier{
 					{
@@ -304,6 +317,7 @@ func TestGateControls_invalid(t *testing.T) {
 			want: "inv modifier has a count or power",
 		},
 		{
+			name: "powerWithCount",
 			gate: &ir.Gate{
 				Modifiers: []ir.Modifier{
 					{
@@ -316,6 +330,7 @@ func TestGateControls_invalid(t *testing.T) {
 			want: "invalid pow modifier",
 		},
 		{
+			name: "nanPower",
 			gate: &ir.Gate{
 				Modifiers: []ir.Modifier{
 					{
@@ -327,6 +342,7 @@ func TestGateControls_invalid(t *testing.T) {
 			want: "invalid pow modifier",
 		},
 		{
+			name: "infinitePower",
 			gate: &ir.Gate{
 				Modifiers: []ir.Modifier{
 					{
@@ -341,11 +357,11 @@ func TestGateControls_invalid(t *testing.T) {
 
 	for _, c := range cases {
 		if _, err := c.gate.Controls(); err == nil || err.Error() != c.want {
-			t.Errorf("Controls: got=%v, want=%v", err, c.want)
+			t.Errorf("%s: Controls: got=%v, want=%v", c.name, err, c.want)
 		}
 
 		if _, err := c.gate.Targets(); err == nil || err.Error() != c.want {
-			t.Errorf("Targets: got=%v, want=%v", err, c.want)
+			t.Errorf("%s: Targets: got=%v, want=%v", c.name, err, c.want)
 		}
 	}
 }

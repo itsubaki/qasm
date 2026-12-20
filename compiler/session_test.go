@@ -115,28 +115,28 @@ func TestSession_withFileIncludes(t *testing.T) {
 		},
 	}
 
-	t.Chdir(t.TempDir())
-	files := []struct {
-		name string
-		text string
-	}{
-		{
-			name: "stdgates.inc",
-			text: `include "private.inc";`,
-		},
-		{
-			name: "private.inc",
-			text: `gate private q {}`,
-		},
-	}
-
-	for _, file := range files {
-		if err := os.WriteFile(file.name, []byte(file.text), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	for _, c := range cases {
+		t.Chdir(t.TempDir())
+		files := []struct {
+			name string
+			text string
+		}{
+			{
+				name: "stdgates.inc",
+				text: `include "private.inc";`,
+			},
+			{
+				name: "private.inc",
+				text: `gate private q {}`,
+			},
+		}
+
+		for _, file := range files {
+			if err := os.WriteFile(file.name, []byte(file.text), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
 		for _, text := range c.texts {
 			if _, err := c.session.Compile(text); err != nil {
 				t.Errorf("%s: %s: %v", c.name, text, err)
@@ -171,16 +171,16 @@ func TestSession_invalidInclude(t *testing.T) {
 		},
 	}
 
-	t.Chdir(t.TempDir())
-	if err := os.WriteFile(
-		"private.inc",
-		[]byte(`gate private q {}`),
-		0600,
-	); err != nil {
-		t.Fatal(err)
-	}
-
 	for _, c := range cases {
+		t.Chdir(t.TempDir())
+		if err := os.WriteFile(
+			"private.inc",
+			[]byte(`gate private q {}`),
+			0600,
+		); err != nil {
+			t.Fatal(err)
+		}
+
 		session := compiler.NewSession(compiler.WithFileIncludes(false))
 		if _, err := session.Compile(`include "stdgates.inc"; qubit q;`); err != nil {
 			t.Fatal(err)

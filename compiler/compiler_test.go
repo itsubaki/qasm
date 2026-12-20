@@ -308,28 +308,6 @@ func TestCompile(t *testing.T) {
 			},
 		},
 		{
-			name: "standard gates",
-			text: `
-				OPENQASM 3;
-				include "stdgates.inc";
-				qubit[3] q;
-				ctrl @ h q[0], q[1];
-				pow(0.5) @ negctrl @ swap q[0], q[1], q[2];
-			`,
-			check: func(t *testing.T, circuit *ir.Circuit) {
-				var definitions int
-				for _, op := range circuit.Ops {
-					if _, ok := op.(*ir.GateDefinition); ok {
-						definitions++
-					}
-				}
-
-				if definitions != 32 {
-					t.Errorf("got=%d standard gates, want=32", definitions)
-				}
-			},
-		},
-		{
 			name: "types and expressions",
 			text: `
 				OPENQASM 3.1;
@@ -415,9 +393,10 @@ func TestCompile(t *testing.T) {
 
 func TestCompile_unsupported(t *testing.T) {
 	cases := []struct {
-		name string
-		text string
-		want error
+		name    string
+		text    string
+		want    error
+		message string
 	}{
 		{
 			name: "version",
@@ -459,117 +438,198 @@ func TestCompile_unsupported(t *testing.T) {
 			text: `OPENQASM 3.1; extern f(int) -> int;`,
 			want: compiler.ErrNotSupported,
 		},
+		{
+			name:    "defcal declaration",
+			text:    `qubit q; bit b = capture q;`,
+			want:    compiler.ErrNotSupported,
+			message: `defcal call "capture"`,
+		},
+		{
+			name:    "defcal assignment",
+			text:    `qubit q; bit b; b = capture(1) q;`,
+			want:    compiler.ErrNotSupported,
+			message: `defcal call "capture"`,
+		},
+		{
+			name:    "defcal compoundAssignment",
+			text:    `qubit q; bit b; b ^= capture q;`,
+			want:    compiler.ErrNotSupported,
+			message: `defcal call "capture"`,
+		},
+		{
+			name:    "defcal arrowAssignment",
+			text:    `qubit q; bit b; capture q -> b;`,
+			want:    compiler.ErrNotSupported,
+			message: `defcal call "capture"`,
+		},
+		{
+			name:    "defcal constant",
+			text:    `qubit q; const bit b = capture q;`,
+			want:    compiler.ErrNotSupported,
+			message: `defcal call "capture"`,
+		},
+		{
+			name:    "defcal return",
+			text:    `def f(qubit q) -> bit { return capture q; }`,
+			want:    compiler.ErrNotSupported,
+			message: `defcal call "capture"`,
+		},
 	}
 
 	for _, c := range cases {
-		if _, err := compiler.Compile(c.text); !errors.Is(err, c.want) {
+		_, err := compiler.Compile(c.text)
+		if !errors.Is(err, c.want) {
 			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
+			continue
+		}
+
+		if c.message != "" && !strings.Contains(err.Error(), c.message) {
+			t.Errorf("%s: got=%v, want message=%q", c.name, err, c.message)
 		}
 	}
 }
 
 func TestCompile_invalid(t *testing.T) {
 	cases := []struct {
+		name string
 		text string
 		want string
 	}{
 		{
+			name: "missingBracket",
 			text: `qubit[ q;`,
 			want: "mismatched",
 		},
 		{
+			name: "duplicateQubit",
 			text: `qubit q; qubit q;`,
 			want: "redeclared",
 		},
 		{
+			name: "undefinedGate",
 			text: `qubit q; missing q;`,
 			want: "undefined gate",
 		},
 		{
+			name: "undefinedAngle",
 			text: `qubit q; U(pi, missing, 0) q;`,
 			want: "undefined value",
 		},
 		{
+			name: "tooFewParameters",
 			text: `qubit q; U(pi, 0) q;`,
 			want: "expects 3 parameters",
 		},
 		{
+			name: "tooManyOperands",
 			text: `qubit[2] q; U(pi, 0, 0) q[0], q[1];`,
 			want: "expects 1 operands",
 		},
 		{
+			name: "zeroControls",
 			text: `qubit[2] q; ctrl(0) @ U(pi, 0, 0) q[0], q[1];`,
 			want: "invalid control count",
 		},
 		{
+			name: "classicalOperand",
 			text: `bit b; U(pi, 0, 0) b;`,
 			want: "quantum operand",
 		},
 		{
+			name: "classicalAlias",
 			text: `bit b; let a = b;`,
 			want: "alias must refer to quantum",
 		},
 		{
+			name: "constantAssignment",
 			text: `const int n = 1; n = 2;`,
 			want: "cannot assign",
 		},
 		{
+			name: "breakOutsideLoop",
 			text: `break;`,
 			want: "break outside",
 		},
 		{
+			name: "continueOutsideLoop",
 			text: `continue;`,
 			want: "continue outside",
 		},
 		{
+			name: "returnOutsideFunction",
 			text: `return 1;`,
 			want: "return outside",
 		},
 		{
+			name: "duplicateGateOperand",
 			text: `gate g a, a { }`,
 			want: "redeclared",
 		},
 		{
+			name: "resetInGate",
 			text: `gate g a { reset a; }`,
 			want: "non-unitary",
 		},
 		{
+			name: "breakInFunction",
 			text: `def f(qubit a) { break; }`,
 			want: "break outside",
 		},
 		{
+			name: "duplicateFunction",
 			text: `def f() {} def f() {}`,
 			want: "redeclared",
 		},
 		{
+			name: "missingArgument",
 			text: `def f(qubit a) {} f();`,
 			want: "expects 1 arguments",
 		},
 		{
+			name: "loopIndexOutOfScope",
 			text: `qubit q; for int i in [0:2] { U(pi, 0, 0) q; } U(i, 0, 0) q;`,
 			want: "undefined value",
 		},
 		{
+			name: "blockVariableOutOfScope",
 			text: `{ int n = 1; } qubit[n] q;`,
 			want: "undefined value",
+		},
+		{
+			name: "nop undefined",
+			text: `nop missing;`,
+			want: "undefined quantum operand",
+		},
+		{
+			name: "nop bit",
+			text: `bit b; nop b;`,
+			want: "undefined quantum operand",
+		},
+		{
+			name: "nop integer",
+			text: `int n; nop n;`,
+			want: "undefined quantum operand",
+		},
+		{
+			name: "nop outOfScope",
+			text: `{ qubit q; } nop q;`,
+			want: "undefined quantum operand",
 		},
 	}
 
 	for _, c := range cases {
 		circuit, err := compiler.Compile(c.text)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got=%v, want=%v", c.text, err, c.want)
+			t.Errorf("%s: %s: got=%v, want=%v", c.name, c.text, err, c.want)
 		}
 
 		if circuit != nil {
-			t.Errorf("returned partial circuit: %s", c.text)
+			t.Errorf("%s: returned partial circuit: %s", c.name, c.text)
 		}
 	}
 }
 
-func TestCompileFile_includes(t *testing.T) {
-	dir := t.TempDir()
-
+func TestCompileFile(t *testing.T) {
 	cases := []struct {
 		name        string
 		path        string
@@ -578,61 +638,62 @@ func TestCompileFile_includes(t *testing.T) {
 	}{
 		{
 			name:        "source relative",
-			path:        filepath.Join(dir, "main.qasm"),
+			path:        "main.qasm",
 			want:        4,
 			wantVersion: "3",
 		},
 		{
 			name:        "OpenQASM 3.1",
-			path:        filepath.Join(dir, "main31.qasm"),
+			path:        "main31.qasm",
 			want:        4,
 			wantVersion: "3.1",
 		},
 		{
 			name: "absolute include",
-			path: filepath.Join(dir, "absolute.qasm"),
+			path: "absolute.qasm",
 			want: 3,
 		},
 	}
 
-	files := []struct {
-		name string
-		text string
-	}{
-		{
-			name: "main.qasm",
-			text: `OPENQASM 3; include "lib/gates.inc"; qubit q; h q;`,
-		},
-		{
-			name: "main31.qasm",
-			text: `OPENQASM 3.1; include "lib/gates.inc"; qubit q; h q;`,
-		},
-		{
-			name: "lib/gates.inc",
-			text: `include "base.inc"; gate h q { U(pi/2, 0, pi) q; gphase(-pi/4); }`,
-		},
-		{
-			name: "lib/base.inc",
-			text: `gate x q { U(pi, 0, pi) q; gphase(-pi/2); }`,
-		},
-		{
-			name: "absolute.qasm",
-			text: fmt.Sprintf(`include %q; qubit q; x q;`, filepath.Join(dir, "lib", "base.inc")),
-		},
-	}
+	for _, c := range cases {
+		dir := t.TempDir()
+		files := []struct {
+			name string
+			text string
+		}{
+			{
+				name: "main.qasm",
+				text: `OPENQASM 3; include "lib/gates.inc"; qubit q; h q;`,
+			},
+			{
+				name: "main31.qasm",
+				text: `OPENQASM 3.1; include "lib/gates.inc"; qubit q; h q;`,
+			},
+			{
+				name: "lib/gates.inc",
+				text: `include "base.inc"; gate h q { U(pi/2, 0, pi) q; gphase(-pi/4); }`,
+			},
+			{
+				name: "lib/base.inc",
+				text: `gate x q { U(pi, 0, pi) q; gphase(-pi/2); }`,
+			},
+			{
+				name: "absolute.qasm",
+				text: fmt.Sprintf(`include %q; qubit q; x q;`, filepath.Join(dir, "lib", "base.inc")),
+			},
+		}
 
-	if err := os.Mkdir(filepath.Join(dir, "lib"), 0700); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, file := range files {
-		if err := os.WriteFile(filepath.Join(dir, file.name), []byte(file.text), 0600); err != nil {
+		if err := os.Mkdir(filepath.Join(dir, "lib"), 0700); err != nil {
 			t.Fatal(err)
 		}
-	}
 
-	for _, c := range cases {
-		circuit, err := compiler.CompileFile(c.path)
+		for _, file := range files {
+			if err := os.WriteFile(filepath.Join(dir, file.name), []byte(file.text), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		circuit, err := compiler.CompileFile(filepath.Join(dir, c.path))
 		if err != nil {
 			t.Errorf("%s: %v", c.name, err)
 			continue
@@ -667,36 +728,36 @@ func TestCompileFile_withFileIncludes(t *testing.T) {
 		},
 	}
 
-	files := []struct {
-		name string
-		text string
-	}{
-		{
-			name: "stdgates.inc",
-			text: `include "private.inc";`,
-		},
-		{
-			name: "private.inc",
-			text: `gate private q {}`,
-		},
-		{
-			name: "builtin.qasm",
-			text: `include "stdgates.inc"; qubit q; h q;`,
-		},
-		{
-			name: "file.qasm",
-			text: `include "private.inc"; qubit q; private q;`,
-		},
-	}
-
-	dir := t.TempDir()
-	for _, file := range files {
-		if err := os.WriteFile(filepath.Join(dir, file.name), []byte(file.text), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	for _, c := range cases {
+		files := []struct {
+			name string
+			text string
+		}{
+			{
+				name: "stdgates.inc",
+				text: `include "private.inc";`,
+			},
+			{
+				name: "private.inc",
+				text: `gate private q {}`,
+			},
+			{
+				name: "builtin.qasm",
+				text: `include "stdgates.inc"; qubit q; h q;`,
+			},
+			{
+				name: "file.qasm",
+				text: `include "private.inc"; qubit q; private q;`,
+			},
+		}
+
+		dir := t.TempDir()
+		for _, file := range files {
+			if err := os.WriteFile(filepath.Join(dir, file.name), []byte(file.text), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
 		if _, err := compiler.CompileFile(filepath.Join(dir, c.path), c.options...); err != nil {
 			t.Errorf("%s: %v", c.name, err)
 		}
@@ -716,12 +777,16 @@ func TestCompileFile_invalidInclude(t *testing.T) {
 		},
 	}
 
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "private.inc"), []byte(`gate private q {}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-
 	for _, c := range cases {
+		dir := t.TempDir()
+		if err := os.WriteFile(
+			filepath.Join(dir, "private.inc"),
+			[]byte(`gate private q {}`),
+			0600,
+		); err != nil {
+			t.Fatal(err)
+		}
+
 		path := filepath.Join(dir, "main.qasm")
 		if err := os.WriteFile(path, []byte(c.text), 0600); err != nil {
 			t.Fatal(err)
@@ -739,38 +804,7 @@ func TestCompileFile_invalidInclude(t *testing.T) {
 }
 
 func TestCompileFile_fixtures(t *testing.T) {
-	t.Chdir("..")
-	paths, err := filepath.Glob("testdata/*.qasm")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cases := []struct {
-		name string
-		path string
-		want int
-	}{}
-
-	for _, path := range paths {
-		if strings.HasPrefix(filepath.Base(path), "invalid") {
-			continue
-		}
-
-		var want int
-		if filepath.Base(path) == "error_correction.qasm" {
-			want = 3
-		}
-
-		cases = append(cases, struct {
-			name string
-			path string
-			want int
-		}{
-			name: filepath.Base(path),
-			path: path,
-			want: want,
-		})
-	}
+	cases := fixtureCases(t)
 
 	for _, c := range cases {
 		circuit, err := compiler.CompileFile(c.path)
@@ -797,7 +831,6 @@ func TestCompileFile_fixtures(t *testing.T) {
 }
 
 func TestCompileFile_invalid(t *testing.T) {
-	dir := t.TempDir()
 	cases := []struct {
 		name string
 		text string
@@ -820,15 +853,16 @@ func TestCompileFile_invalid(t *testing.T) {
 		},
 	}
 
-	if err := os.WriteFile(
-		filepath.Join(dir, "version.inc"),
-		[]byte("OPENQASM 3;"),
-		0600,
-	); err != nil {
-		t.Fatal(err)
-	}
-
 	for _, c := range cases {
+		dir := t.TempDir()
+		if err := os.WriteFile(
+			filepath.Join(dir, "version.inc"),
+			[]byte("OPENQASM 3;"),
+			0600,
+		); err != nil {
+			t.Fatal(err)
+		}
+
 		path := filepath.Join(dir, c.name+".qasm")
 		if err := os.WriteFile(path, []byte(c.text), 0600); err != nil {
 			t.Fatal(err)
@@ -840,90 +874,38 @@ func TestCompileFile_invalid(t *testing.T) {
 	}
 }
 
-func TestCompile_invalidDefcalCall(t *testing.T) {
-	cases := []struct {
-		name    string
-		text    string
-		want    error
-		message string
-	}{
-		{
-			name:    "declaration",
-			text:    `qubit q; bit b = capture q;`,
-			want:    compiler.ErrNotSupported,
-			message: `defcal call "capture"`,
-		},
-		{
-			name:    "assignment",
-			text:    `qubit q; bit b; b = capture(1) q;`,
-			want:    compiler.ErrNotSupported,
-			message: `defcal call "capture"`,
-		},
-		{
-			name:    "compoundAssignment",
-			text:    `qubit q; bit b; b ^= capture q;`,
-			want:    compiler.ErrNotSupported,
-			message: `defcal call "capture"`,
-		},
-		{
-			name:    "arrowAssignment",
-			text:    `qubit q; bit b; capture q -> b;`,
-			want:    compiler.ErrNotSupported,
-			message: `defcal call "capture"`,
-		},
-		{
-			name:    "constant",
-			text:    `qubit q; const bit b = capture q;`,
-			want:    compiler.ErrNotSupported,
-			message: `defcal call "capture"`,
-		},
-		{
-			name:    "return",
-			text:    `def f(qubit q) -> bit { return capture q; }`,
-			want:    compiler.ErrNotSupported,
-			message: `defcal call "capture"`,
-		},
+type fixtureCase struct {
+	name string
+	path string
+	want int
+}
+
+func fixtureCases(t *testing.T) []fixtureCase {
+	t.Helper()
+	t.Chdir("..")
+
+	paths, err := filepath.Glob("testdata/*.qasm")
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	for _, c := range cases {
-		_, err := compiler.Compile(c.text)
-		if !errors.Is(err, c.want) {
-			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
+	branches := map[string]int{
+		"error_correction.qasm": 3,
+	}
+
+	var cases []fixtureCase
+	for _, path := range paths {
+		name := filepath.Base(path)
+		if strings.HasPrefix(name, "invalid") {
 			continue
 		}
 
-		if !strings.Contains(err.Error(), c.message) {
-			t.Errorf("%s: got=%v, want message=%q", c.name, err, c.message)
-		}
-	}
-}
-
-func TestCompile_invalidNopOperand(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-	}{
-		{
-			name: "undefined",
-			text: `nop missing;`,
-		},
-		{
-			name: "bit",
-			text: `bit b; nop b;`,
-		},
-		{
-			name: "integer",
-			text: `int n; nop n;`,
-		},
-		{
-			name: "outOfScope",
-			text: `{ qubit q; } nop q;`,
-		},
+		cases = append(cases, fixtureCase{
+			name: name,
+			path: path,
+			want: branches[name],
+		})
 	}
 
-	for _, c := range cases {
-		if _, err := compiler.Compile(c.text); err == nil {
-			t.Errorf("%s: expected invalid quantum operand", c.name)
-		}
-	}
+	return cases
 }

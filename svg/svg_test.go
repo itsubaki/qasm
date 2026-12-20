@@ -24,9 +24,11 @@ func ExampleSVG() {
 
 func TestSVG(t *testing.T) {
 	cases := []struct {
+		name string
 		text string
 	}{
 		{
+			name: "bellPair",
 			text: `OPENQASM 3.0; include "stdgates.inc"; qubit[2] q; h q[0]; ctrl @ x q[0], q[1]; measure q;`,
 		},
 	}
@@ -34,78 +36,39 @@ func TestSVG(t *testing.T) {
 	for _, c := range cases {
 		diagram, err := svg.SVG(c.text, svg.DefaultConfig)
 		if err != nil {
-			t.Errorf("unexpected error: %v", err)
+			t.Errorf("%s: unexpected error: %v", c.name, err)
 			continue
 		}
 
 		if got := fmt.Sprintf("%s ... %s", diagram[:4], diagram[len(diagram)-6:]); got != "<svg ... </svg>" {
-			t.Errorf("got=%q, want=%q", got, "<svg ... </svg>")
-		}
-	}
-}
-
-func TestSVG_gphase(t *testing.T) {
-	cases := []struct {
-		text string
-		want string
-	}{
-		{
-			text: `gphase(pi/2);`,
-			want: "Global phase: gphase(pi/2)",
-		},
-		{
-			text: `include "stdgates.inc"; gphase(1 & 3); qubit q; h q;`,
-			want: "Global phase: gphase(1&amp;3)",
-		},
-		{
-			text: `qubit q; ctrl @ gphase(pi/2) q;`,
-			want: ">P</text>",
-		},
-		{
-			text: `include "stdgates.inc"; qubit[2] q; gphase(pi/4); h q[0]; ctrl(2) @ gphase(pi/2) q[0], q[1]; measure q;`,
-			want: "Global phase: gphase(pi/4)",
-		},
-	}
-
-	for _, c := range cases {
-		diagram, err := svg.SVG(c.text, svg.DefaultConfig)
-		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.text, err)
-			continue
-		}
-
-		if !strings.Contains(diagram, c.want) {
-			t.Errorf("%s: missing %q", c.text, c.want)
-		}
-
-		var root struct {
-			XMLName xml.Name
-		}
-
-		if err := xml.Unmarshal([]byte(diagram), &root); err != nil {
-			t.Errorf("%s: invalid SVG XML: %v", c.text, err)
+			t.Errorf("%s: got=%q, want=%q", c.name, got, "<svg ... </svg>")
 		}
 	}
 }
 
 func TestSVG_measurementAssignment(t *testing.T) {
 	cases := []struct {
+		name string
 		text string
 		want int
 	}{
 		{
+			name: "scalarAssignment",
 			text: `qubit q; bit c; c = measure q;`,
 			want: 1,
 		},
 		{
+			name: "scalarDeclaration",
 			text: `qubit q; bit c = measure q;`,
 			want: 1,
 		},
 		{
+			name: "registerAssignment",
 			text: `qubit[2] q; bit[2] c; c = measure q;`,
 			want: 2,
 		},
 		{
+			name: "registerDeclaration",
 			text: `qubit[2] q; bit[2] c = measure q;`,
 			want: 2,
 		},
@@ -114,31 +77,34 @@ func TestSVG_measurementAssignment(t *testing.T) {
 	for _, c := range cases {
 		diagram, err := svg.SVG(c.text, svg.DefaultConfig)
 		if err != nil {
-			t.Errorf("%s: unexpected error: %v", c.text, err)
+			t.Errorf("%s: %s: unexpected error: %v", c.name, c.text, err)
 			continue
 		}
 
 		if got := strings.Count(diagram, "<polygon"); got != c.want {
-			t.Errorf("%s: measurement arrows=%d, want=%d", c.text, got, c.want)
+			t.Errorf("%s: %s: measurement arrows=%d, want=%d", c.name, c.text, got, c.want)
 		}
 	}
 }
 
 func TestSVG_invalid(t *testing.T) {
 	cases := []struct {
+		name string
 		text string
 	}{
 		{
+			name: "missingBracket",
 			text: `qubit[ q;`,
 		},
 		{
+			name: "unknownOperand",
 			text: `qubit q; x a;`,
 		},
 	}
 
 	for _, c := range cases {
 		if _, err := svg.SVG(c.text, svg.DefaultConfig); err == nil {
-			t.Error("expected an error")
+			t.Errorf("%s: expected an error", c.name)
 			continue
 		}
 	}
@@ -199,39 +165,51 @@ func TestSVG_negativeControl(t *testing.T) {
 
 func TestSVG_fixtures(t *testing.T) {
 	cases := []struct {
+		name string
 		file string
 	}{
 		{
+			name: "barrier",
 			file: "../testdata/svg/barrier.qasm",
 		},
 		{
+			name: "bell",
 			file: "../testdata/svg/bell.qasm",
 		},
 		{
+			name: "broadcast",
 			file: "../testdata/svg/broadcast.qasm",
 		},
 		{
+			name: "ghz",
 			file: "../testdata/svg/ghz.qasm",
 		},
 		{
+			name: "gphase",
 			file: "../testdata/svg/gphase.qasm",
 		},
 		{
+			name: "grover",
 			file: "../testdata/svg/grover.qasm",
 		},
 		{
+			name: "inv_qft",
 			file: "../testdata/svg/inv_qft.qasm",
 		},
 		{
+			name: "measurement",
 			file: "../testdata/svg/measurement.qasm",
 		},
 		{
+			name: "negctrl",
 			file: "../testdata/svg/negctrl.qasm",
 		},
 		{
+			name: "quantum_teleportation",
 			file: "../testdata/svg/quantum_teleportation.qasm",
 		},
 		{
+			name: "shor15",
 			file: "../testdata/svg/shor15.qasm",
 		},
 	}
@@ -239,13 +217,13 @@ func TestSVG_fixtures(t *testing.T) {
 	for _, c := range cases {
 		text, err := os.ReadFile(c.file)
 		if err != nil {
-			t.Errorf("%s: read file: %v", c.file, err)
+			t.Errorf("%s: %s: read file: %v", c.name, c.file, err)
 			continue
 		}
 
 		diagram, err := svg.SVG(string(text), svg.DefaultConfig)
 		if err != nil {
-			t.Errorf("%s: render SVG: %v", c.file, err)
+			t.Errorf("%s: %s: render SVG: %v", c.name, c.file, err)
 			continue
 		}
 
@@ -254,12 +232,12 @@ func TestSVG_fixtures(t *testing.T) {
 		}
 
 		if err := xml.Unmarshal([]byte(diagram), &root); err != nil {
-			t.Errorf("%s: invalid SVG XML: %v", c.file, err)
+			t.Errorf("%s: %s: invalid SVG XML: %v", c.name, c.file, err)
 			continue
 		}
 
 		if root.XMLName.Local != "svg" {
-			t.Errorf("%s: root=%v, want=svg", c.file, root.XMLName)
+			t.Errorf("%s: %s: root=%v, want=svg", c.name, c.file, root.XMLName)
 		}
 	}
 }
@@ -268,10 +246,12 @@ func TestSVG_measurementCoordinates(t *testing.T) {
 	// Classical declarations may precede quantum declarations. Arrow targets
 	// still use classical IDs offset by the final number of quantum wires.
 	cases := []struct {
+		name string
 		text string
 		want string
 	}{
 		{
+			name: "classicalWireBeforeQubit",
 			text: `bit c; qubit q; measure q -> c; qubit r;`,
 			want: func() string {
 				config := svg.DefaultConfig
@@ -287,7 +267,7 @@ func TestSVG_measurementCoordinates(t *testing.T) {
 
 		diagram, err := svg.SVG(c.text, config)
 		if err != nil {
-			t.Errorf("unexpected error: %v", err)
+			t.Errorf("%s: unexpected error: %v", c.name, err)
 			continue
 		}
 
@@ -298,55 +278,25 @@ func TestSVG_measurementCoordinates(t *testing.T) {
 		}
 
 		if err := xml.Unmarshal([]byte(diagram), &root); err != nil {
-			t.Errorf("invalid SVG XML: %v", err)
+			t.Errorf("%s: invalid SVG XML: %v", c.name, err)
 			continue
 		}
 
 		if len(root.Arrows) != 1 || root.Arrows[0].Points != c.want {
-			t.Errorf("arrows=%v, want points=%q", root.Arrows, c.want)
+			t.Errorf("%s: arrows=%v, want points=%q", c.name, root.Arrows, c.want)
 		}
 	}
 }
 
-func TestSVG_subroutineAndReset(t *testing.T) {
+func TestSVG_elements(t *testing.T) {
 	cases := []struct {
+		name     string
 		text     string
-		want     string
+		want     []string
 		unwanted string
 	}{
 		{
-			text: `
-				def oracle(float theta, qubit[2] q) { U(theta, 0, 0) q[0]; }
-				qubit[2] q; reset q; oracle(pi, q);
-			`,
-			want:     ">ORACLE</text>",
-			unwanted: "|0⟩",
-		},
-	}
-
-	for _, c := range cases {
-		diagram, err := svg.SVG(c.text, svg.DefaultConfig)
-		if err != nil {
-			t.Errorf("unexpected error: %v", err)
-			continue
-		}
-
-		if !strings.Contains(diagram, c.want) {
-			t.Errorf("missing %q", c.want)
-		}
-
-		if strings.Contains(diagram, c.unwanted) {
-			t.Errorf("unexpected %q", c.unwanted)
-		}
-	}
-}
-
-func TestSVG_hardwareAndModifiers(t *testing.T) {
-	cases := []struct {
-		text string
-		want []string
-	}{
-		{
+			name: "hardwareModifiers",
 			text: `inv @ pow(0.5) @ U(pi, 0, pi) $2; barrier;`,
 			want: []string{
 				">$2</text>",
@@ -354,13 +304,46 @@ func TestSVG_hardwareAndModifiers(t *testing.T) {
 				`stroke-dasharray="4 2"`,
 			},
 		},
+		{
+			name: "globalPhase",
+			text: `gphase(pi/2);`,
+			want: []string{"Global phase: gphase(pi/2)"},
+		},
+		{
+			name: "phaseExpression",
+			text: `include "stdgates.inc"; gphase(1 & 3); qubit q; h q;`,
+			want: []string{"Global phase: gphase(1&amp;3)"},
+		},
+		{
+			name: "controlledPhase",
+			text: `qubit q; ctrl @ gphase(pi/2) q;`,
+			want: []string{">P</text>"},
+		},
+		{
+			name: "phaseWithGates",
+			text: `include "stdgates.inc"; qubit[2] q; gphase(pi/4); h q[0]; ctrl(2) @ gphase(pi/2) q[0], q[1]; measure q;`,
+			want: []string{"Global phase: gphase(pi/4)"},
+		},
+		{
+			name: "subroutineAndReset",
+			text: `
+				def oracle(float theta, qubit[2] q) { U(theta, 0, 0) q[0]; }
+				qubit[2] q; reset q; oracle(pi, q);
+			`,
+			want:     []string{">ORACLE</text>"},
+			unwanted: "|0⟩",
+		},
 	}
 
 	for _, c := range cases {
 		diagram, err := svg.SVG(c.text, svg.DefaultConfig)
 		if err != nil {
-			t.Errorf("unexpected error: %v", err)
+			t.Errorf("%s: unexpected error: %v", c.name, err)
 			continue
+		}
+
+		if c.unwanted != "" && strings.Contains(diagram, c.unwanted) {
+			t.Errorf("unexpected %q", c.unwanted)
 		}
 
 		for _, want := range c.want {

@@ -41,188 +41,148 @@ func ExampleOptimize_staticRotations() {
 	// rx 0.75
 }
 
-func TestMergeStaticRotations(t *testing.T) {
-	type testCase struct {
-		name        string
-		source      string
-		want        int
-		angle       float64
-		merged      bool
-		wantResults [2]*executor.Result
+func TestOptimize_mergeStaticRotations(t *testing.T) {
+	cases := []rotationCase{
+		prepareRotationCase(t, rotationCase{
+			name:   "rx",
+			source: `include "stdgates.inc"; qubit q; rx(0.25) q; rx(0.5) q;`,
+			want:   1,
+			angle:  0.75,
+			merged: true,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "ry",
+			source: `include "stdgates.inc"; qubit q; ry(0.25) q; ry(0.5) q;`,
+			want:   1,
+			angle:  0.75,
+			merged: true,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "rz",
+			source: `include "stdgates.inc"; qubit q; rz(0.25) q; rz(0.5) q;`,
+			want:   1,
+			angle:  0.75,
+			merged: true,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "phaseAlias",
+			source: `include "stdgates.inc"; qubit q; phase(0.25) q; phase(0.5) q;`,
+			want:   1,
+			angle:  0.75,
+			merged: true,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "u1Alias",
+			source: `include "stdgates.inc"; qubit q; u1(0.25) q; u1(0.5) q;`,
+			want:   1,
+			angle:  0.75,
+			merged: true,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "renamedDefinition",
+			source: `gate custom(a) q { U(a, 0, 0) q; gphase(-a/2); } qubit q; custom(0.25) q; custom(0.5) q;`,
+			want:   1,
+			angle:  0.75,
+			merged: true,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "parameterAlias",
+			source: `include "stdgates.inc"; gate custom(b) q { rx(b) q; } qubit q; custom(0.25) q; custom(0.5) q;`,
+			want:   1,
+			angle:  0.75,
+			merged: true,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "constantAngle",
+			source: `include "stdgates.inc"; const float a = 0.25; qubit q; rx(a) q; rx(0.5) q;`,
+			want:   1,
+			angle:  0.75,
+			merged: true,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "chain",
+			source: `include "stdgates.inc"; qubit q; rx(0.25) q; rx(0.5) q; rx(0.25) q;`,
+			want:   1,
+			angle:  1,
+			merged: true,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "phasePreserved",
+			source: `include "stdgates.inc"; qubit q; rx(pi) q; rx(pi) q;`,
+			want:   1,
+			angle:  2 * math.Pi,
+			merged: true,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "superposition",
+			source: `include "stdgates.inc"; qubit q; h q; rz(0.25) q; rz(0.5) q;`,
+			want:   2,
+			angle:  0.75,
+			merged: true,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "differentAxes",
+			source: `include "stdgates.inc"; qubit q; rx(0.25) q; ry(0.5) q;`,
+			want:   2,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "indexedQubit",
+			source: `include "stdgates.inc"; qubit[2] q; rx(0.25) q[1]; rx(0.5) q[1];`,
+			want:   1,
+			angle:  0.75,
+			merged: true,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "differentQubits",
+			source: `include "stdgates.inc"; qubit[2] q; rx(0.25) q[0]; rx(0.5) q[1];`,
+			want:   2,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "angleOverflow",
+			source: `include "stdgates.inc"; qubit q; rx(1e308) q; rx(1e308) q;`,
+			want:   2,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "parameterIndependentDefinition",
+			source: `include "stdgates.inc"; gate custom(a) q { rx(0.25) q; } qubit q; custom(0.25) q; custom(0.5) q;`,
+			want:   2,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "nonlinearDefinition",
+			source: `gate rx(a) q { U(a*a, 0, 0) q; gphase(-a*a/2); } qubit q; rx(0.25) q; rx(0.5) q;`,
+			want:   2,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "extraPhase",
+			source: `gate custom(a) q { U(a, 0, 0) q; gphase(-a/2+0.1); } qubit q; custom(0.25) q; custom(0.5) q;`,
+			want:   2,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "dynamicInput",
+			source: `include "stdgates.inc"; input float a; qubit q; rx(a) q; rx(0.5) q;`,
+			want:   2,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "sideEffects",
+			source: `include "stdgates.inc"; int n = 0; def f() -> float { n += 1; return 0.25; } qubit q; rx(f()) q; rx(f()) q;`,
+			want:   2,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "barrier",
+			source: `include "stdgates.inc"; qubit q; rx(0.25) q; barrier q; rx(0.5) q;`,
+			want:   2,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "broadcast",
+			source: `include "stdgates.inc"; qubit[2] q; rx(0.25) q; rx(0.5) q;`,
+			want:   2,
+		}),
+		prepareRotationCase(t, rotationCase{
+			name:   "fractionalPower",
+			source: `include "stdgates.inc"; qubit q; pow(0.5) @ rx(0.25) q; pow(0.5) @ rx(0.5) q;`,
+			want:   2,
+		}),
 	}
-
-	cases := func() []testCase {
-		cases := []testCase{
-			{
-				name:   "rx",
-				source: `include "stdgates.inc"; qubit q; rx(0.25) q; rx(0.5) q;`,
-				want:   1,
-				angle:  0.75,
-				merged: true,
-			},
-			{
-				name:   "ry",
-				source: `include "stdgates.inc"; qubit q; ry(0.25) q; ry(0.5) q;`,
-				want:   1,
-				angle:  0.75,
-				merged: true,
-			},
-			{
-				name:   "rz",
-				source: `include "stdgates.inc"; qubit q; rz(0.25) q; rz(0.5) q;`,
-				want:   1,
-				angle:  0.75,
-				merged: true,
-			},
-			{
-				name:   "phaseAlias",
-				source: `include "stdgates.inc"; qubit q; phase(0.25) q; phase(0.5) q;`,
-				want:   1,
-				angle:  0.75,
-				merged: true,
-			},
-			{
-				name:   "u1Alias",
-				source: `include "stdgates.inc"; qubit q; u1(0.25) q; u1(0.5) q;`,
-				want:   1,
-				angle:  0.75,
-				merged: true,
-			},
-			{
-				name:   "renamedDefinition",
-				source: `gate custom(a) q { U(a, 0, 0) q; gphase(-a/2); } qubit q; custom(0.25) q; custom(0.5) q;`,
-				want:   1,
-				angle:  0.75,
-				merged: true,
-			},
-			{
-				name:   "parameterAlias",
-				source: `include "stdgates.inc"; gate custom(b) q { rx(b) q; } qubit q; custom(0.25) q; custom(0.5) q;`,
-				want:   1,
-				angle:  0.75,
-				merged: true,
-			},
-			{
-				name:   "constantAngle",
-				source: `include "stdgates.inc"; const float a = 0.25; qubit q; rx(a) q; rx(0.5) q;`,
-				want:   1,
-				angle:  0.75,
-				merged: true,
-			},
-			{
-				name:   "chain",
-				source: `include "stdgates.inc"; qubit q; rx(0.25) q; rx(0.5) q; rx(0.25) q;`,
-				want:   1,
-				angle:  1,
-				merged: true,
-			},
-			{
-				name:   "phasePreserved",
-				source: `include "stdgates.inc"; qubit q; rx(pi) q; rx(pi) q;`,
-				want:   1,
-				angle:  2 * math.Pi,
-				merged: true,
-			},
-			{
-				name:   "superposition",
-				source: `include "stdgates.inc"; qubit q; h q; rz(0.25) q; rz(0.5) q;`,
-				want:   2,
-				angle:  0.75,
-				merged: true,
-			},
-			{
-				name:   "differentAxes",
-				source: `include "stdgates.inc"; qubit q; rx(0.25) q; ry(0.5) q;`,
-				want:   2,
-			},
-			{
-				name:   "indexedQubit",
-				source: `include "stdgates.inc"; qubit[2] q; rx(0.25) q[1]; rx(0.5) q[1];`,
-				want:   1,
-				angle:  0.75,
-				merged: true,
-			},
-			{
-				name:   "differentQubits",
-				source: `include "stdgates.inc"; qubit[2] q; rx(0.25) q[0]; rx(0.5) q[1];`,
-				want:   2,
-			},
-			{
-				name:   "angleOverflow",
-				source: `include "stdgates.inc"; qubit q; rx(1e308) q; rx(1e308) q;`,
-				want:   2,
-			},
-			{
-				name:   "parameterIndependentDefinition",
-				source: `include "stdgates.inc"; gate custom(a) q { rx(0.25) q; } qubit q; custom(0.25) q; custom(0.5) q;`,
-				want:   2,
-			},
-			{
-				name:   "nonlinearDefinition",
-				source: `gate rx(a) q { U(a*a, 0, 0) q; gphase(-a*a/2); } qubit q; rx(0.25) q; rx(0.5) q;`,
-				want:   2,
-			},
-			{
-				name:   "extraPhase",
-				source: `gate custom(a) q { U(a, 0, 0) q; gphase(-a/2+0.1); } qubit q; custom(0.25) q; custom(0.5) q;`,
-				want:   2,
-			},
-			{
-				name:   "dynamicInput",
-				source: `include "stdgates.inc"; input float a; qubit q; rx(a) q; rx(0.5) q;`,
-				want:   2,
-			},
-			{
-				name:   "sideEffects",
-				source: `include "stdgates.inc"; int n = 0; def f() -> float { n += 1; return 0.25; } qubit q; rx(f()) q; rx(f()) q;`,
-				want:   2,
-			},
-			{
-				name:   "barrier",
-				source: `include "stdgates.inc"; qubit q; rx(0.25) q; barrier q; rx(0.5) q;`,
-				want:   2,
-			},
-			{
-				name:   "broadcast",
-				source: `include "stdgates.inc"; qubit[2] q; rx(0.25) q; rx(0.5) q;`,
-				want:   2,
-			},
-			{
-				name:   "fractionalPower",
-				source: `include "stdgates.inc"; qubit q; pow(0.5) @ rx(0.25) q; pow(0.5) @ rx(0.5) q;`,
-				want:   2,
-			},
-		}
-
-		for i := range cases {
-			c := &cases[i]
-			circuit, err := compiler.Compile(c.source)
-			if err != nil {
-				t.Fatalf("%s: %v", c.name, err)
-			}
-
-			for basis := range c.wantResults {
-				original, err := ir.Clone(circuit)
-				if err != nil {
-					t.Fatal(err)
-				}
-
-				if basis == 1 {
-					prepareRotationInput(original)
-				}
-
-				result, err := executor.Execute(original, executor.WithInputs(map[string]any{
-					"a": 0.25,
-				}))
-				if err != nil {
-					t.Fatalf("%s: original: %v", c.name, err)
-				}
-				c.wantResults[basis] = result
-			}
-		}
-
-		return cases
-	}()
 
 	for _, c := range cases {
 		circuit, err := compiler.Compile(c.source)
@@ -340,4 +300,43 @@ func prepareRotationInput(circuit *ir.Circuit) {
 			return
 		}
 	}
+}
+
+type rotationCase struct {
+	name        string
+	source      string
+	want        int
+	angle       float64
+	merged      bool
+	wantResults [2]*executor.Result
+}
+
+func prepareRotationCase(t *testing.T, c rotationCase) rotationCase {
+	t.Helper()
+
+	circuit, err := compiler.Compile(c.source)
+	if err != nil {
+		t.Fatalf("%s: %v", c.name, err)
+	}
+
+	for basis := range c.wantResults {
+		original, err := ir.Clone(circuit)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if basis == 1 {
+			prepareRotationInput(original)
+		}
+
+		result, err := executor.Execute(original, executor.WithInputs(map[string]any{
+			"a": 0.25,
+		}))
+		if err != nil {
+			t.Fatalf("%s: original: %v", c.name, err)
+		}
+		c.wantResults[basis] = result
+	}
+
+	return c
 }

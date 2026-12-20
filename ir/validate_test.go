@@ -9,12 +9,6 @@ import (
 	"github.com/itsubaki/qasm/ir"
 )
 
-type unknownOp struct{}
-
-func (*unknownOp) QubitIDs() []ir.Qubit {
-	return nil
-}
-
 func ExampleValidate() {
 	circuit := &ir.Circuit{
 		Ops: []ir.Op{
@@ -164,6 +158,53 @@ func TestValidate(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "nopRepeatedWires",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{
+						Name: "q",
+					},
+				},
+				Ops: []ir.Op{
+					&ir.Nop{
+						Qubits: []ir.Qubit{0, 0},
+					},
+				},
+			},
+		},
+		{
+			name: "nopSymbolic",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{
+						Name: "q",
+					},
+				},
+				Ops: []ir.Op{
+					&ir.Nop{
+						Operands: []ir.Expr{
+							&ir.Identifier{
+								Name: "q",
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "nopEmpty",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{
+						Name: "q",
+					},
+				},
+				Ops: []ir.Op{
+					&ir.Nop{},
+				},
+			},
+		},
 	}
 
 	for _, c := range cases {
@@ -175,14 +216,17 @@ func TestValidate(t *testing.T) {
 
 func TestValidate_invalid(t *testing.T) {
 	cases := []struct {
+		name    string
 		circuit *ir.Circuit
 		want    string
 	}{
 		{
+			name:    "nilCircuit",
 			circuit: nil,
 			want:    "nil circuit",
 		},
 		{
+			name: "nilOperation",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -194,6 +238,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: unsupported operation <nil>",
 		},
 		{
+			name: "unknownOperation",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -205,6 +250,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: unsupported operation *ir_test.unknownOp",
 		},
 		{
+			name: "nilGate",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -216,6 +262,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: nil gate",
 		},
 		{
+			name: "unnamedGate",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -227,6 +274,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: gate has no name",
 		},
 		{
+			name: "negativeGateQubit",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -241,6 +289,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: qubit -1 out of range for size 3",
 		},
 		{
+			name: "gateQubitOutOfBounds",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -255,6 +304,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: qubit 3 out of range for size 3",
 		},
 		{
+			name: "repeatedGateQubit",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -269,6 +319,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: duplicate qubit 0",
 		},
 		{
+			name: "infiniteParameter",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -283,6 +334,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: `operation[1]: gate "g" parameter must be finite`,
 		},
 		{
+			name: "nanParameter",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -297,6 +349,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: `operation[1]: gate "g" parameter must be finite`,
 		},
 		{
+			name: "zeroControlCount",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -315,6 +368,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: invalid ctrl count 0",
 		},
 		{
+			name: "nilMeasurement",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -326,6 +380,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: nil measurement",
 		},
 		{
+			name: "missingMeasurementQubits",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -337,6 +392,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: measurement has no qubits",
 		},
 		{
+			name: "measurementOutOfBounds",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -350,6 +406,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: qubit 3 out of range for size 3",
 		},
 		{
+			name: "repeatedMeasurementQubit",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -363,6 +420,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: duplicate qubit 0",
 		},
 		{
+			name: "measurementWidthMismatch",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -377,6 +435,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: measurement size mismatch: qubits=2, clbits=1",
 		},
 		{
+			name: "negativeClbit",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -391,6 +450,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: clbit -1 out of range for size 2",
 		},
 		{
+			name: "clbitOutOfBounds",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -405,6 +465,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: clbit 2 out of range for size 2",
 		},
 		{
+			name: "repeatedClbit",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -419,6 +480,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: duplicate clbit 0",
 		},
 		{
+			name: "nilReset",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -430,6 +492,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: nil reset",
 		},
 		{
+			name: "missingResetQubits",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -441,6 +504,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: reset has no qubits",
 		},
 		{
+			name: "resetOutOfBounds",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -454,6 +518,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: qubit 3 out of range for size 3",
 		},
 		{
+			name: "nilBarrier",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -465,6 +530,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: nil barrier",
 		},
 		{
+			name: "repeatedBarrierQubit",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -478,6 +544,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: "operation[1]: duplicate qubit 2",
 		},
 		{
+			name: "controlledGateBodyOutOfBounds",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -504,6 +571,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: `operation[1]: gate "g" body[0]: qubit 1 out of range for size 1`,
 		},
 		{
+			name: "barrierInGateOutOfBounds",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -523,6 +591,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: `operation[1]: gate "g" body[0]: qubit 1 out of range for size 1`,
 		},
 		{
+			name: "resetInGate",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -541,6 +610,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: `operation[1]: gate "g" body[0]: non-unitary gate operation *ir.Reset`,
 		},
 		{
+			name: "measurementInGate",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -559,6 +629,7 @@ func TestValidate_invalid(t *testing.T) {
 			want: `operation[1]: gate "g" body[0]: non-unitary gate operation *ir.Measurement`,
 		},
 		{
+			name: "nilGateOperation",
 			circuit: &ir.Circuit{
 				Qubits: make([]ir.Wire, 3),
 				Clbits: make([]ir.Wire, 2),
@@ -572,16 +643,99 @@ func TestValidate_invalid(t *testing.T) {
 			},
 			want: `operation[1]: gate "g" body[0]: non-unitary gate operation <nil>`,
 		},
+		{
+			name: "nopNil",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{
+						Name: "q",
+					},
+				},
+				Ops: []ir.Op{
+					(*ir.Nop)(nil),
+				},
+			},
+			want: "operation[0]: nil nop",
+		},
+		{
+			name: "nopMixedOperands",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{
+						Name: "q",
+					},
+				},
+				Ops: []ir.Op{
+					&ir.Nop{
+						Qubits: []ir.Qubit{0},
+						Operands: []ir.Expr{
+							&ir.Identifier{
+								Name: "q",
+							},
+						},
+					},
+				},
+			},
+			want: "operation[0]: nop mixes resolved and symbolic operands",
+		},
+		{
+			name: "nopNilOperand",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{
+						Name: "q",
+					},
+				},
+				Ops: []ir.Op{
+					&ir.Nop{
+						Operands: []ir.Expr{nil},
+					},
+				},
+			},
+			want: "operation[0]: unsupported operation <nil>",
+		},
+		{
+			name: "nopNegativeWire",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{
+						Name: "q",
+					},
+				},
+				Ops: []ir.Op{
+					&ir.Nop{
+						Qubits: []ir.Qubit{-1},
+					},
+				},
+			},
+			want: "operation[0]: qubit -1 out of range for size 1",
+		},
+		{
+			name: "nopOutOfBoundsWire",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{
+						Name: "q",
+					},
+				},
+				Ops: []ir.Op{
+					&ir.Nop{
+						Qubits: []ir.Qubit{1},
+					},
+				},
+			},
+			want: "operation[0]: qubit 1 out of range for size 1",
+		},
 	}
 
 	for _, c := range cases {
 		if err := ir.Validate(c.circuit); err == nil || err.Error() != c.want {
-			t.Errorf("got=%v, want=%v", err, c.want)
+			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
 		}
 	}
 }
 
-func TestValidate_recursive(t *testing.T) {
+func TestValidate_invalidRecursion(t *testing.T) {
 	cases := []struct {
 		name    string
 		circuit *ir.Circuit
@@ -632,21 +786,6 @@ func TestValidate_recursive(t *testing.T) {
 			}(),
 			want: `recursive gate "g"`,
 		},
-	}
-
-	for _, c := range cases {
-		if err := ir.Validate(c.circuit); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
-		}
-	}
-}
-
-func TestValidate_cycles(t *testing.T) {
-	cases := []struct {
-		name    string
-		circuit *ir.Circuit
-		want    string
-	}{
 		{
 			name: "block",
 			circuit: func() *ir.Circuit {
@@ -705,22 +844,26 @@ func TestValidate_cycles(t *testing.T) {
 	}
 }
 
-func TestValidate_structured(t *testing.T) {
+func TestValidate_invalidOperation(t *testing.T) {
 	cases := []struct {
+		name string
 		op   ir.Op
 		want string
 	}{
 		{
+			name: "missingCondition",
 			op:   &ir.If{},
 			want: "unsupported operation <nil>",
 		},
 		{
+			name: "typedNilIdentifier",
 			op: &ir.ExpressionStatement{
 				Expression: (*ir.Identifier)(nil),
 			},
 			want: "nil *ir.Identifier",
 		},
 		{
+			name: "unknownOperator",
 			op: &ir.If{
 				Condition: &ir.BinaryExpr{
 					Operator: "???",
@@ -729,6 +872,7 @@ func TestValidate_structured(t *testing.T) {
 			want: "unsupported binary operator",
 		},
 		{
+			name: "literalTarget",
 			op: &ir.Assignment{
 				Target: &ir.Literal{
 					Value: int64(0),
@@ -738,6 +882,7 @@ func TestValidate_structured(t *testing.T) {
 			want: "invalid assignment target",
 		},
 		{
+			name: "missingModifierArgument",
 			op: &ir.GateCall{
 				Name: "g",
 				Modifiers: []ir.GateModifier{
@@ -749,6 +894,7 @@ func TestValidate_structured(t *testing.T) {
 			want: "unsupported operation <nil>",
 		},
 		{
+			name: "nonUnitaryGate",
 			op: &ir.GateDefinition{
 				Name:   "g",
 				Qubits: []string{"a"},
@@ -763,6 +909,7 @@ func TestValidate_structured(t *testing.T) {
 			want: "non-unitary gate operation",
 		},
 		{
+			name: "mixedReset",
 			op: &ir.Reset{
 				Qubits: []ir.Qubit{0},
 				Operand: &ir.Identifier{
@@ -772,6 +919,7 @@ func TestValidate_structured(t *testing.T) {
 			want: "mixes resolved and symbolic",
 		},
 		{
+			name: "mixedBarrier",
 			op: &ir.Barrier{
 				Qubits: []ir.Qubit{0},
 				Operands: []ir.Expr{
@@ -783,6 +931,7 @@ func TestValidate_structured(t *testing.T) {
 			want: "mixes resolved and symbolic",
 		},
 		{
+			name: "invalidCase",
 			op: &ir.Switch{
 				Value: &ir.Literal{
 					Value: int64(0),
@@ -801,8 +950,10 @@ func TestValidate_structured(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		if err := ir.Validate(&ir.Circuit{Ops: []ir.Op{c.op}}); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%T: got=%v, want=%v", c.op, err, c.want)
+		if err := ir.Validate(&ir.Circuit{
+			Ops: []ir.Op{c.op},
+		}); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %T: got=%v, want=%v", c.name, c.op, err, c.want)
 		}
 	}
 }
@@ -869,101 +1020,8 @@ func TestValidate_sharedNodes(t *testing.T) {
 	}
 }
 
-func TestValidate_nop(t *testing.T) {
-	cases := []struct {
-		name string
-		op   *ir.Nop
-	}{
-		{
-			name: "repeatedWires",
-			op: &ir.Nop{
-				Qubits: []ir.Qubit{0, 0},
-			},
-		},
-		{
-			name: "symbolic",
-			op: &ir.Nop{
-				Operands: []ir.Expr{
-					&ir.Identifier{
-						Name: "q",
-					},
-				},
-			},
-		},
-		{
-			name: "empty",
-			op:   &ir.Nop{},
-		},
-	}
+type unknownOp struct{}
 
-	for _, c := range cases {
-		circuit := &ir.Circuit{
-			Qubits: []ir.Wire{
-				{
-					Name: "q",
-				},
-			},
-			Ops: []ir.Op{c.op},
-		}
-
-		if err := ir.Validate(circuit); err != nil {
-			t.Errorf("%s: unexpected error: %v", c.name, err)
-		}
-	}
-}
-
-func TestValidate_invalidNop(t *testing.T) {
-	cases := []struct {
-		name string
-		op   *ir.Nop
-	}{
-		{
-			name: "nil",
-			op:   nil,
-		},
-		{
-			name: "mixedOperands",
-			op: &ir.Nop{
-				Qubits: []ir.Qubit{0},
-				Operands: []ir.Expr{
-					&ir.Identifier{
-						Name: "q",
-					},
-				},
-			},
-		},
-		{
-			name: "nilOperand",
-			op: &ir.Nop{
-				Operands: []ir.Expr{nil},
-			},
-		},
-		{
-			name: "negativeWire",
-			op: &ir.Nop{
-				Qubits: []ir.Qubit{-1},
-			},
-		},
-		{
-			name: "outOfBoundsWire",
-			op: &ir.Nop{
-				Qubits: []ir.Qubit{1},
-			},
-		},
-	}
-
-	for _, c := range cases {
-		circuit := &ir.Circuit{
-			Qubits: []ir.Wire{
-				{
-					Name: "q",
-				},
-			},
-			Ops: []ir.Op{c.op},
-		}
-
-		if err := ir.Validate(circuit); err == nil {
-			t.Errorf("%s: expected validation error", c.name)
-		}
-	}
+func (*unknownOp) QubitIDs() []ir.Qubit {
+	return nil
 }
