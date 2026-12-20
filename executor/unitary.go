@@ -76,7 +76,7 @@ func (u *unitary) apply(qsim *q.Q, inherited []ir.Control, tick func() error) er
 			}
 		}
 
-		qsim.ControlledApply(u.matrix, ids, u.targets)
+		qsim.MC(u.matrix, ids, u.targets)
 		for i, control := range controls {
 			if control.Negative {
 				qsim.X(ids[i])
