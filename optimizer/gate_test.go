@@ -9,11 +9,15 @@ import (
 )
 
 func TestRemoveIdentities(t *testing.T) {
+	type want struct {
+		Ops     int
+		Changed bool
+	}
+
 	cases := []struct {
-		name    string
-		ops     []ir.Op
-		want    int
-		changed bool
+		name string
+		ops  []ir.Op
+		want want
 	}{
 		{
 			name: "removeIdentity",
@@ -23,7 +27,9 @@ func TestRemoveIdentities(t *testing.T) {
 					Qubits: []ir.Qubit{0},
 				},
 			},
-			changed: true,
+			want: want{
+				Changed: true,
+			},
 		},
 		{
 			name: "unknownIdentity",
@@ -39,7 +45,9 @@ func TestRemoveIdentities(t *testing.T) {
 					},
 				},
 			},
-			want: 1,
+			want: want{
+				Ops: 1,
+			},
 		},
 		{
 			name: "invalidPrimitiveSignature",
@@ -48,7 +56,9 @@ func TestRemoveIdentities(t *testing.T) {
 					Name: "id",
 				},
 			},
-			want: 1,
+			want: want{
+				Ops: 1,
+			},
 		},
 	}
 
@@ -62,18 +72,22 @@ func TestRemoveIdentities(t *testing.T) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 
-		if changed != c.changed || len(circuit.Ops) != c.want {
-			t.Errorf("%s: got=%v/%d, want=%v/%d", c.name, changed, len(circuit.Ops), c.changed, c.want)
+		if changed != c.want.Changed || len(circuit.Ops) != c.want.Ops {
+			t.Errorf("%s: got=%v/%d, want=%v/%d", c.name, changed, len(circuit.Ops), c.want.Changed, c.want.Ops)
 		}
 	}
 }
 
 func TestCancelInverses(t *testing.T) {
+	type want struct {
+		Ops     int
+		Changed bool
+	}
+
 	cases := []struct {
-		name    string
-		ops     []ir.Op
-		want    int
-		changed bool
+		name string
+		ops  []ir.Op
+		want want
 	}{
 		{
 			name: "differentWires",
@@ -87,7 +101,9 @@ func TestCancelInverses(t *testing.T) {
 					Qubits: []ir.Qubit{1},
 				},
 			},
-			want: 2,
+			want: want{
+				Ops: 2,
+			},
 		},
 		{
 			name: "customGateCall",
@@ -99,7 +115,9 @@ func TestCancelInverses(t *testing.T) {
 					Name: "x",
 				},
 			},
-			want: 2,
+			want: want{
+				Ops: 2,
+			},
 		},
 	}
 
@@ -113,18 +131,22 @@ func TestCancelInverses(t *testing.T) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 
-		if changed != c.changed || len(circuit.Ops) != c.want {
-			t.Errorf("%s: got=%v/%d, want=%v/%d", c.name, changed, len(circuit.Ops), c.changed, c.want)
+		if changed != c.want.Changed || len(circuit.Ops) != c.want.Ops {
+			t.Errorf("%s: got=%v/%d, want=%v/%d", c.name, changed, len(circuit.Ops), c.want.Changed, c.want.Ops)
 		}
 	}
 }
 
 func TestMergeRotations(t *testing.T) {
+	type want struct {
+		Ops     int
+		Changed bool
+	}
+
 	cases := []struct {
-		name    string
-		ops     []ir.Op
-		want    int
-		changed bool
+		name string
+		ops  []ir.Op
+		want want
 	}{
 		{
 			name: "mergeRotations",
@@ -140,8 +162,10 @@ func TestMergeRotations(t *testing.T) {
 					Qubits: []ir.Qubit{0},
 				},
 			},
-			want:    1,
-			changed: true,
+			want: want{
+				Ops:     1,
+				Changed: true,
+			},
 		},
 		{
 			name: "overflow",
@@ -157,7 +181,9 @@ func TestMergeRotations(t *testing.T) {
 					Qubits: []ir.Qubit{0},
 				},
 			},
-			want: 2,
+			want: want{
+				Ops: 2,
+			},
 		},
 	}
 
@@ -171,8 +197,8 @@ func TestMergeRotations(t *testing.T) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 
-		if changed != c.changed || len(circuit.Ops) != c.want {
-			t.Errorf("%s: got=%v/%d, want=%v/%d", c.name, changed, len(circuit.Ops), c.changed, c.want)
+		if changed != c.want.Changed || len(circuit.Ops) != c.want.Ops {
+			t.Errorf("%s: got=%v/%d, want=%v/%d", c.name, changed, len(circuit.Ops), c.want.Changed, c.want.Ops)
 		}
 	}
 }

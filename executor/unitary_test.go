@@ -11,55 +11,96 @@ import (
 )
 
 func TestExecute_openQASM3(t *testing.T) {
-	cases := []uGateCase{
-		prepareUGateCase(uGateCase{
+	// OpenQASM U includes the global phase exp(iθ/2). Adding 2π to
+	// any parameter leaves the full matrix unchanged.
+	// https://openqasm.com/versions/3.0/language/gates.html#built-in-single-qubit-gate-u
+	cases := []struct {
+		name   string
+		theta  float64
+		phi    float64
+		lambda float64
+		want   [2][2]complex128
+	}{
+		{
 			name:   "identity",
 			theta:  0,
 			phi:    0,
 			lambda: 0,
-		}),
-		prepareUGateCase(uGateCase{
+			want: [2][2]complex128{
+				{1, 0},
+				{0, 1},
+			},
+		},
+		{
 			name:   "X",
 			theta:  math.Pi,
 			phi:    0,
 			lambda: math.Pi,
-		}),
-		prepareUGateCase(uGateCase{
+			want: [2][2]complex128{
+				{0, 1i},
+				{1i, 0},
+			},
+		},
+		{
 			name:   "H",
 			theta:  math.Pi / 2,
 			phi:    0,
 			lambda: math.Pi,
-		}),
-		prepareUGateCase(uGateCase{
+			want: [2][2]complex128{
+				{0.5 + 0.5i, 0.5 + 0.5i},
+				{0.5 + 0.5i, -0.5 - 0.5i},
+			},
+		},
+		{
 			name:   "fullTurn",
 			theta:  2 * math.Pi,
 			phi:    0,
 			lambda: 0,
-		}),
-		prepareUGateCase(uGateCase{
+			want: [2][2]complex128{
+				{1, 0},
+				{0, 1},
+			},
+		},
+		{
 			name:   "general",
 			theta:  0.7,
 			phi:    0.3,
 			lambda: 1.1,
-		}),
-		prepareUGateCase(uGateCase{
+			want: [2][2]complex128{
+				{cmplx.Rect(math.Cos(0.35), 0.35), -cmplx.Rect(math.Sin(0.35), 1.45)},
+				{cmplx.Rect(math.Sin(0.35), 0.65), cmplx.Rect(math.Cos(0.35), 1.75)},
+			},
+		},
+		{
 			name:   "thetaPlusTurn",
 			theta:  0.7 + 2*math.Pi,
 			phi:    0.3,
 			lambda: 1.1,
-		}),
-		prepareUGateCase(uGateCase{
+			want: [2][2]complex128{
+				{cmplx.Rect(math.Cos(0.35), 0.35), -cmplx.Rect(math.Sin(0.35), 1.45)},
+				{cmplx.Rect(math.Sin(0.35), 0.65), cmplx.Rect(math.Cos(0.35), 1.75)},
+			},
+		},
+		{
 			name:   "phiPlusTurn",
 			theta:  0.7,
 			phi:    0.3 + 2*math.Pi,
 			lambda: 1.1,
-		}),
-		prepareUGateCase(uGateCase{
+			want: [2][2]complex128{
+				{cmplx.Rect(math.Cos(0.35), 0.35), -cmplx.Rect(math.Sin(0.35), 1.45)},
+				{cmplx.Rect(math.Sin(0.35), 0.65), cmplx.Rect(math.Cos(0.35), 1.75)},
+			},
+		},
+		{
 			name:   "lambdaPlusTurn",
 			theta:  0.7,
 			phi:    0.3,
 			lambda: 1.1 + 2*math.Pi,
-		}),
+			want: [2][2]complex128{
+				{cmplx.Rect(math.Cos(0.35), 0.35), -cmplx.Rect(math.Sin(0.35), 1.45)},
+				{cmplx.Rect(math.Sin(0.35), 0.65), cmplx.Rect(math.Cos(0.35), 1.75)},
+			},
+		},
 	}
 
 	for _, c := range cases {
@@ -70,12 +111,18 @@ func TestExecute_openQASM3(t *testing.T) {
 			}
 
 			source := fmt.Sprintf("qubit q; %s U(%.17g, %.17g, %.17g) q;", prepare, c.theta, c.phi, c.lambda)
-			qsim, _, err := runSource(source)
+			circuit, err := compiler.Compile(source)
+			if err != nil {
+				t.Errorf("%s: compile: %v", c.name, err)
+				continue
+			}
+
+			result, err := executor.Execute(circuit)
 			if err != nil {
 				t.Fatalf("%s: %v", c.name, err)
 			}
 
-			for row, got := range qsim.Amplitude() {
+			for row, got := range result.Q.Amplitude() {
 				if cmplx.Abs(got-c.want[row][col]) > 1e-12 {
 					t.Errorf("%s: U[%d,%d]=%v, want %v", c.name, row, col, got, c.want[row][col])
 				}
@@ -536,68 +583,82 @@ func TestExecute_controlledPhase(t *testing.T) {
 		{
 			name: "positive",
 			text: `qubit[3] q; h q; ctrl @ gphase(pi/2) q[0];`,
-			want: phaseAmplitudes(func(i int) bool {
-				return i&0b100 != 0
-			}),
+			want: []complex128{
+				math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4,
+				1i * math.Sqrt2 / 4, 1i * math.Sqrt2 / 4, 1i * math.Sqrt2 / 4, 1i * math.Sqrt2 / 4,
+			},
 		},
 		{
 			name: "negative",
 			text: `qubit[3] q; h q; negctrl @ gphase(pi/2) q[0];`,
-			want: phaseAmplitudes(func(i int) bool {
-				return i&0b100 == 0
-			}),
+			want: []complex128{
+				1i * math.Sqrt2 / 4, 1i * math.Sqrt2 / 4, 1i * math.Sqrt2 / 4, 1i * math.Sqrt2 / 4,
+				math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4,
+			},
 		},
 		{
 			name: "twoPositive",
 			text: `qubit[3] q; h q; ctrl(2) @ gphase(pi/2) q[0], q[1];`,
-			want: phaseAmplitudes(func(i int) bool {
-				return i&0b110 == 0b110
-			}),
+			want: []complex128{
+				math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4,
+				math.Sqrt2 / 4, math.Sqrt2 / 4, 1i * math.Sqrt2 / 4, 1i * math.Sqrt2 / 4,
+			},
 		},
 		{
 			name: "positiveThenNegative",
 			text: `qubit[3] q; h q; ctrl @ negctrl @ gphase(pi/2) q[0], q[1];`,
-			want: phaseAmplitudes(func(i int) bool {
-				return i&0b110 == 0b100
-			}),
+			want: []complex128{
+				math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4,
+				1i * math.Sqrt2 / 4, 1i * math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4,
+			},
 		},
 		{
 			name: "negativeThenPositive",
 			text: `qubit[3] q; h q; negctrl @ ctrl @ gphase(pi/2) q[2], q[0];`,
-			want: phaseAmplitudes(func(i int) bool {
-				return i&0b101 == 0b100
-			}),
+			want: []complex128{
+				math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4,
+				1i * math.Sqrt2 / 4, math.Sqrt2 / 4, 1i * math.Sqrt2 / 4, math.Sqrt2 / 4,
+			},
 		},
 		{
 			name: "twoNegative",
 			text: `qubit[3] q; h q; negctrl(2) @ gphase(pi/2) q[2], q[0];`,
-			want: phaseAmplitudes(func(i int) bool {
-				return i&0b101 == 0
-			}),
+			want: []complex128{
+				1i * math.Sqrt2 / 4, math.Sqrt2 / 4, 1i * math.Sqrt2 / 4, math.Sqrt2 / 4,
+				math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4,
+			},
 		},
 		{
 			name: "inverse",
 			text: `qubit[3] q; h q; inv @ ctrl @ gphase(-pi/2) q[0];`,
-			want: phaseAmplitudes(func(i int) bool {
-				return i&0b100 != 0
-			}),
+			want: []complex128{
+				math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4,
+				1i * math.Sqrt2 / 4, 1i * math.Sqrt2 / 4, 1i * math.Sqrt2 / 4, 1i * math.Sqrt2 / 4,
+			},
 		},
 		{
 			name: "power",
 			text: `qubit[3] q; h q; ctrl @ pow(2) @ gphase(pi/4) q[0];`,
-			want: phaseAmplitudes(func(i int) bool {
-				return i&0b100 != 0
-			}),
+			want: []complex128{
+				math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4, math.Sqrt2 / 4,
+				1i * math.Sqrt2 / 4, 1i * math.Sqrt2 / 4, 1i * math.Sqrt2 / 4, 1i * math.Sqrt2 / 4,
+			},
 		},
 	}
 
 	for _, c := range cases {
-		qsim, _, err := runSource(`include "../testdata/stdgates.qasm";` + c.text)
+		circuit, err := compiler.Compile(`include "../testdata/stdgates.qasm";` + c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		result, err := executor.Execute(circuit)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 
-		got := qsim.Amplitude()
+		got := result.Q.Amplitude()
 		if len(got) != len(c.want) {
 			t.Fatalf("%s: got %d amplitudes, want %d", c.name, len(got), len(c.want))
 		}
@@ -608,43 +669,4 @@ func TestExecute_controlledPhase(t *testing.T) {
 			}
 		}
 	}
-}
-
-type uGateCase struct {
-	name   string
-	theta  float64
-	phi    float64
-	lambda float64
-	want   [2][2]complex128
-}
-
-func prepareUGateCase(c uGateCase) uGateCase {
-	theta, phi, lambda := c.theta, c.phi, c.lambda
-	// Directly use the specification's matrix, independently of gate.U.
-	// https://openqasm.com/versions/3.0/language/gates.html#built-in-single-qubit-gate-u
-	e := cmplx.Exp(complex(0, theta))
-	c.want = [2][2]complex128{
-		{
-			(1 + e) / 2,
-			-1i * cmplx.Exp(complex(0, lambda)) * (1 - e) / 2,
-		},
-		{
-			1i * cmplx.Exp(complex(0, phi)) * (1 - e) / 2,
-			cmplx.Exp(complex(0, phi+lambda)) * (1 + e) / 2,
-		},
-	}
-
-	return c
-}
-
-func phaseAmplitudes(active func(int) bool) []complex128 {
-	amplitudes := make([]complex128, 8)
-	for i := range amplitudes {
-		amplitudes[i] = complex(1/math.Sqrt(8), 0)
-		if active(i) {
-			amplitudes[i] *= 1i
-		}
-	}
-
-	return amplitudes
 }

@@ -9,29 +9,39 @@ import (
 )
 
 func TestSimplifyBranches(t *testing.T) {
+	type want struct {
+		Value   int64
+		Changed bool
+	}
+
 	cases := []struct {
-		name    string
-		source  string
-		want    int64
-		changed bool
+		name   string
+		source string
+		want   want
 	}{
 		{
-			name:    "then",
-			source:  `if (true) { int result = 1; } else { int result = 2; }`,
-			want:    1,
-			changed: true,
+			name:   "then",
+			source: `if (true) { int result = 1; } else { int result = 2; }`,
+			want: want{
+				Value:   1,
+				Changed: true,
+			},
 		},
 		{
-			name:    "else",
-			source:  `if (false) { int result = 1; } else { int result = 2; }`,
-			want:    2,
-			changed: true,
+			name:   "else",
+			source: `if (false) { int result = 1; } else { int result = 2; }`,
+			want: want{
+				Value:   2,
+				Changed: true,
+			},
 		},
 		{
-			name:    "numeric",
-			source:  `if (2) { int result = 1; }`,
-			want:    1,
-			changed: true,
+			name:   "numeric",
+			source: `if (2) { int result = 1; }`,
+			want: want{
+				Value:   1,
+				Changed: true,
+			},
 		},
 		{
 			name:   "dynamic",
@@ -50,18 +60,18 @@ func TestSimplifyBranches(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if changed != c.changed {
-			t.Errorf("%s: changed=%v, want=%v", c.name, changed, c.changed)
+		if changed != c.want.Changed {
+			t.Errorf("%s: changed=%v, want=%v", c.name, changed, c.want.Changed)
 		}
 
-		if c.changed {
+		if c.want.Changed {
 			block, ok := circuit.Ops[0].(*ir.Block)
 			if !ok {
 				t.Fatalf("%s: lexical block was not preserved", c.name)
 			}
 
-			if got := block.Body[0].(*ir.Declaration).Value.(*ir.Literal).Value; got != c.want {
-				t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
+			if got := block.Body[0].(*ir.Declaration).Value.(*ir.Literal).Value; got != c.want.Value {
+				t.Errorf("%s: got=%v, want=%v", c.name, got, c.want.Value)
 			}
 		}
 	}

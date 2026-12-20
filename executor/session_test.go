@@ -47,11 +47,15 @@ func ExampleSession() {
 }
 
 func TestSession(t *testing.T) {
+	type want struct {
+		Variables map[string]any
+		Clbits    map[string][]bool
+	}
+
 	cases := []struct {
-		name          string
-		texts         []string
-		wantVariables map[string]any
-		wantClbits    map[string][]bool
+		name  string
+		texts []string
+		want  want
 	}{
 		{
 			name: "global state and definitions",
@@ -61,14 +65,16 @@ func TestSession(t *testing.T) {
 				`def add(int x) -> int { n += x; return n; } int result = add(2);`,
 				`result = add(3);`,
 			},
-			wantVariables: map[string]any{
-				"n":      int64(6),
-				"result": int64(6),
-			},
-			wantClbits: map[string][]bool{
-				"b": {
-					false,
-					false,
+			want: want{
+				Variables: map[string]any{
+					"n":      int64(6),
+					"result": int64(6),
+				},
+				Clbits: map[string][]bool{
+					"b": {
+						false,
+						false,
+					},
 				},
 			},
 		},
@@ -79,42 +85,56 @@ func TestSession(t *testing.T) {
 		session := executor.NewSession(executor.WithRand(func() float64 { return 0.4 }))
 
 		for _, text := range c.texts {
-			if _, err := executeFragment(&compiled, session, text); err != nil {
-				t.Fatalf("%s: %s: %v", c.name, text, err)
+			circuit, err := compiled.Compile(text)
+			if err != nil {
+				t.Fatalf("%s: compile %q: %v", c.name, text, err)
 			}
+
+			fragment, err := session.Execute(circuit)
+			if err != nil {
+				t.Fatalf("%s: execute %q: %v", c.name, text, err)
+			}
+
+			compiled.Retain(fragment.Names)
 		}
 
 		result := session.Result()
-		if got := result.Variables; !reflect.DeepEqual(got, c.wantVariables) {
-			t.Errorf("%s: variables=%v, want=%v", c.name, got, c.wantVariables)
+		if got := result.Variables; !reflect.DeepEqual(got, c.want.Variables) {
+			t.Errorf("%s: variables=%v, want=%v", c.name, got, c.want.Variables)
 		}
 
-		if got := result.Clbits; !reflect.DeepEqual(got, c.wantClbits) {
-			t.Errorf("%s: clbits=%v, want=%v", c.name, got, c.wantClbits)
+		if got := result.Clbits; !reflect.DeepEqual(got, c.want.Clbits) {
+			t.Errorf("%s: clbits=%v, want=%v", c.name, got, c.want.Clbits)
 		}
 	}
 }
 
 func TestSession_snapshot(t *testing.T) {
+	type want struct {
+		Variables  map[string]any
+		Amplitudes []complex128
+	}
+
 	cases := []struct {
-		name           string
-		first          string
-		second         string
-		wantVariables  map[string]any
-		wantAmplitudes []complex128
+		name   string
+		first  string
+		second string
+		want   want
 	}{
 		{
 			name:   "earlier result survives later execution",
 			first:  `include "stdgates.inc"; int n=1; qubit[2] q; h q[0];`,
 			second: `cx q[0],q[1]; bit[2] b = measure q; n=2;`,
-			wantVariables: map[string]any{
-				"n": int64(1),
-			},
-			wantAmplitudes: []complex128{
-				complex(1/math.Sqrt2, 0),
-				0,
-				complex(1/math.Sqrt2, 0),
-				0,
+			want: want{
+				Variables: map[string]any{
+					"n": int64(1),
+				},
+				Amplitudes: []complex128{
+					complex(1/math.Sqrt2, 0),
+					0,
+					complex(1/math.Sqrt2, 0),
+					0,
+				},
 			},
 		},
 	}
@@ -122,64 +142,159 @@ func TestSession_snapshot(t *testing.T) {
 	for _, c := range cases {
 		var compiled compiler.Session
 		session := executor.NewSession(executor.WithRand(func() float64 { return 0.4 }))
-		first, err := executeFragment(&compiled, session, c.first)
+
+		setup, err := compiled.Compile(c.first)
+		if err != nil {
+			t.Fatalf("%s: compile first: %v", c.name, err)
+		}
+
+		first, err := session.Execute(setup)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if _, err := executeFragment(&compiled, session, c.second); err != nil {
+		compiled.Retain(first.Names)
+		next, err := compiled.Compile(c.second)
+		if err != nil {
+			t.Fatalf("%s: compile second: %v", c.name, err)
+		}
+
+		if _, err := session.Execute(next); err != nil {
 			t.Errorf("%s: %v", c.name, err)
 			continue
 		}
 
-		if got := first.Q.Amplitude(); len(got) != len(c.wantAmplitudes) {
-			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.wantAmplitudes))
+		if got := first.Q.Amplitude(); len(got) != len(c.want.Amplitudes) {
+			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.want.Amplitudes))
 		} else {
-			for i, v := range c.wantAmplitudes {
+			for i, v := range c.want.Amplitudes {
 				if cmplx.Abs(got[i]-v) > 1e-8 {
 					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
 				}
 			}
 		}
 
-		if got := first.Variables; !reflect.DeepEqual(got, c.wantVariables) {
-			t.Errorf("%s: variables=%v, want=%v", c.name, got, c.wantVariables)
+		if got := first.Variables; !reflect.DeepEqual(got, c.want.Variables) {
+			t.Errorf("%s: variables=%v, want=%v", c.name, got, c.want.Variables)
 		}
 	}
 }
 
 func TestSession_invalidFragment(t *testing.T) {
-	cases := []fragmentCase{
-		prepareFragmentCase(fragmentCase{
+	type want struct {
+		Variables           map[string]any
+		Clbits              map[string][]bool
+		Amplitudes          []complex128
+		RecoveredVariables  map[string]any
+		RecoveredClbits     map[string][]bool
+		RecoveredAmplitudes []complex128
+	}
+
+	cases := []struct {
+		name string
+		text string
+		want want
+	}{
+		{
 			name: "function side effects",
 			text: `f(a); int fail = 1/0;`,
-		}),
-		prepareFragmentCase(fragmentCase{
+			want: want{
+				Variables: map[string]any{
+					"a": []any{int64(1), int64(2)},
+					"n": int64(1),
+				},
+				Clbits:     map[string][]bool{"b": {true, false}},
+				Amplitudes: []complex128{1, 0},
+				RecoveredVariables: map[string]any{
+					"a": []any{int64(2), int64(2)},
+					"n": int64(2),
+				},
+				RecoveredClbits:     map[string][]bool{"b": {false, false}},
+				RecoveredAmplitudes: []complex128{1, 0, 0, 0},
+			},
+		},
+		{
 			name: "qubit limit",
 			text: `let alias = q; qubit[3] tooMany;`,
-		}),
-		prepareFragmentCase(fragmentCase{
+			want: want{
+				Variables: map[string]any{
+					"a": []any{int64(1), int64(2)},
+					"n": int64(1),
+				},
+				Clbits:     map[string][]bool{"b": {true, false}},
+				Amplitudes: []complex128{1, 0},
+				RecoveredVariables: map[string]any{
+					"a": []any{int64(2), int64(2)},
+					"n": int64(2),
+				},
+				RecoveredClbits:     map[string][]bool{"b": {false, false}},
+				RecoveredAmplitudes: []complex128{1, 0, 0, 0},
+			},
+		},
+		{
 			name: "gate and register declarations",
 			text: `gate temporary a { x a; } qubit temporaryQ; int fail = 1/0;`,
-		}),
-		prepareFragmentCase(fragmentCase{
+			want: want{
+				Variables: map[string]any{
+					"a": []any{int64(1), int64(2)},
+					"n": int64(1),
+				},
+				Clbits:     map[string][]bool{"b": {true, false}},
+				Amplitudes: []complex128{1, 0},
+				RecoveredVariables: map[string]any{
+					"a": []any{int64(2), int64(2)},
+					"n": int64(2),
+				},
+				RecoveredClbits:     map[string][]bool{"b": {false, false}},
+				RecoveredAmplitudes: []complex128{1, 0, 0, 0},
+			},
+		},
+		{
 			name: "function declaration",
 			text: `def temporary() -> int { return 1; } n = 1/0;`,
-		}),
+			want: want{
+				Variables: map[string]any{
+					"a": []any{int64(1), int64(2)},
+					"n": int64(1),
+				},
+				Clbits:     map[string][]bool{"b": {true, false}},
+				Amplitudes: []complex128{1, 0},
+				RecoveredVariables: map[string]any{
+					"a": []any{int64(2), int64(2)},
+					"n": int64(2),
+				},
+				RecoveredClbits:     map[string][]bool{"b": {false, false}},
+				RecoveredAmplitudes: []complex128{1, 0, 0, 0},
+			},
+		},
 	}
 
 	for _, c := range cases {
 		var compiled compiler.Session
 		session := executor.NewSession(executor.WithMaxQubits(3))
-		if _, err := executeFragment(&compiled, session, `
+
+		setup, err := compiled.Compile(`
    include "stdgates.inc"; qubit q; bit[2] b = "10";
    array[int,2] a = {1,2}; int n = 1;
    def f(mutable array[int,2] data) { data[0] += 1; b[0] = false; n += 1; x q; }
-  `); err != nil {
-			t.Fatal(err)
+  `)
+		if err != nil {
+			t.Fatalf("%s: compile setup: %v", c.name, err)
 		}
 
-		if _, err := executeFragment(&compiled, session, c.text); err == nil {
+		initial, err := session.Execute(setup)
+		if err != nil {
+			t.Fatalf("%s: setup: %v", c.name, err)
+		}
+
+		compiled.Retain(initial.Names)
+		next := compiled
+		invalid, err := next.Compile(c.text)
+		if err != nil {
+			t.Fatalf("%s: compile invalid fragment: %v", c.name, err)
+		}
+
+		if _, err := session.Execute(invalid); err == nil {
 			t.Errorf("%s: expected error", c.name)
 		}
 
@@ -188,49 +303,54 @@ func TestSession_invalidFragment(t *testing.T) {
 			t.Errorf("%s: qubits=%d, want=1", c.name, got)
 		}
 
-		if got := result.Q.Amplitude(); len(got) != len(c.wantAmplitudes) {
-			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.wantAmplitudes))
+		if got := result.Q.Amplitude(); len(got) != len(c.want.Amplitudes) {
+			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.want.Amplitudes))
 		} else {
-			for i, v := range c.wantAmplitudes {
+			for i, v := range c.want.Amplitudes {
 				if cmplx.Abs(got[i]-v) > 1e-8 {
 					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
 				}
 			}
 		}
 
-		if got := result.Variables; !reflect.DeepEqual(got, c.wantVariables) {
-			t.Errorf("%s: variables=%v, want=%v", c.name, got, c.wantVariables)
+		if got := result.Variables; !reflect.DeepEqual(got, c.want.Variables) {
+			t.Errorf("%s: variables=%v, want=%v", c.name, got, c.want.Variables)
 		}
 
-		if got := result.Clbits; !reflect.DeepEqual(got, c.wantClbits) {
-			t.Errorf("%s: clbits=%v, want=%v", c.name, got, c.wantClbits)
+		if got := result.Clbits; !reflect.DeepEqual(got, c.want.Clbits) {
+			t.Errorf("%s: clbits=%v, want=%v", c.name, got, c.want.Clbits)
 		}
 
-		if _, err := executeFragment(&compiled, session, `
+		recovery, err := compiled.Compile(`
    let alias = q; gate temporary a { x a; } qubit temporaryQ;
    def temporaryFunction() -> int { return 1; } f(a); temporary alias;
-  `); err != nil {
+  `)
+		if err != nil {
+			t.Fatalf("%s: compile recovery: %v", c.name, err)
+		}
+
+		if _, err := session.Execute(recovery); err != nil {
 			t.Errorf("%s: recovery failed: %v", c.name, err)
 			continue
 		}
 
 		recovered := session.Result()
-		if got := recovered.Q.Amplitude(); len(got) != len(c.wantRecoveredAmplitudes) {
-			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.wantRecoveredAmplitudes))
+		if got := recovered.Q.Amplitude(); len(got) != len(c.want.RecoveredAmplitudes) {
+			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.want.RecoveredAmplitudes))
 		} else {
-			for i, v := range c.wantRecoveredAmplitudes {
+			for i, v := range c.want.RecoveredAmplitudes {
 				if cmplx.Abs(got[i]-v) > 1e-8 {
 					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
 				}
 			}
 		}
 
-		if got := recovered.Variables; !reflect.DeepEqual(got, c.wantRecoveredVariables) {
-			t.Errorf("%s: recovered variables=%v, want=%v", c.name, got, c.wantRecoveredVariables)
+		if got := recovered.Variables; !reflect.DeepEqual(got, c.want.RecoveredVariables) {
+			t.Errorf("%s: recovered variables=%v, want=%v", c.name, got, c.want.RecoveredVariables)
 		}
 
-		if got := recovered.Clbits; !reflect.DeepEqual(got, c.wantRecoveredClbits) {
-			t.Errorf("%s: recovered clbits=%v, want=%v", c.name, got, c.wantRecoveredClbits)
+		if got := recovered.Clbits; !reflect.DeepEqual(got, c.want.RecoveredClbits) {
+			t.Errorf("%s: recovered clbits=%v, want=%v", c.name, got, c.want.RecoveredClbits)
 		}
 	}
 }
@@ -272,12 +392,18 @@ func TestSession_invalidLimits(t *testing.T) {
 		session := executor.NewSession(c.options...)
 
 		for i, text := range c.texts {
-			_, err := executeFragment(&compiled, session, text)
+			circuit, err := compiled.Compile(text)
+			if err != nil {
+				t.Fatalf("%s: compile %q: %v", c.name, text, err)
+			}
+
+			result, err := session.Execute(circuit)
 			if i < len(c.texts)-1 {
 				if err != nil {
 					t.Fatalf("%s: setup: %v", c.name, err)
 				}
 
+				compiled.Retain(result.Names)
 				continue
 			}
 
@@ -366,7 +492,13 @@ func TestResultIndex(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		_, result, err := runSource(c.text)
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		result, err := executor.Execute(circuit)
 		if err != nil {
 			t.Errorf("%s: %v", c.name, err)
 			continue
@@ -379,11 +511,15 @@ func TestResultIndex(t *testing.T) {
 }
 
 func TestResultIndex_resolved(t *testing.T) {
+	type want struct {
+		Index  [][]int
+		States []string
+	}
+
 	cases := []struct {
-		name       string
-		wires      []ir.Wire
-		want       [][]int
-		wantStates []string
+		name  string
+		wires []ir.Wire
+		want  want
 	}{
 		{
 			name: "two registers",
@@ -395,15 +531,17 @@ func TestResultIndex_resolved(t *testing.T) {
 					Name: "b",
 				},
 			},
-			want: [][]int{
-				{
-					0,
+			want: want{
+				Index: [][]int{
+					{
+						0,
+					},
+					{
+						1,
+					},
 				},
-				{
-					1,
-				},
+				States: []string{"0", "0"},
 			},
-			wantStates: []string{"0", "0"},
 		},
 		{
 			name: "first appearance order",
@@ -418,16 +556,18 @@ func TestResultIndex_resolved(t *testing.T) {
 					Name: "z",
 				},
 			},
-			want: [][]int{
-				{
-					0,
-					2,
+			want: want{
+				Index: [][]int{
+					{
+						0,
+						2,
+					},
+					{
+						1,
+					},
 				},
-				{
-					1,
-				},
+				States: []string{"00", "0"},
 			},
-			wantStates: []string{"00", "0"},
 		},
 		{
 			name: "unnamed wires",
@@ -435,13 +575,15 @@ func TestResultIndex_resolved(t *testing.T) {
 				{},
 				{},
 			},
-			want: [][]int{
-				{
-					0,
-					1,
+			want: want{
+				Index: [][]int{
+					{
+						0,
+						1,
+					},
 				},
+				States: []string{"00"},
 			},
-			wantStates: []string{"00"},
 		},
 	}
 
@@ -454,8 +596,8 @@ func TestResultIndex_resolved(t *testing.T) {
 			continue
 		}
 
-		if got := result.Index(); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
+		if got := result.Index(); !reflect.DeepEqual(got, c.want.Index) {
+			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want.Index)
 		}
 
 		states := result.Q.Qubit().
@@ -466,53 +608,8 @@ func TestResultIndex_resolved(t *testing.T) {
 			continue
 		}
 
-		if got := states[0].BinaryString(); !reflect.DeepEqual(got, c.wantStates) {
-			t.Errorf("%s: state groups: got=%v, want=%v", c.name, got, c.wantStates)
+		if got := states[0].BinaryString(); !reflect.DeepEqual(got, c.want.States) {
+			t.Errorf("%s: state groups: got=%v, want=%v", c.name, got, c.want.States)
 		}
 	}
-}
-
-func executeFragment(compiled *compiler.Session, session *executor.Session, text string) (*executor.Result, error) {
-	next := *compiled
-	circuit, err := next.Compile(text)
-	if err != nil {
-		return nil, err
-	}
-
-	result, err := session.Execute(circuit)
-	if err != nil {
-		return nil, err
-	}
-
-	next.Retain(result.Names)
-	*compiled = next
-	return result, nil
-}
-
-type fragmentCase struct {
-	name                    string
-	text                    string
-	wantVariables           map[string]any
-	wantClbits              map[string][]bool
-	wantAmplitudes          []complex128
-	wantRecoveredVariables  map[string]any
-	wantRecoveredClbits     map[string][]bool
-	wantRecoveredAmplitudes []complex128
-}
-
-func prepareFragmentCase(c fragmentCase) fragmentCase {
-	c.wantVariables = map[string]any{
-		"a": []any{int64(1), int64(2)},
-		"n": int64(1),
-	}
-	c.wantClbits = map[string][]bool{"b": {true, false}}
-	c.wantAmplitudes = []complex128{1, 0}
-	c.wantRecoveredVariables = map[string]any{
-		"a": []any{int64(2), int64(2)},
-		"n": int64(2),
-	}
-	c.wantRecoveredClbits = map[string][]bool{"b": {false, false}}
-	c.wantRecoveredAmplitudes = []complex128{1, 0, 0, 0}
-
-	return c
 }

@@ -48,82 +48,106 @@ func ExampleValue_Div() {
 }
 
 func TestPromote(t *testing.T) {
+	type want struct {
+		Left  any
+		Right any
+	}
+
 	cases := []struct {
 		name string
 		a    any
 		b    any
-		v    any
-		w    any
+		want want
 	}{
 		{
 			name: "int(1) and int64(2)",
 			a:    int(1),
 			b:    int64(2),
-			v:    int64(1),
-			w:    int64(2),
+			want: want{
+				Left:  int64(1),
+				Right: int64(2),
+			},
 		},
 		{
 			name: "int(1) and float64(2.0)",
 			a:    int(1),
 			b:    float64(2.0),
-			v:    float64(1.0),
-			w:    float64(2.0),
+			want: want{
+				Left:  float64(1.0),
+				Right: float64(2.0),
+			},
 		},
 		{
 			name: "int64(1) and int(2)",
 			a:    int64(1),
 			b:    int(2),
-			v:    int64(1),
-			w:    int64(2),
+			want: want{
+				Left:  int64(1),
+				Right: int64(2),
+			},
 		},
 		{
 			name: "int64(1) and int64(2)",
 			a:    int64(1),
 			b:    int64(2),
-			v:    int64(1),
-			w:    int64(2),
+			want: want{
+				Left:  int64(1),
+				Right: int64(2),
+			},
 		},
 		{
 			name: "int64(1) and float64(2)",
 			a:    int64(1),
 			b:    float64(2),
-			v:    float64(1),
-			w:    float64(2),
+			want: want{
+				Left:  float64(1),
+				Right: float64(2),
+			},
 		},
 		{
 			name: "float64(1) and int(2)",
 			a:    float64(1),
 			b:    int(2),
-			v:    float64(1),
-			w:    float64(2),
+			want: want{
+				Left:  float64(1),
+				Right: float64(2),
+			},
 		},
 		{
 			name: "float64(1) and int64(2)",
 			a:    float64(1),
 			b:    int64(2),
-			v:    float64(1),
-			w:    float64(2),
+			want: want{
+				Left:  float64(1),
+				Right: float64(2),
+			},
 		},
 		{
 			name: "float64(1) and float64(2)",
 			a:    float64(1),
 			b:    float64(2),
-			v:    float64(1),
-			w:    float64(2),
+			want: want{
+				Left:  float64(1),
+				Right: float64(2),
+			},
 		},
 		{
 			name: "unsigned left operand",
 			a:    uint(2),
 			b:    1.5,
-			v:    2.0,
-			w:    1.5,
+			want: want{
+				Left:  2.0,
+				Right: 1.5,
+			},
 		},
 		{
 			name: "unsigned right operand",
 			a:    1.5,
 			b:    uint(2),
-			v:    1.5,
-			w:    2.0,
+			want: want{
+				Left:  1.5,
+				Right: 2.0,
+			},
 		},
 	}
 
@@ -134,12 +158,12 @@ func TestPromote(t *testing.T) {
 			continue
 		}
 
-		if got := v.Value(); got != c.v {
-			t.Errorf("%s: Promote(%v, %v) left = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.v, c.v)
+		if got := v.Value(); got != c.want.Left {
+			t.Errorf("%s: Promote(%v, %v) left = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.want.Left, c.want.Left)
 		}
 
-		if got := w.Value(); got != c.w {
-			t.Errorf("%s: Promote(%v, %v) right = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.w, c.w)
+		if got := w.Value(); got != c.want.Right {
+			t.Errorf("%s: Promote(%v, %v) right = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.want.Right, c.want.Right)
 		}
 	}
 }

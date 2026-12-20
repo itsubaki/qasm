@@ -289,40 +289,54 @@ func TestSVG_measurementCoordinates(t *testing.T) {
 }
 
 func TestSVG_elements(t *testing.T) {
+	type want struct {
+		Contains []string
+		Excludes string
+	}
+
 	cases := []struct {
-		name     string
-		text     string
-		want     []string
-		unwanted string
+		name string
+		text string
+		want want
 	}{
 		{
 			name: "hardwareModifiers",
 			text: `inv @ pow(0.5) @ U(pi, 0, pi) $2; barrier;`,
-			want: []string{
-				">$2</text>",
-				">inv @ pow(0.5) @ U</text>",
-				`stroke-dasharray="4 2"`,
+			want: want{
+				Contains: []string{
+					">$2</text>",
+					">inv @ pow(0.5) @ U</text>",
+					`stroke-dasharray="4 2"`,
+				},
 			},
 		},
 		{
 			name: "globalPhase",
 			text: `gphase(pi/2);`,
-			want: []string{"Global phase: gphase(pi/2)"},
+			want: want{
+				Contains: []string{"Global phase: gphase(pi/2)"},
+			},
 		},
 		{
 			name: "phaseExpression",
 			text: `include "stdgates.inc"; gphase(1 & 3); qubit q; h q;`,
-			want: []string{"Global phase: gphase(1&amp;3)"},
+			want: want{
+				Contains: []string{"Global phase: gphase(1&amp;3)"},
+			},
 		},
 		{
 			name: "controlledPhase",
 			text: `qubit q; ctrl @ gphase(pi/2) q;`,
-			want: []string{">P</text>"},
+			want: want{
+				Contains: []string{">P</text>"},
+			},
 		},
 		{
 			name: "phaseWithGates",
 			text: `include "stdgates.inc"; qubit[2] q; gphase(pi/4); h q[0]; ctrl(2) @ gphase(pi/2) q[0], q[1]; measure q;`,
-			want: []string{"Global phase: gphase(pi/4)"},
+			want: want{
+				Contains: []string{"Global phase: gphase(pi/4)"},
+			},
 		},
 		{
 			name: "subroutineAndReset",
@@ -330,8 +344,10 @@ func TestSVG_elements(t *testing.T) {
 				def oracle(float theta, qubit[2] q) { U(theta, 0, 0) q[0]; }
 				qubit[2] q; reset q; oracle(pi, q);
 			`,
-			want:     []string{">ORACLE</text>"},
-			unwanted: "|0⟩",
+			want: want{
+				Contains: []string{">ORACLE</text>"},
+				Excludes: "|0⟩",
+			},
 		},
 	}
 
@@ -342,13 +358,13 @@ func TestSVG_elements(t *testing.T) {
 			continue
 		}
 
-		if c.unwanted != "" && strings.Contains(diagram, c.unwanted) {
-			t.Errorf("unexpected %q", c.unwanted)
+		if c.want.Excludes != "" && strings.Contains(diagram, c.want.Excludes) {
+			t.Errorf("unexpected %q", c.want.Excludes)
 		}
 
-		for _, want := range c.want {
-			if !strings.Contains(diagram, want) {
-				t.Errorf("missing %q", want)
+		for _, expected := range c.want.Contains {
+			if !strings.Contains(diagram, expected) {
+				t.Errorf("missing %q", expected)
 			}
 		}
 	}

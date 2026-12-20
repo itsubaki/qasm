@@ -94,15 +94,21 @@ func TestWire_Label(t *testing.T) {
 }
 
 func TestGate_Controls(t *testing.T) {
+	type want struct {
+		Controls []ir.Control
+		Targets  []ir.Qubit
+	}
+
 	cases := []struct {
-		name     string
-		mods     []ir.Modifier
-		controls []ir.Control
-		targets  []ir.Qubit
+		name string
+		mods []ir.Modifier
+		want want
 	}{
 		{
-			name:    "unmodified",
-			targets: []ir.Qubit{3, 1, 2, 0},
+			name: "unmodified",
+			want: want{
+				Targets: []ir.Qubit{3, 1, 2, 0},
+			},
 		},
 		{
 			name: "mixed modifiers",
@@ -127,20 +133,22 @@ func TestGate_Controls(t *testing.T) {
 					Power: -2,
 				},
 			},
-			controls: []ir.Control{
-				{
-					Qubit: 3,
+			want: want{
+				Controls: []ir.Control{
+					{
+						Qubit: 3,
+					},
+					{
+						Qubit:    1,
+						Negative: true,
+					},
+					{
+						Qubit:    2,
+						Negative: true,
+					},
 				},
-				{
-					Qubit:    1,
-					Negative: true,
-				},
-				{
-					Qubit:    2,
-					Negative: true,
-				},
+				Targets: []ir.Qubit{0},
 			},
-			targets: []ir.Qubit{0},
 		},
 		{
 			name: "zero targets",
@@ -150,25 +158,27 @@ func TestGate_Controls(t *testing.T) {
 					Count: 4,
 				},
 			},
-			controls: []ir.Control{
-				{
-					Qubit:    3,
-					Negative: true,
+			want: want{
+				Controls: []ir.Control{
+					{
+						Qubit:    3,
+						Negative: true,
+					},
+					{
+						Qubit:    1,
+						Negative: true,
+					},
+					{
+						Qubit:    2,
+						Negative: true,
+					},
+					{
+						Qubit:    0,
+						Negative: true,
+					},
 				},
-				{
-					Qubit:    1,
-					Negative: true,
-				},
-				{
-					Qubit:    2,
-					Negative: true,
-				},
-				{
-					Qubit:    0,
-					Negative: true,
-				},
+				Targets: []ir.Qubit{},
 			},
-			targets: []ir.Qubit{},
 		},
 	}
 
@@ -184,8 +194,8 @@ func TestGate_Controls(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if !reflect.DeepEqual(controls, c.controls) {
-			t.Errorf("%s: controls=%v, want=%v", c.name, controls, c.controls)
+		if !reflect.DeepEqual(controls, c.want.Controls) {
+			t.Errorf("%s: controls=%v, want=%v", c.name, controls, c.want.Controls)
 		}
 
 		targets, err := g.Targets()
@@ -193,8 +203,8 @@ func TestGate_Controls(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if !slices.Equal(targets, c.targets) {
-			t.Errorf("%s: targets=%v, want=%v", c.name, targets, c.targets)
+		if !slices.Equal(targets, c.want.Targets) {
+			t.Errorf("%s: targets=%v, want=%v", c.name, targets, c.want.Targets)
 		}
 
 		if !slices.Equal(g.Modifiers, c.mods) {

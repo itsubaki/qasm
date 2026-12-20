@@ -8,11 +8,15 @@ import (
 )
 
 func TestSimplifyModifiers(t *testing.T) {
+	type want struct {
+		Modifiers int
+		Changed   bool
+	}
+
 	cases := []struct {
-		name    string
-		op      ir.Op
-		want    int
-		changed bool
+		name string
+		op   ir.Op
+		want want
 	}{
 		{
 			name: "doubleInverse",
@@ -27,7 +31,9 @@ func TestSimplifyModifiers(t *testing.T) {
 					},
 				},
 			},
-			changed: true,
+			want: want{
+				Changed: true,
+			},
 		},
 		{
 			name: "unitPower",
@@ -40,7 +46,9 @@ func TestSimplifyModifiers(t *testing.T) {
 					},
 				},
 			},
-			changed: true,
+			want: want{
+				Changed: true,
+			},
 		},
 		{
 			name: "fractionalPowerOrder",
@@ -59,7 +67,9 @@ func TestSimplifyModifiers(t *testing.T) {
 					},
 				},
 			},
-			want: 3,
+			want: want{
+				Modifiers: 3,
+			},
 		},
 		{
 			name: "structuredDoubleInverse",
@@ -74,7 +84,9 @@ func TestSimplifyModifiers(t *testing.T) {
 					},
 				},
 			},
-			changed: true,
+			want: want{
+				Changed: true,
+			},
 		},
 		{
 			name: "structuredUnitPower",
@@ -89,7 +101,9 @@ func TestSimplifyModifiers(t *testing.T) {
 					},
 				},
 			},
-			changed: true,
+			want: want{
+				Changed: true,
+			},
 		},
 		{
 			name: "structuredZeroPower",
@@ -104,7 +118,9 @@ func TestSimplifyModifiers(t *testing.T) {
 					},
 				},
 			},
-			want: 1,
+			want: want{
+				Modifiers: 1,
+			},
 		},
 		{
 			name: "dynamicPower",
@@ -119,7 +135,9 @@ func TestSimplifyModifiers(t *testing.T) {
 					},
 				},
 			},
-			want: 1,
+			want: want{
+				Modifiers: 1,
+			},
 		},
 	}
 
@@ -133,18 +151,18 @@ func TestSimplifyModifiers(t *testing.T) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 
-		if changed != c.changed {
-			t.Errorf("%s: changed=%v, want=%v", c.name, changed, c.changed)
+		if changed != c.want.Changed {
+			t.Errorf("%s: changed=%v, want=%v", c.name, changed, c.want.Changed)
 		}
 
 		switch op := circuit.Ops[0].(type) {
 		case *ir.Gate:
-			if len(op.Modifiers) != c.want {
-				t.Errorf("%s: modifiers=%v, want length=%d", c.name, op.Modifiers, c.want)
+			if len(op.Modifiers) != c.want.Modifiers {
+				t.Errorf("%s: modifiers=%v, want length=%d", c.name, op.Modifiers, c.want.Modifiers)
 			}
 		case *ir.GateCall:
-			if len(op.Modifiers) != c.want {
-				t.Errorf("%s: modifiers=%v, want length=%d", c.name, op.Modifiers, c.want)
+			if len(op.Modifiers) != c.want.Modifiers {
+				t.Errorf("%s: modifiers=%v, want length=%d", c.name, op.Modifiers, c.want.Modifiers)
 			}
 		}
 	}

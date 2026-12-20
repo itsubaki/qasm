@@ -52,51 +52,63 @@ func TestMod2Pi(t *testing.T) {
 }
 
 func TestNew(t *testing.T) {
+	type want struct {
+		K         uint
+		BitString string
+		Radian    float64
+	}
+
 	cases := []struct {
-		name       string
-		bits       uint
-		radian     float64
-		wantK      uint
-		wantBits   string
-		wantRadian float64
+		name   string
+		bits   uint
+		radian float64
+		want   want
 	}{
 		{
-			name:       "halfTurn",
-			bits:       4,
-			radian:     math.Pi,
-			wantK:      8,
-			wantBits:   "1000",
-			wantRadian: math.Pi,
+			name:   "halfTurn",
+			bits:   4,
+			radian: math.Pi,
+			want: want{
+				K:         8,
+				BitString: "1000",
+				Radian:    math.Pi,
+			},
 		},
 		{
-			name:       "roundUpToFullTurn",
-			bits:       3,
-			radian:     2*math.Pi - 0.01,
-			wantK:      0,
-			wantBits:   "000",
-			wantRadian: 0,
+			name:   "roundUpToFullTurn",
+			bits:   3,
+			radian: 2*math.Pi - 0.01,
+			want: want{
+				K:         0,
+				BitString: "000",
+				Radian:    0,
+			},
 		},
 		{
-			name:       "smallNegative",
-			bits:       3,
-			radian:     -0.01,
-			wantK:      0,
-			wantBits:   "000",
-			wantRadian: 0,
+			name:   "smallNegative",
+			bits:   3,
+			radian: -0.01,
+			want: want{
+				K:         0,
+				BitString: "000",
+				Radian:    0,
+			},
 		},
 		{
-			name:       "smallestNegative",
-			bits:       3,
-			radian:     -math.SmallestNonzeroFloat64,
-			wantK:      0,
-			wantBits:   "000",
-			wantRadian: 0,
+			name:   "smallestNegative",
+			bits:   3,
+			radian: -math.SmallestNonzeroFloat64,
+			want: want{
+				K:         0,
+				BitString: "000",
+				Radian:    0,
+			},
 		},
 	}
 
 	for _, c := range cases {
-		if a := angle.New(c.bits, c.radian); a.K != c.wantK || a.BitString != c.wantBits || a.Radian() != c.wantRadian {
-			t.Errorf("%s: bits=%d radian=%v: got=%v, want K=%d bits=%s radian=%v", c.name, c.bits, c.radian, a, c.wantK, c.wantBits, c.wantRadian)
+		if a := angle.New(c.bits, c.radian); a.K != c.want.K || a.BitString != c.want.BitString || a.Radian() != c.want.Radian {
+			t.Errorf("%s: bits=%d radian=%v: got=%v, want K=%d bits=%s radian=%v", c.name, c.bits, c.radian, a, c.want.K, c.want.BitString, c.want.Radian)
 		}
 	}
 }

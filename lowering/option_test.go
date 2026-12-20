@@ -94,8 +94,9 @@ func TestWithMaxSteps(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		circuit := compile(t, c.name, c.text)
-		if circuit == nil {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
 			continue
 		}
 
@@ -180,8 +181,9 @@ func TestWithMaxSteps_invalid(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		circuit := compile(t, c.name, c.text)
-		if circuit == nil {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
 			continue
 		}
 
@@ -197,12 +199,16 @@ func TestWithMaxSteps_invalid(t *testing.T) {
 }
 
 func TestWithInputs(t *testing.T) {
+	type want struct {
+		Params []float64
+		Inputs map[string]any
+	}
+
 	cases := []struct {
-		name       string
-		text       string
-		inputs     map[string]any
-		want       []float64
-		wantInputs map[string]any
+		name   string
+		text   string
+		inputs map[string]any
+		want   want
 	}{
 		{
 			name: "floatParameter",
@@ -210,16 +216,19 @@ func TestWithInputs(t *testing.T) {
 			inputs: map[string]any{
 				"a": math.Pi,
 			},
-			want: []float64{math.Pi, 0, 0},
-			wantInputs: map[string]any{
-				"a": math.Pi,
+			want: want{
+				Params: []float64{math.Pi, 0, 0},
+				Inputs: map[string]any{
+					"a": math.Pi,
+				},
 			},
 		},
 	}
 
 	for _, c := range cases {
-		circuit := compile(t, c.name, c.text)
-		if circuit == nil {
+		circuit, err := compiler.Compile(c.text)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
 			continue
 		}
 
@@ -240,12 +249,12 @@ func TestWithInputs(t *testing.T) {
 			continue
 		}
 
-		if !reflect.DeepEqual(gate.Params, c.want) {
-			t.Errorf("%s: params=%v, want=%v", c.name, gate.Params, c.want)
+		if !reflect.DeepEqual(gate.Params, c.want.Params) {
+			t.Errorf("%s: params=%v, want=%v", c.name, gate.Params, c.want.Params)
 		}
 
-		if !reflect.DeepEqual(c.inputs, c.wantInputs) {
-			t.Errorf("%s: inputs=%v, want=%v", c.name, c.inputs, c.wantInputs)
+		if !reflect.DeepEqual(c.inputs, c.want.Inputs) {
+			t.Errorf("%s: inputs=%v, want=%v", c.name, c.inputs, c.want.Inputs)
 		}
 	}
 }

@@ -392,99 +392,131 @@ func TestCompile(t *testing.T) {
 }
 
 func TestCompile_unsupported(t *testing.T) {
+	type want struct {
+		Err     error
+		Message string
+	}
+
 	cases := []struct {
-		name    string
-		text    string
-		want    error
-		message string
+		name string
+		text string
+		want want
 	}{
 		{
 			name: "version",
 			text: `OPENQASM 2.0;`,
-			want: compiler.ErrNotSupported,
+			want: want{
+				Err: compiler.ErrNotSupported,
+			},
 		},
 		{
 			name: "future minor version",
 			text: `OPENQASM 3.2;`,
-			want: compiler.ErrNotSupported,
+			want: want{
+				Err: compiler.ErrNotSupported,
+			},
 		},
 		{
 			name: "future major version",
 			text: `OPENQASM 4.0;`,
-			want: compiler.ErrNotSupported,
+			want: want{
+				Err: compiler.ErrNotSupported,
+			},
 		},
 		{
 			name: "pragma",
 			text: `pragma custom`,
-			want: compiler.ErrNotSupported,
+			want: want{
+				Err: compiler.ErrNotSupported,
+			},
 		},
 		{
 			name: "box",
 			text: `box {}`,
-			want: compiler.ErrNotSupported,
+			want: want{
+				Err: compiler.ErrNotSupported,
+			},
 		},
 		{
 			name: "annotation",
 			text: "@custom\nqubit q;",
-			want: compiler.ErrNotSupported,
+			want: want{
+				Err: compiler.ErrNotSupported,
+			},
 		},
 		{
 			name: "OpenQASM 3.1 delay",
 			text: `OPENQASM 3.1; delay[10ns] $0;`,
-			want: compiler.ErrNotSupported,
+			want: want{
+				Err: compiler.ErrNotSupported,
+			},
 		},
 		{
 			name: "OpenQASM 3.1 extern",
 			text: `OPENQASM 3.1; extern f(int) -> int;`,
-			want: compiler.ErrNotSupported,
+			want: want{
+				Err: compiler.ErrNotSupported,
+			},
 		},
 		{
-			name:    "defcal declaration",
-			text:    `qubit q; bit b = capture q;`,
-			want:    compiler.ErrNotSupported,
-			message: `defcal call "capture"`,
+			name: "defcal declaration",
+			text: `qubit q; bit b = capture q;`,
+			want: want{
+				Err:     compiler.ErrNotSupported,
+				Message: `defcal call "capture"`,
+			},
 		},
 		{
-			name:    "defcal assignment",
-			text:    `qubit q; bit b; b = capture(1) q;`,
-			want:    compiler.ErrNotSupported,
-			message: `defcal call "capture"`,
+			name: "defcal assignment",
+			text: `qubit q; bit b; b = capture(1) q;`,
+			want: want{
+				Err:     compiler.ErrNotSupported,
+				Message: `defcal call "capture"`,
+			},
 		},
 		{
-			name:    "defcal compoundAssignment",
-			text:    `qubit q; bit b; b ^= capture q;`,
-			want:    compiler.ErrNotSupported,
-			message: `defcal call "capture"`,
+			name: "defcal compoundAssignment",
+			text: `qubit q; bit b; b ^= capture q;`,
+			want: want{
+				Err:     compiler.ErrNotSupported,
+				Message: `defcal call "capture"`,
+			},
 		},
 		{
-			name:    "defcal arrowAssignment",
-			text:    `qubit q; bit b; capture q -> b;`,
-			want:    compiler.ErrNotSupported,
-			message: `defcal call "capture"`,
+			name: "defcal arrowAssignment",
+			text: `qubit q; bit b; capture q -> b;`,
+			want: want{
+				Err:     compiler.ErrNotSupported,
+				Message: `defcal call "capture"`,
+			},
 		},
 		{
-			name:    "defcal constant",
-			text:    `qubit q; const bit b = capture q;`,
-			want:    compiler.ErrNotSupported,
-			message: `defcal call "capture"`,
+			name: "defcal constant",
+			text: `qubit q; const bit b = capture q;`,
+			want: want{
+				Err:     compiler.ErrNotSupported,
+				Message: `defcal call "capture"`,
+			},
 		},
 		{
-			name:    "defcal return",
-			text:    `def f(qubit q) -> bit { return capture q; }`,
-			want:    compiler.ErrNotSupported,
-			message: `defcal call "capture"`,
+			name: "defcal return",
+			text: `def f(qubit q) -> bit { return capture q; }`,
+			want: want{
+				Err:     compiler.ErrNotSupported,
+				Message: `defcal call "capture"`,
+			},
 		},
 	}
 
 	for _, c := range cases {
 		_, err := compiler.Compile(c.text)
-		if !errors.Is(err, c.want) {
-			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
+		if !errors.Is(err, c.want.Err) {
+			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want.Err)
 			continue
 		}
 
-		if c.message != "" && !strings.Contains(err.Error(), c.message) {
-			t.Errorf("%s: got=%v, want message=%q", c.name, err, c.message)
+		if c.want.Message != "" && !strings.Contains(err.Error(), c.want.Message) {
+			t.Errorf("%s: got=%v, want message=%q", c.name, err, c.want.Message)
 		}
 	}
 }
@@ -630,28 +662,38 @@ func TestCompile_invalid(t *testing.T) {
 }
 
 func TestCompileFile(t *testing.T) {
+	type want struct {
+		Ops     int
+		Version string
+	}
+
 	cases := []struct {
-		name        string
-		path        string
-		want        int
-		wantVersion string
+		name string
+		path string
+		want want
 	}{
 		{
-			name:        "source relative",
-			path:        "main.qasm",
-			want:        4,
-			wantVersion: "3",
+			name: "source relative",
+			path: "main.qasm",
+			want: want{
+				Ops:     4,
+				Version: "3",
+			},
 		},
 		{
-			name:        "OpenQASM 3.1",
-			path:        "main31.qasm",
-			want:        4,
-			wantVersion: "3.1",
+			name: "OpenQASM 3.1",
+			path: "main31.qasm",
+			want: want{
+				Ops:     4,
+				Version: "3.1",
+			},
 		},
 		{
 			name: "absolute include",
 			path: "absolute.qasm",
-			want: 3,
+			want: want{
+				Ops: 3,
+			},
 		},
 	}
 
@@ -699,12 +741,12 @@ func TestCompileFile(t *testing.T) {
 			continue
 		}
 
-		if got := len(circuit.Ops); got != c.want {
-			t.Errorf("%s: got=%d operations, want=%d", c.name, got, c.want)
+		if got := len(circuit.Ops); got != c.want.Ops {
+			t.Errorf("%s: got=%d operations, want=%d", c.name, got, c.want.Ops)
 		}
 
-		if circuit.Version != c.wantVersion {
-			t.Errorf("%s: version=%q, want=%q", c.name, circuit.Version, c.wantVersion)
+		if circuit.Version != c.want.Version {
+			t.Errorf("%s: version=%q, want=%q", c.name, circuit.Version, c.want.Version)
 		}
 	}
 }
@@ -804,28 +846,53 @@ func TestCompileFile_invalidInclude(t *testing.T) {
 }
 
 func TestCompileFile_fixtures(t *testing.T) {
-	cases := fixtureCases(t)
+	cases := []struct {
+		name    string
+		pattern string
+		want    map[string]int
+	}{
+		{
+			name:    "OpenQASM examples",
+			pattern: "testdata/*.qasm",
+			want: map[string]int{
+				"error_correction.qasm": 3,
+			},
+		},
+	}
 
 	for _, c := range cases {
-		circuit, err := compiler.CompileFile(c.path)
-		if err != nil {
-			t.Errorf("%s: %v", c.name, err)
-			continue
+		t.Chdir("..")
+		paths, err := filepath.Glob(c.pattern)
+		if err != nil || len(paths) == 0 {
+			t.Fatalf("%s: glob %q: paths=%v, err=%v", c.name, c.pattern, paths, err)
 		}
 
-		if err := ir.Validate(circuit); err != nil {
-			t.Errorf("%s: %v", c.name, err)
-		}
-
-		var branches int
-		for _, op := range circuit.Ops {
-			if _, ok := op.(*ir.If); ok {
-				branches++
+		for _, path := range paths {
+			name := filepath.Base(path)
+			if strings.HasPrefix(name, "invalid") {
+				continue
 			}
-		}
 
-		if branches != c.want {
-			t.Errorf("%s: got=%d branches, want=%d", c.name, branches, c.want)
+			circuit, err := compiler.CompileFile(path)
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+				continue
+			}
+
+			if err := ir.Validate(circuit); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+
+			var branches int
+			for _, op := range circuit.Ops {
+				if _, ok := op.(*ir.If); ok {
+					branches++
+				}
+			}
+
+			if branches != c.want[name] {
+				t.Errorf("%s: got=%d branches, want=%d", name, branches, c.want[name])
+			}
 		}
 	}
 }
@@ -872,40 +939,4 @@ func TestCompileFile_invalid(t *testing.T) {
 			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
 		}
 	}
-}
-
-type fixtureCase struct {
-	name string
-	path string
-	want int
-}
-
-func fixtureCases(t *testing.T) []fixtureCase {
-	t.Helper()
-	t.Chdir("..")
-
-	paths, err := filepath.Glob("testdata/*.qasm")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	branches := map[string]int{
-		"error_correction.qasm": 3,
-	}
-
-	var cases []fixtureCase
-	for _, path := range paths {
-		name := filepath.Base(path)
-		if strings.HasPrefix(name, "invalid") {
-			continue
-		}
-
-		cases = append(cases, fixtureCase{
-			name: name,
-			path: path,
-			want: branches[name],
-		})
-	}
-
-	return cases
 }

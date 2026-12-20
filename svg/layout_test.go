@@ -35,11 +35,15 @@ func ExampleNewLayout() {
 }
 
 func TestNewLayout(t *testing.T) {
+	type want struct {
+		Labels       []string
+		Measurements []ir.Measurement
+	}
+
 	cases := []struct {
-		name         string
-		text         string
-		want         []string
-		measurements []ir.Measurement
+		name string
+		text string
+		want want
 	}{
 		{
 			name: "classicalAndQuantumWires",
@@ -55,19 +59,21 @@ func TestNewLayout(t *testing.T) {
 				measure ancilla -> flag;
 				measure q -> c;
 			`,
-			want: []string{"ancilla", "q[0]", "q[1]", "r[0]", "flag", "c[0]", "c[1]"},
-			measurements: []ir.Measurement{
-				{
-					Qubits: []ir.Qubit{0},
-					Clbits: []ir.Clbit{0},
-				},
-				{
-					Qubits: []ir.Qubit{1},
-					Clbits: []ir.Clbit{1},
-				},
-				{
-					Qubits: []ir.Qubit{2},
-					Clbits: []ir.Clbit{2},
+			want: want{
+				Labels: []string{"ancilla", "q[0]", "q[1]", "r[0]", "flag", "c[0]", "c[1]"},
+				Measurements: []ir.Measurement{
+					{
+						Qubits: []ir.Qubit{0},
+						Clbits: []ir.Clbit{0},
+					},
+					{
+						Qubits: []ir.Qubit{1},
+						Clbits: []ir.Clbit{1},
+					},
+					{
+						Qubits: []ir.Qubit{2},
+						Clbits: []ir.Clbit{2},
+					},
 				},
 			},
 		},
@@ -91,29 +97,29 @@ func TestNewLayout(t *testing.T) {
 			labels = append(labels, wire.Label())
 		}
 
-		if !slices.Equal(labels, c.want) {
-			t.Errorf("%s: wires=%v, want=%v", c.name, labels, c.want)
+		if !slices.Equal(labels, c.want.Labels) {
+			t.Errorf("%s: wires=%v, want=%v", c.name, labels, c.want.Labels)
 			continue
 		}
 
 		ops := layout.Ops()
-		if len(ops) != len(c.measurements)+1 || len(layout.Layers) != len(c.measurements)+1 {
+		if len(ops) != len(c.want.Measurements)+1 || len(layout.Layers) != len(c.want.Measurements)+1 {
 			t.Errorf("%s: unexpected measurement operations or layers: %+v", c.name, layout.Layers)
 			continue
 		}
 
-		for i, want := range c.measurements {
+		for i, expected := range c.want.Measurements {
 			measurement, ok := ops[i+1].(*ir.Measurement)
 			if !ok {
 				t.Errorf("%s: operation[%d]=%T, want=*ir.Measurement", c.name, i+1, ops[i+1])
 				continue
 			}
 
-			if !reflect.DeepEqual(*measurement, want) {
-				t.Errorf("%s: measurement[%d]=%+v, want=%+v", c.name, i, measurement, want)
+			if !reflect.DeepEqual(*measurement, expected) {
+				t.Errorf("%s: measurement[%d]=%+v, want=%+v", c.name, i, measurement, expected)
 			}
 
-			if !layout.Layers[i+1].Wires[4+int(want.Clbits[0])] {
+			if !layout.Layers[i+1].Wires[4+int(expected.Clbits[0])] {
 				t.Errorf("%s: measurement[%d] missing classical wire", c.name, i)
 			}
 		}
@@ -211,11 +217,15 @@ func TestNewLayout_broadcast(t *testing.T) {
 }
 
 func TestNewLayout_layers(t *testing.T) {
+	type want struct {
+		OpsPerLayer  []int
+		ControlWires []int
+	}
+
 	cases := []struct {
-		name         string
-		text         string
-		want         []int
-		controlWires []int
+		name string
+		text string
+		want want
 	}{
 		{
 			name: "parallelGatesAndMeasurements",
@@ -230,8 +240,10 @@ func TestNewLayout_layers(t *testing.T) {
 				h q[2];
 				measure q[0] -> c[0]; measure q[1] -> c[1];
 			`,
-			want:         []int{2, 1, 2, 1, 2, 1, 1, 1},
-			controlWires: []int{0, 1, 2},
+			want: want{
+				OpsPerLayer:  []int{2, 1, 2, 1, 2, 1, 1, 1},
+				ControlWires: []int{0, 1, 2},
+			},
 		},
 	}
 
@@ -253,12 +265,12 @@ func TestNewLayout_layers(t *testing.T) {
 			counts = append(counts, len(layer.Ops))
 		}
 
-		if !slices.Equal(counts, c.want) {
-			t.Errorf("%s: layer operation counts=%v, want=%v", c.name, counts, c.want)
+		if !slices.Equal(counts, c.want.OpsPerLayer) {
+			t.Errorf("%s: layer operation counts=%v, want=%v", c.name, counts, c.want.OpsPerLayer)
 			continue
 		}
 
-		for _, wire := range c.controlWires {
+		for _, wire := range c.want.ControlWires {
 			if !layout.Layers[1].Wires[wire] {
 				t.Errorf("%s: controlled layer is missing wire %d", c.name, wire)
 			}
@@ -267,50 +279,64 @@ func TestNewLayout_layers(t *testing.T) {
 }
 
 func TestNewLayout_gphase(t *testing.T) {
+	type want struct {
+		Names    []string
+		Controls []ir.Control
+	}
+
 	cases := []struct {
-		name     string
-		text     string
-		names    []string
-		controls []ir.Control
+		name string
+		text string
+		want want
 	}{
 		{
-			name:  "controlled",
-			text:  `ctrl @ gphase(pi/2) q[0];`,
-			names: []string{"P"},
+			name: "controlled",
+			text: `ctrl @ gphase(pi/2) q[0];`,
+			want: want{
+				Names: []string{"P"},
+			},
 		},
 		{
-			name:  "doubleControl",
-			text:  `ctrl(2) @ gphase(pi/2) q[0], q[1];`,
-			names: []string{"P"},
-			controls: []ir.Control{
-				{
-					Qubit: 0,
+			name: "doubleControl",
+			text: `ctrl(2) @ gphase(pi/2) q[0], q[1];`,
+			want: want{
+				Names: []string{"P"},
+				Controls: []ir.Control{
+					{
+						Qubit: 0,
+					},
 				},
 			},
 		},
 		{
-			name:  "negativeControl",
-			text:  `negctrl @ gphase(pi/2) q[1];`,
-			names: []string{"X", "P", "X"},
+			name: "negativeControl",
+			text: `negctrl @ gphase(pi/2) q[1];`,
+			want: want{
+				Names: []string{"X", "P", "X"},
+			},
 		},
 		{
-			name:  "negativeThenPositive",
-			text:  `negctrl @ ctrl @ gphase(pi/2) q[0], q[1];`,
-			names: []string{"P"},
-			controls: []ir.Control{
-				{
-					Qubit:    0,
-					Negative: true,
+			name: "negativeThenPositive",
+			text: `negctrl @ ctrl @ gphase(pi/2) q[0], q[1];`,
+			want: want{
+				Names: []string{"P"},
+				Controls: []ir.Control{
+					{
+						Qubit:    0,
+						Negative: true,
+					},
 				},
 			},
 		},
 		{
-			name:  "positiveThenNegative",
-			text:  `ctrl @ negctrl @ gphase(pi/2) q[0], q[1];`,
-			names: []string{"X", "P", "X"},
-			controls: []ir.Control{
-				{
-					Qubit: 0,
+			name: "positiveThenNegative",
+			text: `ctrl @ negctrl @ gphase(pi/2) q[0], q[1];`,
+			want: want{
+				Names: []string{"X", "P", "X"},
+				Controls: []ir.Control{
+					{
+						Qubit: 0,
+					},
 				},
 			},
 		},
@@ -342,24 +368,28 @@ func TestNewLayout_gphase(t *testing.T) {
 				continue
 			}
 
-			if controls, err := gate.Controls(); err != nil || !reflect.DeepEqual(controls, c.controls) {
-				t.Errorf("%s: controls=%v, want=%v, error=%v", c.text, controls, c.controls, err)
+			if controls, err := gate.Controls(); err != nil || !reflect.DeepEqual(controls, c.want.Controls) {
+				t.Errorf("%s: controls=%v, want=%v, error=%v", c.text, controls, c.want.Controls, err)
 			}
 		}
 
-		if !slices.Equal(names, c.names) {
-			t.Errorf("%s: gates=%v, want=%v", c.text, names, c.names)
+		if !slices.Equal(names, c.want.Names) {
+			t.Errorf("%s: gates=%v, want=%v", c.text, names, c.want.Names)
 		}
 	}
 }
 
 func TestNewLayout_resolved(t *testing.T) {
+	type want struct {
+		Layers        int
+		ClassicalWire int
+		Phases        []string
+	}
+
 	cases := []struct {
-		name              string
-		circuit           *ir.Circuit
-		wantLayers        int
-		wantClassicalWire int
-		wantPhases        []string
+		name    string
+		circuit *ir.Circuit
+		want    want
 	}{
 		{
 			name: "resolvedCircuit",
@@ -402,9 +432,11 @@ func TestNewLayout_resolved(t *testing.T) {
 					},
 				},
 			},
-			wantLayers:        3,
-			wantClassicalWire: 2,
-			wantPhases:        []string{"gphase(0.5)"},
+			want: want{
+				Layers:        3,
+				ClassicalWire: 2,
+				Phases:        []string{"gphase(0.5)"},
+			},
 		},
 	}
 
@@ -415,17 +447,17 @@ func TestNewLayout_resolved(t *testing.T) {
 			continue
 		}
 
-		if len(layout.Layers) != c.wantLayers {
-			t.Errorf("%s: layers=%d, want=%d", c.name, len(layout.Layers), c.wantLayers)
+		if len(layout.Layers) != c.want.Layers {
+			t.Errorf("%s: layers=%d, want=%d", c.name, len(layout.Layers), c.want.Layers)
 			continue
 		}
 
-		if !layout.Layers[c.wantLayers-1].Wires[c.wantClassicalWire] {
-			t.Errorf("%s: missing classical wire %d", c.name, c.wantClassicalWire)
+		if !layout.Layers[c.want.Layers-1].Wires[c.want.ClassicalWire] {
+			t.Errorf("%s: missing classical wire %d", c.name, c.want.ClassicalWire)
 		}
 
-		if !slices.Equal(layout.GlobalPhases, c.wantPhases) {
-			t.Errorf("%s: phases=%v, want=%v", c.name, layout.GlobalPhases, c.wantPhases)
+		if !slices.Equal(layout.GlobalPhases, c.want.Phases) {
+			t.Errorf("%s: phases=%v, want=%v", c.name, layout.GlobalPhases, c.want.Phases)
 		}
 
 		if len(c.circuit.Ops[2].(*ir.Barrier).Qubits) != 0 || len(c.circuit.Ops) != 5 {
@@ -633,27 +665,35 @@ func TestNewLayout_invalidCircuit(t *testing.T) {
 }
 
 func TestNewLayout_nopAndUnaryPlus(t *testing.T) {
+	type want struct {
+		Wires int
+		Ops   int
+	}
+
 	cases := []struct {
 		name    string
 		prepare func(*ir.Circuit) (*ir.Circuit, error)
-		wires   int
-		want    int
+		want    want
 	}{
 		{
 			name: "structured",
 			prepare: func(circuit *ir.Circuit) (*ir.Circuit, error) {
 				return circuit, nil
 			},
-			wires: 3,
-			want:  1,
+			want: want{
+				Wires: 3,
+				Ops:   1,
+			},
 		},
 		{
 			name: "resolved",
 			prepare: func(circuit *ir.Circuit) (*ir.Circuit, error) {
 				return lowering.Lower(circuit)
 			},
-			wires: 3,
-			want:  1,
+			want: want{
+				Wires: 3,
+				Ops:   1,
+			},
 		},
 	}
 
@@ -680,12 +720,12 @@ func TestNewLayout_nopAndUnaryPlus(t *testing.T) {
 			continue
 		}
 
-		if len(layout.Wires) != c.wires {
-			t.Errorf("%s: wires=%d, want=%d", c.name, len(layout.Wires), c.wires)
+		if len(layout.Wires) != c.want.Wires {
+			t.Errorf("%s: wires=%d, want=%d", c.name, len(layout.Wires), c.want.Wires)
 		}
 
-		if len(layout.Ops()) != c.want {
-			t.Errorf("%s: operations=%d, want=%d", c.name, len(layout.Ops()), c.want)
+		if len(layout.Ops()) != c.want.Ops {
+			t.Errorf("%s: operations=%d, want=%d", c.name, len(layout.Ops()), c.want.Ops)
 		}
 
 		if _, err := svg.Render(layout, svg.DefaultConfig); err != nil {

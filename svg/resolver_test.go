@@ -12,71 +12,95 @@ import (
 )
 
 func TestNewLayout_declarationConversion(t *testing.T) {
+	type want struct {
+		Qubits int
+		Wires  int
+	}
+
 	cases := []struct {
-		name       string
-		decl       string
-		wantQubits int
-		wantWires  int
+		name string
+		decl string
+		want want
 	}{
 		{
-			name:       "signedWidth",
-			decl:       "const int[2] n = 5;",
-			wantQubits: 1,
-			wantWires:  2,
+			name: "signedWidth",
+			decl: "const int[2] n = 5;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
 		},
 		{
-			name:       "unsignedWidth",
-			decl:       "const uint[2] n = 5;",
-			wantQubits: 1,
-			wantWires:  2,
+			name: "unsignedWidth",
+			decl: "const uint[2] n = 5;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
 		},
 		{
-			name:       "signedExtension",
-			decl:       "const int[2] x = 3; const int n = x + 2;",
-			wantQubits: 1,
-			wantWires:  2,
+			name: "signedExtension",
+			decl: "const int[2] x = 3; const int n = x + 2;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
 		},
 		{
-			name:       "negativeWrap",
-			decl:       "const int[2] n = -3;",
-			wantQubits: 1,
-			wantWires:  2,
+			name: "negativeWrap",
+			decl: "const int[2] n = -3;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
 		},
 		{
-			name:       "integerFromFloat",
-			decl:       "const int n = 2.9;",
-			wantQubits: 2,
-			wantWires:  4,
+			name: "integerFromFloat",
+			decl: "const int n = 2.9;",
+			want: want{
+				Qubits: 2,
+				Wires:  4,
+			},
 		},
 		{
-			name:       "floatPrecision",
-			decl:       "const float[32] x = 16777217; const int n = x - 16777216 + 1;",
-			wantQubits: 1,
-			wantWires:  2,
+			name: "floatPrecision",
+			decl: "const float[32] x = 16777217; const int n = x - 16777216 + 1;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
 		},
 		{
-			name:       "anglePrecision",
-			decl:       "const angle[2] x = 0.9; const int n = x * 2;",
-			wantQubits: 3,
-			wantWires:  6,
+			name: "anglePrecision",
+			decl: "const angle[2] x = 0.9; const int n = x * 2;",
+			want: want{
+				Qubits: 3,
+				Wires:  6,
+			},
 		},
 		{
-			name:       "unusedBool",
-			decl:       "bool flag = 1; const int n = 1;",
-			wantQubits: 1,
-			wantWires:  2,
+			name: "unusedBool",
+			decl: "bool flag = 1; const int n = 1;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
 		},
 		{
-			name:       "variableWidth",
-			decl:       "const int w = 2; int[w] n = 5;",
-			wantQubits: 1,
-			wantWires:  2,
+			name: "variableWidth",
+			decl: "const int w = 2; int[w] n = 5;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
 		},
 		{
-			name:       "fullWidth",
-			decl:       "const int[64] n = 3;",
-			wantQubits: 3,
-			wantWires:  6,
+			name: "fullWidth",
+			decl: "const int[64] n = 3;",
+			want: want{
+				Qubits: 3,
+				Wires:  6,
+			},
 		},
 	}
 
@@ -93,8 +117,8 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 			continue
 		}
 
-		if got := len(result.Qubits["q"]); got != c.wantQubits {
-			t.Errorf("%s: execution qubits=%d, want=%d", c.name, got, c.wantQubits)
+		if got := len(result.Qubits["q"]); got != c.want.Qubits {
+			t.Errorf("%s: execution qubits=%d, want=%d", c.name, got, c.want.Qubits)
 		}
 
 		lowered, err := lowering.Lower(circuit)
@@ -113,8 +137,8 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 				continue
 			}
 
-			if got := len(layout.Wires); got != c.wantWires {
-				t.Errorf("%s: %s wires=%d, want=%d", c.name, name, got, c.wantWires)
+			if got := len(layout.Wires); got != c.want.Wires {
+				t.Errorf("%s: %s wires=%d, want=%d", c.name, name, got, c.want.Wires)
 			}
 		}
 	}

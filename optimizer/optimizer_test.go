@@ -81,12 +81,16 @@ func TestOptimize_invalid(t *testing.T) {
 }
 
 func TestOptimizeWith(t *testing.T) {
+	type want struct {
+		Changed bool
+		Version string
+		Err     string
+	}
+
 	cases := []struct {
-		name        string
-		funcs       []optimizer.OptimizeFunc
-		want        bool
-		wantVersion string
-		wantErr     string
+		name  string
+		funcs []optimizer.OptimizeFunc
+		want  want
 	}{
 		{
 			name: "errorStopsPasses",
@@ -99,7 +103,9 @@ func TestOptimizeWith(t *testing.T) {
 					return true, nil
 				},
 			},
-			wantErr: "test failure",
+			want: want{
+				Err: "test failure",
+			},
 		},
 		{
 			name: "empty",
@@ -116,8 +122,10 @@ func TestOptimizeWith(t *testing.T) {
 					return false, nil
 				},
 			},
-			want:        true,
-			wantVersion: "AB",
+			want: want{
+				Changed: true,
+				Version: "AB",
+			},
 		},
 	}
 
@@ -125,12 +133,12 @@ func TestOptimizeWith(t *testing.T) {
 		circuit := &ir.Circuit{}
 
 		got, err := optimizer.OptimizeWith(circuit, c.funcs)
-		if c.wantErr == "" && err != nil || c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)) {
-			t.Errorf("%s: err=%v, want=%s", c.name, err, c.wantErr)
+		if c.want.Err == "" && err != nil || c.want.Err != "" && (err == nil || !strings.Contains(err.Error(), c.want.Err)) {
+			t.Errorf("%s: err=%v, want=%s", c.name, err, c.want.Err)
 		}
 
-		if got != c.want || circuit.Version != c.wantVersion {
-			t.Errorf("%s: got=%v/%s, want=%v/%s", c.name, got, circuit.Version, c.want, c.wantVersion)
+		if got != c.want.Changed || circuit.Version != c.want.Version {
+			t.Errorf("%s: got=%v/%s, want=%v/%s", c.name, got, circuit.Version, c.want.Changed, c.want.Version)
 		}
 	}
 }
