@@ -11,7 +11,7 @@ import (
 	"github.com/itsubaki/qasm/optimizer"
 )
 
-func TestCancelStaticCalls(t *testing.T) {
+func TestOptimize_cancelStaticCalls(t *testing.T) {
 	cases := []struct {
 		name   string
 		source string

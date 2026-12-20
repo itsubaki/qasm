@@ -7,7 +7,7 @@ import (
 	"github.com/itsubaki/qasm/value"
 )
 
-func TestValueBitAnd(t *testing.T) {
+func TestValue_BitAnd(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -95,7 +95,7 @@ func TestValueBitAnd(t *testing.T) {
 	}
 }
 
-func TestValueBitAnd_invalid(t *testing.T) {
+func TestValue_BitAnd_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -146,7 +146,7 @@ func TestValueBitAnd_invalid(t *testing.T) {
 	}
 }
 
-func TestValueBitOr(t *testing.T) {
+func TestValue_BitOr(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -234,7 +234,7 @@ func TestValueBitOr(t *testing.T) {
 	}
 }
 
-func TestValueBitOr_invalid(t *testing.T) {
+func TestValue_BitOr_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -285,7 +285,7 @@ func TestValueBitOr_invalid(t *testing.T) {
 	}
 }
 
-func TestValueBitXor(t *testing.T) {
+func TestValue_BitXor(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -373,7 +373,7 @@ func TestValueBitXor(t *testing.T) {
 	}
 }
 
-func TestValueBitXor_invalid(t *testing.T) {
+func TestValue_BitXor_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -424,7 +424,7 @@ func TestValueBitXor_invalid(t *testing.T) {
 	}
 }
 
-func TestValueShiftLeft(t *testing.T) {
+func TestValue_ShiftLeft(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -530,7 +530,7 @@ func TestValueShiftLeft(t *testing.T) {
 	}
 }
 
-func TestValueShiftLeft_invalid(t *testing.T) {
+func TestValue_ShiftLeft_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -576,7 +576,7 @@ func TestValueShiftLeft_invalid(t *testing.T) {
 	}
 }
 
-func TestValueShiftRight(t *testing.T) {
+func TestValue_ShiftRight(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -688,7 +688,7 @@ func TestValueShiftRight(t *testing.T) {
 	}
 }
 
-func TestValueShiftRight_invalid(t *testing.T) {
+func TestValue_ShiftRight_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any

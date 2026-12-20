@@ -457,7 +457,7 @@ func TestSession_invalidCircuit(t *testing.T) {
 	}
 }
 
-func TestResultIndex(t *testing.T) {
+func TestExecute_resultIndex(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
@@ -510,7 +510,7 @@ func TestResultIndex(t *testing.T) {
 	}
 }
 
-func TestResultIndex_resolved(t *testing.T) {
+func TestExecute_resultIndexResolved(t *testing.T) {
 	type want struct {
 		Index  [][]int
 		States []string

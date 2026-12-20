@@ -96,7 +96,7 @@ func TestParse_invalid(t *testing.T) {
 	}
 }
 
-func TestParser_invalidLexicalInput(t *testing.T) {
+func TestParse_invalidLexicalInput(t *testing.T) {
 	cases := []struct {
 		name  string
 		parse func(string) error

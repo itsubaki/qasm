@@ -548,7 +548,7 @@ func TestFormat_invalid(t *testing.T) {
 	}
 }
 
-func TestFormatterFormat(t *testing.T) {
+func TestFormatter_Format(t *testing.T) {
 	cases := []struct {
 		name string
 		text string

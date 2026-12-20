@@ -189,7 +189,7 @@ func TestPromote_invalid(t *testing.T) {
 	}
 }
 
-func TestValueAdd(t *testing.T) {
+func TestValue_Add(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -237,7 +237,7 @@ func TestValueAdd(t *testing.T) {
 	}
 }
 
-func TestValueAdd_invalid(t *testing.T) {
+func TestValue_Add_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -265,7 +265,7 @@ func TestValueAdd_invalid(t *testing.T) {
 	}
 }
 
-func TestValueSub(t *testing.T) {
+func TestValue_Sub(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -313,7 +313,7 @@ func TestValueSub(t *testing.T) {
 	}
 }
 
-func TestValueSub_invalid(t *testing.T) {
+func TestValue_Sub_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -341,7 +341,7 @@ func TestValueSub_invalid(t *testing.T) {
 	}
 }
 
-func TestValueMul(t *testing.T) {
+func TestValue_Mul(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -389,7 +389,7 @@ func TestValueMul(t *testing.T) {
 	}
 }
 
-func TestValueMul_invalid(t *testing.T) {
+func TestValue_Mul_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -417,7 +417,7 @@ func TestValueMul_invalid(t *testing.T) {
 	}
 }
 
-func TestValueDiv(t *testing.T) {
+func TestValue_Div(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -496,7 +496,7 @@ func TestValueDiv(t *testing.T) {
 	}
 }
 
-func TestValueDiv_invalid(t *testing.T) {
+func TestValue_Div_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -554,7 +554,7 @@ func TestValueDiv_invalid(t *testing.T) {
 	}
 }
 
-func TestValueMod(t *testing.T) {
+func TestValue_Mod(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -596,7 +596,7 @@ func TestValueMod(t *testing.T) {
 	}
 }
 
-func TestValueMod_invalid(t *testing.T) {
+func TestValue_Mod_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -654,7 +654,7 @@ func TestValueMod_invalid(t *testing.T) {
 	}
 }
 
-func TestValuePow(t *testing.T) {
+func TestValue_Pow(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -696,7 +696,7 @@ func TestValuePow(t *testing.T) {
 	}
 }
 
-func TestValuePow_invalid(t *testing.T) {
+func TestValue_Pow_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -724,7 +724,7 @@ func TestValuePow_invalid(t *testing.T) {
 	}
 }
 
-func TestValueEq(t *testing.T) {
+func TestValue_Eq(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -754,7 +754,7 @@ func TestValueEq(t *testing.T) {
 	}
 }
 
-func TestValueEq_invalid(t *testing.T) {
+func TestValue_Eq_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -777,7 +777,7 @@ func TestValueEq_invalid(t *testing.T) {
 	}
 }
 
-func TestValueNotEq(t *testing.T) {
+func TestValue_NotEq(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -831,7 +831,7 @@ func TestValueNotEq(t *testing.T) {
 	}
 }
 
-func TestValueNotEq_invalid(t *testing.T) {
+func TestValue_NotEq_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -854,7 +854,7 @@ func TestValueNotEq_invalid(t *testing.T) {
 	}
 }
 
-func TestValueLessThan(t *testing.T) {
+func TestValue_LessThan(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -914,7 +914,7 @@ func TestValueLessThan(t *testing.T) {
 	}
 }
 
-func TestValueLessThan_invalid(t *testing.T) {
+func TestValue_LessThan_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -942,7 +942,7 @@ func TestValueLessThan_invalid(t *testing.T) {
 	}
 }
 
-func TestValueLessThanOrEqual(t *testing.T) {
+func TestValue_LessThanOrEqual(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -1002,7 +1002,7 @@ func TestValueLessThanOrEqual(t *testing.T) {
 	}
 }
 
-func TestValueLessThanOrEqual_invalid(t *testing.T) {
+func TestValue_LessThanOrEqual_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -1030,7 +1030,7 @@ func TestValueLessThanOrEqual_invalid(t *testing.T) {
 	}
 }
 
-func TestValueGreaterThan(t *testing.T) {
+func TestValue_GreaterThan(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -1088,7 +1088,7 @@ func TestValueGreaterThan(t *testing.T) {
 	}
 }
 
-func TestValueGreaterThan_invalid(t *testing.T) {
+func TestValue_GreaterThan_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -1116,7 +1116,7 @@ func TestValueGreaterThan_invalid(t *testing.T) {
 	}
 }
 
-func TestValueGreaterThanOrEqual(t *testing.T) {
+func TestValue_GreaterThanOrEqual(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -1176,7 +1176,7 @@ func TestValueGreaterThanOrEqual(t *testing.T) {
 	}
 }
 
-func TestValueGreaterThanOrEqual_invalid(t *testing.T) {
+func TestValue_GreaterThanOrEqual_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -1204,7 +1204,7 @@ func TestValueGreaterThanOrEqual_invalid(t *testing.T) {
 	}
 }
 
-func TestValueInt(t *testing.T) {
+func TestValue_Int(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1240,7 +1240,7 @@ func TestValueInt(t *testing.T) {
 	}
 }
 
-func TestValueInt_invalid(t *testing.T) {
+func TestValue_Int_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1263,7 +1263,7 @@ func TestValueInt_invalid(t *testing.T) {
 	}
 }
 
-func TestValueInt64(t *testing.T) {
+func TestValue_Int64(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1299,7 +1299,7 @@ func TestValueInt64(t *testing.T) {
 	}
 }
 
-func TestValueInt64_invalid(t *testing.T) {
+func TestValue_Int64_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1322,7 +1322,7 @@ func TestValueInt64_invalid(t *testing.T) {
 	}
 }
 
-func TestValueUInt(t *testing.T) {
+func TestValue_UInt(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1358,7 +1358,7 @@ func TestValueUInt(t *testing.T) {
 	}
 }
 
-func TestValueUInt_invalid(t *testing.T) {
+func TestValue_UInt_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1381,7 +1381,7 @@ func TestValueUInt_invalid(t *testing.T) {
 	}
 }
 
-func TestValueFloat64(t *testing.T) {
+func TestValue_Float64(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1422,7 +1422,7 @@ func TestValueFloat64(t *testing.T) {
 	}
 }
 
-func TestValueFloat64_invalid(t *testing.T) {
+func TestValue_Float64_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1445,7 +1445,7 @@ func TestValueFloat64_invalid(t *testing.T) {
 	}
 }
 
-func TestValueNegative(t *testing.T) {
+func TestValue_Negative(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1481,7 +1481,7 @@ func TestValueNegative(t *testing.T) {
 	}
 }
 
-func TestValueNegative_invalid(t *testing.T) {
+func TestValue_Negative_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1504,7 +1504,7 @@ func TestValueNegative_invalid(t *testing.T) {
 	}
 }
 
-func TestValueBitNot(t *testing.T) {
+func TestValue_BitNot(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1560,7 +1560,7 @@ func TestValueBitNot(t *testing.T) {
 	}
 }
 
-func TestValueBitNot_invalid(t *testing.T) {
+func TestValue_BitNot_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1579,7 +1579,7 @@ func TestValueBitNot_invalid(t *testing.T) {
 	}
 }
 
-func TestValueBoolNot(t *testing.T) {
+func TestValue_BoolNot(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1605,7 +1605,7 @@ func TestValueBoolNot(t *testing.T) {
 	}
 }
 
-func TestValueBoolNot_invalid(t *testing.T) {
+func TestValue_BoolNot_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1636,7 +1636,7 @@ func TestValueBoolNot_invalid(t *testing.T) {
 	}
 }
 
-func TestValuePositive(t *testing.T) {
+func TestValue_Positive(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1682,7 +1682,7 @@ func TestValuePositive(t *testing.T) {
 	}
 }
 
-func TestValuePositive_invalid(t *testing.T) {
+func TestValue_Positive_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
