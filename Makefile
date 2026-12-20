@@ -58,3 +58,8 @@ svg:
 	go run main.go -svg --theme cyber < testdata/svg/negctrl.qasm               > testdata/svg/negctrl.svg
 	go run main.go -svg --theme cyber < testdata/svg/quantum_teleportation.qasm > testdata/svg/quantum_teleportation.svg
 	go run main.go -svg --theme cyber < testdata/svg/shor15.qasm                > testdata/svg/shor15.svg
+
+emit:
+	go run main.go -emit -optimize        < testdata/emit.qasm
+	go run main.go -emit -lower           < testdata/emit.qasm
+	go run main.go -emit -optimize -lower < testdata/emit.qasm
