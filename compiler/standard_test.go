@@ -20,7 +20,6 @@ func TestCompile_standardGates(t *testing.T) {
 		},
 		{
 			name: "standard library with modified gates",
-
 			text: `
 				OPENQASM 3;
 				include "stdgates.inc";
