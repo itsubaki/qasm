@@ -116,7 +116,6 @@ func (e *emitter) define(g *ir.Gate) (string, error) {
 	}
 
 	body.WriteString("}\n")
-
 	key := g.Name + " " + body.String()
 	if name, ok := e.gates[key]; ok {
 		return name, nil
