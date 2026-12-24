@@ -108,7 +108,6 @@ func main() {
 
 		config := renderer.DefaultConfig
 		config.Theme = renderer.Switch(strings.ToLower(theme))
-
 		diagram, err := renderer.SVG(circuit, config)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -125,7 +124,7 @@ func main() {
 			os.Exit(1)
 		}
 
-		circuit, err = prepare(circuit, optimize, lower)
+		circuit, err = transpile(circuit, optimize, lower)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -168,14 +167,16 @@ func compile(filepath string) (*ir.Circuit, error) {
 	return compiler.Compile(text)
 }
 
-func prepare(circuit *ir.Circuit, optimize, lower bool) (*ir.Circuit, error) {
+func transpile(circuit *ir.Circuit, optimize, lower bool) (*ir.Circuit, error) {
 	var passes []transpiler.Pass
 	if optimize {
 		passes = append(passes, optimizer.Optimize)
 	}
+
 	if lower {
 		passes = append(passes, loweringPass())
 	}
+
 	if optimize && lower {
 		passes = append(passes, optimizer.Optimize)
 	}

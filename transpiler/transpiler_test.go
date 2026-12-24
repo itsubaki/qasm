@@ -21,6 +21,7 @@ func ExampleTranspile() {
 		c.Ops = append(c.Ops, &ir.Reset{
 			Qubits: []ir.Qubit{0},
 		})
+
 		return c, nil
 	}
 
@@ -46,6 +47,7 @@ func TestTranspile(t *testing.T) {
 		out.Ops = append(out.Ops, &ir.Reset{
 			Qubits: []ir.Qubit{0},
 		})
+
 		return out, nil
 	}
 
@@ -58,6 +60,7 @@ func TestTranspile(t *testing.T) {
 		out.Ops = append(out.Ops, &ir.Barrier{
 			Qubits: []ir.Qubit{0},
 		})
+
 		return out, nil
 	}
 
@@ -92,7 +95,9 @@ func TestTranspile(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			input := &ir.Circuit{
 				Qubits: []ir.Wire{
-					{Name: "q"},
+					{
+						Name: "q",
+					},
 				},
 			}
 
@@ -122,6 +127,7 @@ func TestTranspile_passError(t *testing.T) {
 	fail := func(*ir.Circuit) (*ir.Circuit, error) {
 		return nil, want
 	}
+
 	unreachable := func(c *ir.Circuit) (*ir.Circuit, error) {
 		t.Error("Transpile continued after a pass failed")
 		return c, nil

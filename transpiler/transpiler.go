@@ -15,15 +15,16 @@ type Pass func(*ir.Circuit) (*ir.Circuit, error)
 func Transpile(circuit *ir.Circuit, passes ...Pass) (*ir.Circuit, error) {
 	for i, pass := range passes {
 		if pass == nil {
-			return nil, fmt.Errorf("transpiler: nil pass at index %d", i)
+			return nil, fmt.Errorf("nil pass at index %d", i)
 		}
 
 		next, err := pass(circuit)
 		if err != nil {
-			return nil, fmt.Errorf("transpiler pass[%d]: %w", i, err)
+			return nil, fmt.Errorf("pass[%d]: %w", i, err)
 		}
+
 		if next == nil {
-			return nil, fmt.Errorf("transpiler pass[%d] returned a nil circuit", i)
+			return nil, fmt.Errorf("pass[%d] returned a nil circuit", i)
 		}
 
 		circuit = next
