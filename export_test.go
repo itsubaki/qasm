@@ -1,6 +1,7 @@
 package main
 
 var (
-	RunREPL = repl
-	Prepare = prepare
+	RunREPL      = repl
+	Transpile    = transpile
+	LoweringPass = loweringPass
 )
