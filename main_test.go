@@ -175,3 +175,47 @@ func TestPrepare_dynamic(t *testing.T) {
 		})
 	}
 }
+
+func TestLoweringPass(t *testing.T) {
+	cases := []struct {
+		name    string
+		options []lowering.Option
+		want    error
+	}{
+		{
+			name:    "missing input",
+			options: nil,
+			want:    lowering.ErrNotStatic,
+		},
+		{
+			name: "resolve input",
+			options: []lowering.Option{
+				lowering.WithInputs(map[string]any{"theta": 1.0}),
+			},
+			want: nil,
+		},
+		{
+			name: "apply step limit after supplying input",
+			options: []lowering.Option{
+				lowering.WithInputs(map[string]any{"theta": 1.0}),
+				lowering.WithMaxSteps(1),
+			},
+			want: lowering.ErrStepLimit,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			circuit, err := compiler.Compile("input float theta; qubit q; U(theta, 0, 0) q;")
+			if err != nil {
+				t.Fatalf("compiler.Compile: %v", err)
+			}
+
+			pass := qasm.LoweringPass(c.options...)
+			_, err = pass(circuit)
+			if !errors.Is(err, c.want) {
+				t.Errorf("LoweringPass error = %v, want %v", err, c.want)
+			}
+		})
+	}
+}

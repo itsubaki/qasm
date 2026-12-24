@@ -23,6 +23,7 @@ import (
 	"github.com/itsubaki/qasm/parser"
 	"github.com/itsubaki/qasm/scan"
 	renderer "github.com/itsubaki/qasm/svg"
+	"github.com/itsubaki/qasm/transpiler"
 )
 
 func main() {
@@ -168,28 +169,24 @@ func compile(filepath string) (*ir.Circuit, error) {
 }
 
 func prepare(circuit *ir.Circuit, optimize, lower bool) (*ir.Circuit, error) {
-	var err error
+	var passes []transpiler.Pass
 	if optimize {
-		circuit, err = optimizer.Optimize(circuit)
-		if err != nil {
-			return nil, err
-		}
+		passes = append(passes, optimizer.Optimize)
+	}
+	if lower {
+		passes = append(passes, loweringPass())
+	}
+	if optimize && lower {
+		passes = append(passes, optimizer.Optimize)
 	}
 
-	if !lower {
-		return circuit, nil
-	}
+	return transpiler.Transpile(circuit, passes...)
+}
 
-	circuit, err = lowering.Lower(circuit)
-	if err != nil {
-		return nil, err
+func loweringPass(options ...lowering.Option) transpiler.Pass {
+	return func(circuit *ir.Circuit) (*ir.Circuit, error) {
+		return lowering.Lower(circuit, options...)
 	}
-
-	if optimize {
-		return optimizer.Optimize(circuit)
-	}
-
-	return circuit, nil
 }
 
 func read(filepath string) (string, error) {
