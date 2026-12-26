@@ -1,7 +1,8 @@
 SHELL := /bin/bash
 
+.PHONY: test
 test:
-	go test -v -cover $(shell go list ./... | grep -v /cmd | grep -v /gen | grep -v -E "qasm$$") -v -coverprofile=coverage.txt -covermode=atomic
+	go test -v -coverprofile=coverage.txt -covermode=atomic $(shell go list ./... | grep -v /gen/)
 	go tool cover -html=coverage.txt -o coverage.html
 
 .PHONY: doc

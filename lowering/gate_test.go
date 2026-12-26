@@ -240,7 +240,7 @@ func TestLower_mixedGatePhase(t *testing.T) {
 	}
 
 	for i, amplitude := range got.Q.Amplitude() {
-		if cmplx.Abs(amplitude-want[i]) > 1e-10 {
+		if diff := cmplx.Abs(amplitude - want[i]); math.IsNaN(diff) || diff > 1e-10 {
 			t.Errorf("amplitude[%d]=%v, want=%v", i, amplitude, want[i])
 		}
 	}

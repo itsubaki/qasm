@@ -145,7 +145,7 @@ func TestSession_Execute_snapshot(t *testing.T) {
 		t.Errorf("amplitudes length=%d, want=%d", len(got), len(want.Amplitudes))
 	} else {
 		for i, v := range want.Amplitudes {
-			if cmplx.Abs(got[i]-v) > 1e-8 {
+			if diff := cmplx.Abs(got[i] - v); math.IsNaN(diff) || diff > 1e-8 {
 				t.Errorf("amplitude[%d]=%v, want=%v", i, got[i], v)
 			}
 		}
@@ -284,7 +284,7 @@ func TestSession_Execute_rollbackOnError(t *testing.T) {
 				t.Errorf("amplitudes length=%d, want=%d", len(got), len(c.want.Amplitudes))
 			} else {
 				for i, v := range c.want.Amplitudes {
-					if cmplx.Abs(got[i]-v) > 1e-8 {
+					if diff := cmplx.Abs(got[i] - v); math.IsNaN(diff) || diff > 1e-8 {
 						t.Errorf("amplitude[%d]=%v, want=%v", i, got[i], v)
 					}
 				}
@@ -315,7 +315,7 @@ func TestSession_Execute_rollbackOnError(t *testing.T) {
 				t.Errorf("amplitudes length=%d, want=%d", len(got), len(c.want.RecoveredAmplitudes))
 			} else {
 				for i, v := range c.want.RecoveredAmplitudes {
-					if cmplx.Abs(got[i]-v) > 1e-8 {
+					if diff := cmplx.Abs(got[i] - v); math.IsNaN(diff) || diff > 1e-8 {
 						t.Errorf("amplitude[%d]=%v, want=%v", i, got[i], v)
 					}
 				}

@@ -1668,7 +1668,7 @@ func TestExecute_resolved(t *testing.T) {
 			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.want.Amplitudes))
 		} else {
 			for i, v := range c.want.Amplitudes {
-				if cmplx.Abs(got[i]-v) > 1e-8 {
+				if diff := cmplx.Abs(got[i] - v); math.IsNaN(diff) || diff > 1e-8 {
 					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
 				}
 			}
@@ -1735,7 +1735,7 @@ func TestExecute_reusable(t *testing.T) {
 			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(first.Q.Amplitude()))
 		} else {
 			for i, v := range first.Q.Amplitude() {
-				if cmplx.Abs(got[i]-v) > 1e-8 {
+				if diff := cmplx.Abs(got[i] - v); math.IsNaN(diff) || diff > 1e-8 {
 					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
 				}
 			}
@@ -1744,6 +1744,60 @@ func TestExecute_reusable(t *testing.T) {
 		if !reflect.DeepEqual(first.Variables, second.Variables) || !reflect.DeepEqual(first.Clbits, second.Clbits) {
 			t.Errorf("%s: executions did not produce matching classical values", c.name)
 		}
+	}
+}
+
+func TestExecute_independentResults(t *testing.T) {
+	circuit, err := compiler.Compile(`
+		qubit q;
+		bit[2] b = "10";
+		array[int, 2] a = {1, 2};
+	`)
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+
+	first, err := executor.Execute(circuit)
+	if err != nil {
+		t.Fatalf("first Execute: %v", err)
+	}
+
+	second, err := executor.Execute(circuit)
+	if err != nil {
+		t.Fatalf("second Execute: %v", err)
+	}
+
+	array, ok := first.Variables["a"].([]any)
+	if !ok || !reflect.DeepEqual(array, []any{int64(1), int64(2)}) {
+		t.Fatalf("first array=%#v, want [1 2]", first.Variables["a"])
+	}
+
+	if got := first.Clbits["b"]; !slices.Equal(got, []bool{true, false}) {
+		t.Fatalf("first register=%v, want [true false]", got)
+	}
+
+	if got := first.Q.Amplitude(); !slices.Equal(got, []complex128{1, 0}) {
+		t.Fatalf("first amplitudes=%v, want [1 0]", got)
+	}
+
+	array[0] = int64(9)
+	first.Clbits["b"][0] = false
+	first.Q.X(0)
+
+	if got := first.Q.Amplitude(); !slices.Equal(got, []complex128{0, 1}) {
+		t.Fatalf("first amplitudes after X=%v, want [0 1]", got)
+	}
+
+	if got := second.Variables["a"]; !reflect.DeepEqual(got, []any{int64(1), int64(2)}) {
+		t.Errorf("changing first array affected second: got=%#v, want [1 2]", got)
+	}
+
+	if got := second.Clbits["b"]; !slices.Equal(got, []bool{true, false}) {
+		t.Errorf("changing first register affected second: got=%v, want [true false]", got)
+	}
+
+	if got := second.Q.Amplitude(); !slices.Equal(got, []complex128{1, 0}) {
+		t.Errorf("applying X to first result affected second: got=%v, want [1 0]", got)
 	}
 }
 
@@ -1783,7 +1837,7 @@ func TestExecute_hardwareQubits(t *testing.T) {
 		t.Errorf("amplitudes length=%d, want=%d", len(got), len(want.Amplitudes))
 	} else {
 		for i, v := range want.Amplitudes {
-			if cmplx.Abs(got[i]-v) > 1e-8 {
+			if diff := cmplx.Abs(got[i] - v); math.IsNaN(diff) || diff > 1e-8 {
 				t.Errorf("amplitude[%d]=%v, want=%v", i, got[i], v)
 			}
 		}
@@ -2292,57 +2346,80 @@ func TestExecute_variables(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
-		want string
+		want map[string]any
 	}{
 		{
 			name: "integerConstant",
 			text: "const int a = 42;",
-			want: "map[a:42]",
+			want: map[string]any{
+				"a": int64(42),
+			},
 		},
 		{
 			name: "unsignedProduct",
 			text: "const uint N = 3 * 5;",
-			want: "map[N:15]",
+			want: map[string]any{
+				"N": uint(15),
+			},
 		},
 		{
 			name: "floatArithmetic",
 			text: "int a = 42; float b = float(a); float c = b + 0.1;",
-			want: "map[a:42 b:42 c:42.1]",
+			want: map[string]any{
+				"a": int64(42),
+				"b": float64(42),
+				"c": float64(42.1),
+			},
 		},
 		{
 			name: "castExpression",
 			text: "int a = 42; float b = float(a+0.1);",
-			want: "map[a:42 b:42.1]",
+			want: map[string]any{
+				"a": int64(42),
+				"b": float64(42.1),
+			},
 		},
 		{
 			name: "intIdentity",
 			text: "int a = int(42);",
-			want: "map[a:42]",
+			want: map[string]any{
+				"a": int64(42),
+			},
 		},
 		{
 			name: "truncateToInt",
 			text: "int a = int(42.123);",
-			want: "map[a:42]",
+			want: map[string]any{
+				"a": int64(42),
+			},
 		},
 		{
 			name: "unsignedInteger",
 			text: "uint a = uint(42);",
-			want: "map[a:42]",
+			want: map[string]any{
+				"a": uint(42),
+			},
 		},
 		{
 			name: "truncateToUint",
 			text: "uint a = uint(42.123);",
-			want: "map[a:42]",
+			want: map[string]any{
+				"a": uint(42),
+			},
 		},
 		{
 			name: "int32Declaration",
 			text: "int[32] a = 42;",
-			want: "map[a:42]",
+			want: map[string]any{
+				"a": int64(42),
+			},
 		},
 		{
 			name: "int64Declaration",
 			text: "int[64] a = 42;",
-			want: "map[a:42]",
+			want: map[string]any{
+				"a": int64(42),
+			},
 		},
 		{
 			name: "countIterations",
@@ -2352,7 +2429,9 @@ func TestExecute_variables(t *testing.T) {
 					a = a + 1;
 				}
 			`,
-			want: "map[a:10]",
+			want: map[string]any{
+				"a": int64(10),
+			},
 		},
 		{
 			name: "sumIndices",
@@ -2362,7 +2441,9 @@ func TestExecute_variables(t *testing.T) {
 					a = a + i;
 				}
 			`,
-			want: "map[a:45]",
+			want: map[string]any{
+				"a": int64(45),
+			},
 		},
 		{
 			name: "computedStart",
@@ -2372,7 +2453,9 @@ func TestExecute_variables(t *testing.T) {
 					a = a + i;
 				}
 			`,
-			want: "map[a:45]",
+			want: map[string]any{
+				"a": int64(45),
+			},
 		},
 		{
 			name: "computedEnd",
@@ -2383,7 +2466,10 @@ func TestExecute_variables(t *testing.T) {
 					a = a + i;
 				}
 			`,
-			want: "map[R:10 a:45]",
+			want: map[string]any{
+				"R": int64(10),
+				"a": int64(45),
+			},
 		},
 		{
 			name: "forBreak",
@@ -2397,7 +2483,9 @@ func TestExecute_variables(t *testing.T) {
 					a = a + 1;
 				}
 			`,
-			want: "map[a:11]",
+			want: map[string]any{
+				"a": int64(11),
+			},
 		},
 		{
 			name: "forContinue",
@@ -2411,7 +2499,9 @@ func TestExecute_variables(t *testing.T) {
 					a = a + 1;
 				}
 			`,
-			want: "map[a:15]",
+			want: map[string]any{
+				"a": int64(15),
+			},
 		},
 		{
 			name: "whileCondition",
@@ -2421,7 +2511,9 @@ func TestExecute_variables(t *testing.T) {
 					a = a + 1;
 				}
 			`,
-			want: "map[a:10]",
+			want: map[string]any{
+				"a": int64(10),
+			},
 		},
 		{
 			name: "whileBreak",
@@ -2435,7 +2527,9 @@ func TestExecute_variables(t *testing.T) {
 					a = a + 10;
 				}
 			`,
-			want: "map[a:12]",
+			want: map[string]any{
+				"a": int64(12),
+			},
 		},
 		{
 			name: "whileContinue",
@@ -2449,7 +2543,9 @@ func TestExecute_variables(t *testing.T) {
 					a = a + 10;
 				}
 			`,
-			want: "map[a:108]",
+			want: map[string]any{
+				"a": int64(108),
+			},
 		},
 		{
 			name: "nestedBreak",
@@ -2465,7 +2561,9 @@ func TestExecute_variables(t *testing.T) {
 					a = a + 100;
 				}
 			`,
-			want: "map[a:101]",
+			want: map[string]any{
+				"a": int64(101),
+			},
 		},
 		{
 			name: "nestedContinue",
@@ -2481,7 +2579,9 @@ func TestExecute_variables(t *testing.T) {
 					a = a + 100;
 				}
 			`,
-			want: "map[a:101]",
+			want: map[string]any{
+				"a": int64(101),
+			},
 		},
 		{
 			name: "matchingCase",
@@ -2497,7 +2597,10 @@ func TestExecute_variables(t *testing.T) {
 					}
 				}
 			`,
-			want: "map[a:15 b:15]",
+			want: map[string]any{
+				"a": int64(15),
+				"b": int64(15),
+			},
 		},
 		{
 			name: "defaultCase",
@@ -2513,7 +2616,10 @@ func TestExecute_variables(t *testing.T) {
 					}
 				}
 			`,
-			want: "map[a:20 b:-1]",
+			want: map[string]any{
+				"a": int64(20),
+				"b": int64(-1),
+			},
 		},
 		{
 			name: "multipleCases",
@@ -2529,7 +2635,10 @@ func TestExecute_variables(t *testing.T) {
 					}
 				}
 			`,
-			want: "map[a:20 b:-1]",
+			want: map[string]any{
+				"a": int64(20),
+				"b": int64(-1),
+			},
 		},
 		{
 			name: "emptySwitch",
@@ -2538,7 +2647,10 @@ func TestExecute_variables(t *testing.T) {
 				int b = 0;
 				switch (a) { }
 			`,
-			want: "map[a:20 b:0]",
+			want: map[string]any{
+				"a": int64(20),
+				"b": int64(0),
+			},
 		},
 	}
 
@@ -2555,38 +2667,62 @@ func TestExecute_variables(t *testing.T) {
 			continue
 		}
 
-		if fmt.Sprintf("%v", result.Variables) != c.want {
-			t.Errorf("%s: got=%v, want=%v", c.name, result.Variables, c.want)
+		if !reflect.DeepEqual(result.Variables, c.want) {
+			t.Errorf("%s: got=%#v, want=%#v", c.name, result.Variables, c.want)
 		}
 	}
 }
 
 func TestExecute_gateCallStatement(t *testing.T) {
+	type want struct {
+		Bits      string
+		Amplitude complex128
+	}
+
+	// First column of exp(0.075i) sqrt(U†) for U(0.3, 1.1, 2.7).
+	// For a 2x2 matrix A, sqrt(A) = (A + sqrt(det A) I) / sqrt(tr A + 2 sqrt(det A)).
+	const (
+		inverseRoot0 = 0.9957523055495987 + 0.004020486281413882i
+		inverseRoot1 = 0.09051163420214296 - 0.016395906707993443i
+	)
+
 	cases := []struct {
 		name string
 		text string
-		want []string
+		want []want
 	}{
 		{
 			name: "pauliX",
 			text: "qubit q; U(pi, 0, pi) q; gphase(-pi/2);",
-			want: []string{
-				"[1] ( 1.0000 0.0000i): 1.0000",
+			want: []want{
+				{
+					Bits:      "1",
+					Amplitude: 1,
+				},
 			},
 		},
 		{
 			name: "hadamard",
 			text: `qubit q; U(pi/2, 0, pi) q; gphase(-pi/4);`,
-			want: []string{
-				"[0] ( 0.7071 0.0000i): 0.5000",
-				"[1] ( 0.7071 0.0000i): 0.5000",
+			want: []want{
+				{
+					Bits:      "0",
+					Amplitude: 1 / math.Sqrt2,
+				},
+				{
+					Bits:      "1",
+					Amplitude: 1 / math.Sqrt2,
+				},
 			},
 		},
 		{
 			name: "globalPhase",
 			text: `qubit q; gphase(-π/2);`,
-			want: []string{
-				"[0] ( 0.0000-1.0000i): 1.0000",
+			want: []want{
+				{
+					Bits:      "0",
+					Amplitude: -1i,
+				},
 			},
 		},
 		{
@@ -2598,9 +2734,15 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				ctrl @ U(pi, 0, pi) q[0], q[1];
 				ctrl @ gphase(-pi/2) q[0];
 			`,
-			want: []string{
-				"[00] ( 0.7071 0.0000i): 0.5000",
-				"[11] ( 0.7071 0.0000i): 0.5000",
+			want: []want{
+				{
+					Bits:      "00",
+					Amplitude: 1 / math.Sqrt2,
+				},
+				{
+					Bits:      "11",
+					Amplitude: 1 / math.Sqrt2,
+				},
 			},
 		},
 		{
@@ -2610,8 +2752,11 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				U(pi/2, 0, pi) q[0];
 				inv @ U(pi/2, 0, pi) q[0];
 			`,
-			want: []string{
-				"[00] ( 1.0000 0.0000i): 1.0000",
+			want: []want{
+				{
+					Bits:      "00",
+					Amplitude: 1,
+				},
 			},
 		},
 		{
@@ -2621,8 +2766,11 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				pow(2) @ U(pi/2, 0, pi) q[0];
 				gphase(-pi/2);
 			`,
-			want: []string{
-				"[00] ( 1.0000 0.0000i): 1.0000",
+			want: []want{
+				{
+					Bits:      "00",
+					Amplitude: 1,
+				},
 			},
 		},
 		{
@@ -2634,16 +2782,25 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				pow(0.5) @ U(pi, 0, pi) q[0];
 				gphase(-pi/4);
 			`,
-			want: []string{
-				"[10] ( 1.0000 0.0000i): 1.0000",
+			want: []want{
+				{
+					Bits:      "10",
+					Amplitude: 1,
+				},
 			},
 		},
 		{
 			name: "cubedGate",
 			text: `qubit[2] q; pow(3) @ U(pi/2, 0, pi) q[0]; gphase(-3*pi/4);`,
-			want: []string{
-				"[00] ( 0.7071 0.0000i): 0.5000",
-				"[10] ( 0.7071 0.0000i): 0.5000",
+			want: []want{
+				{
+					Bits:      "00",
+					Amplitude: 1 / math.Sqrt2,
+				},
+				{
+					Bits:      "10",
+					Amplitude: 1 / math.Sqrt2,
+				},
 			},
 		},
 		{
@@ -2655,9 +2812,15 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				h q[0];
 				cx q[0], q[1];
 			`,
-			want: []string{
-				"[00] ( 0.7071 0.0000i): 0.5000",
-				"[11] ( 0.7071 0.0000i): 0.5000",
+			want: []want{
+				{
+					Bits:      "00",
+					Amplitude: 1 / math.Sqrt2,
+				},
+				{
+					Bits:      "11",
+					Amplitude: 1 / math.Sqrt2,
+				},
 			},
 		},
 		{
@@ -2669,8 +2832,11 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				x q;
 				y q;
 			`,
-			want: []string{
-				"[0] ( 0.0000-1.0000i): 1.0000",
+			want: []want{
+				{
+					Bits:      "0",
+					Amplitude: -1i,
+				},
 			},
 		},
 		{
@@ -2682,8 +2848,11 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				qubit q;
 				xy q;
 			`,
-			want: []string{
-				"[0] ( 0.0000-1.0000i): 1.0000",
+			want: []want{
+				{
+					Bits:      "0",
+					Amplitude: -1i,
+				},
 			},
 		},
 		{
@@ -2693,8 +2862,11 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				qubit q;
 				u(pi, 0, pi) q;
 			`,
-			want: []string{
-				"[1] ( 1.0000 0.0000i): 1.0000",
+			want: []want{
+				{
+					Bits:      "1",
+					Amplitude: 1,
+				},
 			},
 		},
 		{
@@ -2704,8 +2876,11 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				qubit[2] q;
 				u(pi, 0, pi) q;
 			`,
-			want: []string{
-				"[11] ( 1.0000 0.0000i): 1.0000",
+			want: []want{
+				{
+					Bits:      "11",
+					Amplitude: 1,
+				},
 			},
 		},
 		{
@@ -2718,9 +2893,15 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				ctrl @ U(pi, 0, pi) q0, q1;
 				ctrl @ gphase(-pi/2) q0;
 			`,
-			want: []string{
-				"[00] ( 0.7071 0.0000i): 0.5000",
-				"[11] ( 0.7071 0.0000i): 0.5000",
+			want: []want{
+				{
+					Bits:      "00",
+					Amplitude: 1 / math.Sqrt2,
+				},
+				{
+					Bits:      "11",
+					Amplitude: 1 / math.Sqrt2,
+				},
 			},
 		},
 		{
@@ -2732,11 +2913,23 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				ctrl @ ctrl @ U(pi, 0, pi) q[0], q[1], q[2];
 				ctrl @ ctrl @ gphase(-pi/2) q[0], q[1];
 			`,
-			want: []string{
-				"[000] ( 0.5000 0.0000i): 0.2500",
-				"[010] ( 0.5000 0.0000i): 0.2500",
-				"[100] ( 0.5000 0.0000i): 0.2500",
-				"[111] ( 0.5000 0.0000i): 0.2500",
+			want: []want{
+				{
+					Bits:      "000",
+					Amplitude: 0.5,
+				},
+				{
+					Bits:      "010",
+					Amplitude: 0.5,
+				},
+				{
+					Bits:      "100",
+					Amplitude: 0.5,
+				},
+				{
+					Bits:      "111",
+					Amplitude: 0.5,
+				},
 			},
 		},
 		{
@@ -2748,11 +2941,23 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				ctrl(2) @ U(pi, 0, pi) q[0], q[1], q[2];
 				ctrl(2) @ gphase(-pi/2) q[0], q[1];
 			`,
-			want: []string{
-				"[000] ( 0.5000 0.0000i): 0.2500",
-				"[010] ( 0.5000 0.0000i): 0.2500",
-				"[100] ( 0.5000 0.0000i): 0.2500",
-				"[111] ( 0.5000 0.0000i): 0.2500",
+			want: []want{
+				{
+					Bits:      "000",
+					Amplitude: 0.5,
+				},
+				{
+					Bits:      "010",
+					Amplitude: 0.5,
+				},
+				{
+					Bits:      "100",
+					Amplitude: 0.5,
+				},
+				{
+					Bits:      "111",
+					Amplitude: 0.5,
+				},
 			},
 		},
 		{
@@ -2765,9 +2970,15 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				negctrl @ U(pi, 0, pi) q0, q1;
 				negctrl @ gphase(-pi/2) q0;
 			`,
-			want: []string{
-				"[01] ( 0.7071 0.0000i): 0.5000",
-				"[10] ( 0.7071 0.0000i): 0.5000",
+			want: []want{
+				{
+					Bits:      "01",
+					Amplitude: 1 / math.Sqrt2,
+				},
+				{
+					Bits:      "10",
+					Amplitude: 1 / math.Sqrt2,
+				},
 			},
 		},
 		{
@@ -2777,8 +2988,11 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				U(pi, tau, euler) q;
 				inv @ U(pi, tau, euler) q;
 			`,
-			want: []string{
-				"[0] ( 1.0000 0.0000i): 1.0000",
+			want: []want{
+				{
+					Bits:      "0",
+					Amplitude: 1,
+				},
 			},
 		},
 		{
@@ -2789,8 +3003,11 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				pow(2) @ U(half, -half, half) q;
 				gphase(-half);
 			`,
-			want: []string{
-				"[1] ( 0.0000-1.0000i): 1.0000",
+			want: []want{
+				{
+					Bits:      "1",
+					Amplitude: -1i,
+				},
 			},
 		},
 		{
@@ -2800,24 +3017,39 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				inv @ pow(2) @ U(pi, 0, pi) q;
 				gphase(pi);
 			`,
-			want: []string{
-				"[0] ( 1.0000 0.0000i): 1.0000",
+			want: []want{
+				{
+					Bits:      "0",
+					Amplitude: 1,
+				},
 			},
 		},
 		{
 			name: "inverseSquareRoot",
 			text: `qubit q; inv @ pow(0.5) @ U(0.3, 1.1, 2.7) q; gphase(0.3/4);`,
-			want: []string{
-				"[0] ( 0.9958 0.0040i): 0.9915",
-				"[1] ( 0.0905-0.0164i): 0.0085",
+			want: []want{
+				{
+					Bits:      "0",
+					Amplitude: inverseRoot0,
+				},
+				{
+					Bits:      "1",
+					Amplitude: inverseRoot1,
+				},
 			},
 		},
 		{
 			name: "squareRootInverse",
 			text: `qubit q; pow(0.5) @ inv @ U(0.3, 1.1, 2.7) q; gphase(0.3/4);`,
-			want: []string{
-				"[0] ( 0.9958 0.0040i): 0.9915",
-				"[1] ( 0.0905-0.0164i): 0.0085",
+			want: []want{
+				{
+					Bits:      "0",
+					Amplitude: inverseRoot0,
+				},
+				{
+					Bits:      "1",
+					Amplitude: inverseRoot1,
+				},
 			},
 		},
 		{
@@ -2829,11 +3061,23 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				ctrl @ negctrl @ U(pi, 0, pi) q[0], q[1], q[2];
 				ctrl @ negctrl @ gphase(-pi/2) q[0], q[1];
 			`,
-			want: []string{
-				"[000] ( 0.5000 0.0000i): 0.2500",
-				"[010] ( 0.5000 0.0000i): 0.2500",
-				"[101] ( 0.5000 0.0000i): 0.2500",
-				"[110] ( 0.5000 0.0000i): 0.2500",
+			want: []want{
+				{
+					Bits:      "000",
+					Amplitude: 0.5,
+				},
+				{
+					Bits:      "010",
+					Amplitude: 0.5,
+				},
+				{
+					Bits:      "101",
+					Amplitude: 0.5,
+				},
+				{
+					Bits:      "110",
+					Amplitude: 0.5,
+				},
 			},
 		},
 		{
@@ -2844,8 +3088,11 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				pow(2.0) @ U(pi/2, -pi/2, pi/2) q;
 				gphase(-pi/2);
 			`,
-			want: []string{
-				"[1] ( 0.0000-1.0000i): 1.0000",
+			want: []want{
+				{
+					Bits:      "1",
+					Amplitude: -1i,
+				},
 			},
 		},
 		{
@@ -2855,9 +3102,15 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				U(pi/2, -pi/2, pi/2) q;
 				gphase(-pi/4);
 			`,
-			want: []string{
-				"[0] ( 0.7071 0.0000i): 0.5000",
-				"[1] ( 0.0000-0.7071i): 0.5000",
+			want: []want{
+				{
+					Bits:      "0",
+					Amplitude: 1 / math.Sqrt2,
+				},
+				{
+					Bits:      "1",
+					Amplitude: -1i / math.Sqrt2,
+				},
 			},
 		},
 		{
@@ -2869,9 +3122,15 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				inv @ ctrl @ U(pi, 0, pi) q[0], q[1];
 				ctrl @ gphase(pi/2) q[0];
 			`,
-			want: []string{
-				"[00] ( 0.7071 0.0000i): 0.5000",
-				"[11] ( 0.7071 0.0000i): 0.5000",
+			want: []want{
+				{
+					Bits:      "00",
+					Amplitude: 1 / math.Sqrt2,
+				},
+				{
+					Bits:      "11",
+					Amplitude: 1 / math.Sqrt2,
+				},
 			},
 		},
 		{
@@ -2883,9 +3142,15 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				ctrl @ inv @ U(pi, 0, pi) q[0], q[1];
 				ctrl @ gphase(pi/2) q[0];
 			`,
-			want: []string{
-				"[00] ( 0.7071 0.0000i): 0.5000",
-				"[11] ( 0.7071 0.0000i): 0.5000",
+			want: []want{
+				{
+					Bits:      "00",
+					Amplitude: 1 / math.Sqrt2,
+				},
+				{
+					Bits:      "11",
+					Amplitude: 1 / math.Sqrt2,
+				},
 			},
 		},
 		{
@@ -2897,9 +3162,15 @@ func TestExecute_gateCallStatement(t *testing.T) {
 				ctrl @ pow(2) @ U(pi/2, -pi/2, pi/2) q[0], q[1];
 				ctrl @ gphase(-pi/2) q[0];
 			`,
-			want: []string{
-				"[00] ( 0.7071 0.0000i): 0.5000",
-				"[11] ( 0.0000-0.7071i): 0.5000",
+			want: []want{
+				{
+					Bits:      "00",
+					Amplitude: 1 / math.Sqrt2,
+				},
+				{
+					Bits:      "11",
+					Amplitude: -1i / math.Sqrt2,
+				},
 			},
 		},
 	}
@@ -2917,18 +3188,38 @@ func TestExecute_gateCallStatement(t *testing.T) {
 			continue
 		}
 
-		states := q.Trunc(result.Q.State(), epsilon.AbsTol*epsilon.AbsTol)
-		if got := len(states); got != len(c.want) {
-			t.Errorf("%s: %s: got %d states, want %d", c.name, c.text, got, len(c.want))
+		amplitudes := result.Q.Amplitude()
+		if size := 1 << len(c.want[0].Bits); len(amplitudes) != size {
+			t.Errorf("%s: got %d amplitudes, want %d", c.name, len(amplitudes), size)
 			continue
 		}
 
-		for i, s := range states {
-			if s.String() == c.want[i] {
-				continue
+		for i, amplitude := range amplitudes {
+			if cmplx.IsNaN(amplitude) || cmplx.IsInf(amplitude) {
+				t.Errorf("%s: amplitude[%d]=%v, want finite amplitude", c.name, i, amplitude)
+			}
+		}
+
+		states := q.Trunc(result.Q.State(), epsilon.AbsTol*epsilon.AbsTol)
+		if len(states) != len(c.want) {
+			t.Errorf("%s: got %d states, want %d", c.name, len(states), len(c.want))
+			continue
+		}
+
+		for i, state := range states {
+			expected := c.want[i]
+			if bits := state.BinaryString(); len(bits) != 1 || bits[0] != expected.Bits {
+				t.Errorf("%s: state[%d] bits=%v, want %s", c.name, i, bits, expected.Bits)
 			}
 
-			t.Errorf("%s: got=%v, want=%v", c.name, s.String(), c.want[i])
+			if got := state.Amplitude(); cmplx.IsNaN(got) || cmplx.Abs(got-expected.Amplitude) > 1e-8 {
+				t.Errorf("%s: amplitude[%s]=%v, want %v", c.name, expected.Bits, got, expected.Amplitude)
+			}
+
+			magnitude := cmplx.Abs(expected.Amplitude)
+			if got := state.Probability(); math.IsNaN(got) || math.Abs(got-magnitude*magnitude) > 1e-8 {
+				t.Errorf("%s: probability[%s]=%v, want %v", c.name, expected.Bits, got, magnitude*magnitude)
+			}
 		}
 	}
 }
@@ -3225,7 +3516,7 @@ func TestExecute_returnStopsExecution(t *testing.T) {
 			t.Errorf("%s: caller did not continue: after=%v", c.name, got)
 		}
 
-		if got := result.Q.Probability()[0]; math.Abs(got-1) > 1e-8 {
+		if got := result.Q.Probability()[0]; math.IsNaN(got) || math.Abs(got-1) > 1e-8 {
 			t.Errorf("%s: executed gate after return: P(0)=%v", c.name, got)
 		}
 	}
@@ -3233,7 +3524,7 @@ func TestExecute_returnStopsExecution(t *testing.T) {
 
 func TestExecute_localBindings(t *testing.T) {
 	type want struct {
-		Variables     string
+		Variables     map[string]any
 		Probabilities []float64
 	}
 
@@ -3246,21 +3537,29 @@ func TestExecute_localBindings(t *testing.T) {
 			name: "loop variable",
 			text: `int i=100; int sum=0; for int i in [0:2] { sum=sum+i; }`,
 			want: want{
-				Variables: "map[i:100 sum:3]",
+				Variables: map[string]any{
+					"i":   int64(100),
+					"sum": int64(3),
+				},
 			},
 		},
 		{
 			name: "nested loop variables",
 			text: `int i=100; int sum=0; for int i in [0:1] { for int i in [0:1] { sum=sum+i; } sum=sum+i; }`,
 			want: want{
-				Variables: "map[i:100 sum:3]",
+				Variables: map[string]any{
+					"i":   int64(100),
+					"sum": int64(3),
+				},
 			},
 		},
 		{
 			name: "gate parameter",
 			text: `float theta=0.0; gate g(theta) a { U(theta,0,0) a; } qubit q; g(pi) q;`,
 			want: want{
-				Variables: "map[theta:0]",
+				Variables: map[string]any{
+					"theta": float64(0),
+				},
 				Probabilities: []float64{
 					0,
 					1,
@@ -3274,7 +3573,9 @@ func TestExecute_localBindings(t *testing.T) {
 				gate outer(theta) a { inner(2*theta) a; U(theta,0,0) a; }
 				qubit q; outer(pi/2) q;`,
 			want: want{
-				Variables: "map[theta:0]",
+				Variables: map[string]any{
+					"theta": float64(0),
+				},
 				Probabilities: []float64{
 					0.5,
 					0.5,
@@ -3296,8 +3597,8 @@ func TestExecute_localBindings(t *testing.T) {
 			continue
 		}
 
-		if got := fmt.Sprint(result.Variables); got != c.want.Variables {
-			t.Errorf("%s: got=%s, want=%s", c.name, got, c.want.Variables)
+		if got := result.Variables; !reflect.DeepEqual(got, c.want.Variables) {
+			t.Errorf("%s: got=%#v, want=%#v", c.name, got, c.want.Variables)
 		}
 
 		if got := result.Q.Probability(); len(c.want.Probabilities) > 0 && !slices.EqualFunc(got, c.want.Probabilities, func(a, b float64) bool {
@@ -3481,7 +3782,7 @@ func TestExecute_broadcast(t *testing.T) {
 			continue
 		}
 
-		if got := result.Q.Probability()[c.want]; math.Abs(got-1) > 1e-8 {
+		if got := result.Q.Probability()[c.want]; math.IsNaN(got) || math.Abs(got-1) > 1e-8 {
 			t.Errorf("%s: P(%b)=%v, want 1; probabilities=%v", c.name, c.want, got, result.Q.Probability())
 		}
 	}
@@ -3491,37 +3792,55 @@ func TestExecute_bitRegisterAssignmentCopies(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
-		want string
+		want map[string][]bool
 	}{
 		{
 			name: "declaration then write destination",
 			text: `bit[2] a = "10"; bit[2] b = a; b[0] = false;`,
-			want: "map[a:[true false] b:[false false]]",
+			want: map[string][]bool{
+				"a": {true, false},
+				"b": {false, false},
+			},
 		},
 		{
 			name: "declaration then write source",
 			text: `bit[2] a = "10"; bit[2] b = a; a[0] = false;`,
-			want: "map[a:[false false] b:[true false]]",
+			want: map[string][]bool{
+				"a": {false, false},
+				"b": {true, false},
+			},
 		},
 		{
 			name: "assignment then write destination",
 			text: `bit[2] a = "10"; bit[2] b = "00"; b = a; b[0] = false;`,
-			want: "map[a:[true false] b:[false false]]",
+			want: map[string][]bool{
+				"a": {true, false},
+				"b": {false, false},
+			},
 		},
 		{
 			name: "assignment then write source",
 			text: `bit[2] a = "10"; bit[2] b = "00"; b = a; a[0] = false;`,
-			want: "map[a:[false false] b:[true false]]",
+			want: map[string][]bool{
+				"a": {false, false},
+				"b": {true, false},
+			},
 		},
 		{
 			name: "assignment from nested scope",
 			text: `bit[2] a = "10"; bit[2] b = "00"; if (true) { b = a; b[0] = false; }`,
-			want: "map[a:[true false] b:[false false]]",
+			want: map[string][]bool{
+				"a": {true, false},
+				"b": {false, false},
+			},
 		},
 		{
 			name: "measurement into destination",
 			text: `qubit q; reset q; bit[2] a = "10"; bit[2] b = a; measure q -> b[0];`,
-			want: "map[a:[true false] b:[false false]]",
+			want: map[string][]bool{
+				"a": {true, false},
+				"b": {false, false},
+			},
 		},
 	}
 
@@ -3538,7 +3857,7 @@ func TestExecute_bitRegisterAssignmentCopies(t *testing.T) {
 			continue
 		}
 
-		if got := fmt.Sprint(result.Clbits); got != c.want {
+		if got := result.Clbits; !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
 		}
 	}
@@ -3842,317 +4161,317 @@ func TestExecute_floatExpression(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
-		want string
+		want float64
 	}{
 		{
 			name: "1 + 3",
 			text: "1 + 3;",
-			want: "4",
+			want: 4,
 		},
 		{
 			name: "1.1 + 3",
 			text: "1.1 + 3;",
-			want: "4.1",
+			want: 4.1,
 		},
 		{
 			name: "1.0 - 3",
 			text: "1.0 - 3;",
-			want: "-2",
+			want: -2,
 		},
 		{
 			name: "1 - 3.1",
 			text: "1 - 3.1;",
-			want: "-2.1",
+			want: -2.1,
 		},
 		{
 			name: "1.3 - 3.1",
 			text: "1.3 - 3.1;",
-			want: "-1.8",
+			want: -1.8,
 		},
 		{
 			name: "int(1.5)+int(2.5)",
 			text: "int(1.5)+int(2.5);",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "int(1.5)-int(2.5)",
 			text: "int(1.5)-int(2.5);",
-			want: "-1",
+			want: -1,
 		},
 		{
 			name: "int(2.5)+1",
 			text: "int(2.5)+1;",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "int(2.5)+1.5",
 			text: "int(2.5)+1.5;",
-			want: "3.5",
+			want: 3.5,
 		},
 		{
 			name: "1+int(2.5)",
 			text: "1+int(2.5);",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "1.5+int(2.5)",
 			text: "1.5+int(2.5);",
-			want: "3.5",
+			want: 3.5,
 		},
 		{
 			name: "int(2.5)-1",
 			text: "int(2.5)-1;",
-			want: "1",
+			want: 1,
 		},
 		{
 			name: "int(2.5)-1.5",
 			text: "int(2.5)-1.5;",
-			want: "0.5",
+			want: 0.5,
 		},
 		{
 			name: "1-int(2.5)",
 			text: "1-int(2.5);",
-			want: "-1",
+			want: -1,
 		},
 		{
 			name: "1.5-int(2.5)",
 			text: "1.5-int(2.5);",
-			want: "-0.5",
+			want: -0.5,
 		},
 		{
 			name: "1 * 3",
 			text: "1 * 3;",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "1.0 * 3",
 			text: "1.0 * 3;",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "2 * 3.1",
 			text: "2 * 3.1;",
-			want: "6.2",
+			want: 6.2,
 		},
 		{
 			name: "2.5 * 3.1",
 			text: "2.5 * 3.1;",
-			want: "7.75",
+			want: 7.75,
 		},
 		{
 			name: "4 / 2",
 			text: "4 / 2;",
-			want: "2",
+			want: 2,
 		},
 		{
 			name: "10 % 3",
 			text: "10 % 3;",
-			want: "1",
+			want: 1,
 		},
 		{
 			name: "int(1) * int(3)",
 			text: "int(1) * int(3);",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "int(9) / int(3)",
 			text: "int(9) / int(3);",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "int(9) % int(3)",
 			text: "int(9) % int(3);",
-			want: "0",
+			want: 0,
 		},
 		{
 			name: "int(1) * 3",
 			text: "int(1) * 3;",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "int(9) / 3",
 			text: "int(9) / 3;",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "int(9) % 3",
 			text: "int(9) % 3;",
-			want: "0",
+			want: 0,
 		},
 		{
 			name: "int(1) * 3.0",
 			text: "int(1) * 3.0;",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "int(9) / 3.0",
 			text: "int(9) / 3.0;",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "9 % int(3)",
 			text: "9 % int(3);",
-			want: "0",
+			want: 0,
 		},
 		{
 			name: "1 * int(3)",
 			text: "1 * int(3);",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "9 / int(3)",
 			text: "9 / int(3);",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "1.0 * int(3)",
 			text: "1.0 * int(3);",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "9.0 / int(3)",
 			text: "9.0 / int(3);",
-			want: "3",
+			want: 3,
 		},
 		{
 			name: "(1 + 3) * 4",
 			text: "(1 + 3) * 4;",
-			want: "16",
+			want: 16,
 		},
 		{
 			name: "sin(1.0)",
 			text: "sin(1.0);",
-			want: "0.8414709848078965",
+			want: 0.8414709848078965,
 		},
 		{
 			name: "cos(1.0)",
 			text: "cos(1.0);",
-			want: "0.5403023058681398",
+			want: 0.5403023058681398,
 		},
 		{
 			name: "tan(1.0)",
 			text: "tan(1.0);",
-			want: "1.557407724654902",
+			want: 1.557407724654902,
 		},
 		{
 			name: "arcsin(0.5)",
 			text: "arcsin(0.5);",
-			want: "0.5235987755982989",
+			want: 0.5235987755982989,
 		},
 		{
 			name: "arccos(0.5)",
 			text: "arccos(0.5);",
-			want: "1.0471975511965976",
+			want: 1.0471975511965976,
 		},
 		{
 			name: "arctan(1.0)",
 			text: "arctan(1.0);",
-			want: "0.7853981633974483",
+			want: 0.7853981633974483,
 		},
 		{
 			name: "ceiling(1.1)",
 			text: "ceiling(1.1);",
-			want: "2",
+			want: 2,
 		},
 		{
 			name: "floor(1.1)",
 			text: "floor(1.1);",
-			want: "1",
+			want: 1,
 		},
 		{
 			name: "sqrt(2.0)",
 			text: "sqrt(2.0);",
-			want: "1.4142135623730951",
+			want: 1.4142135623730951,
 		},
 		{
 			name: "exp(1.0)",
 			text: "exp(1.0);",
-			want: "2.718281828459045",
+			want: 2.718281828459045,
 		},
 		{
 			name: "log(2.0)",
 			text: "log(2.0);",
-			want: "0.6931471805599453",
+			want: 0.6931471805599453,
 		},
 		{
 			name: "mod(10.0, 3.0)",
 			text: "mod(10.0, 3.0);",
-			want: "1",
+			want: 1,
 		},
 		{
 			name: "sin(0)",
 			text: "sin(0);",
-			want: "0",
+			want: 0,
 		},
 		{
 			name: "cos(0)",
 			text: "cos(0);",
-			want: "1",
+			want: 1,
 		},
 		{
 			name: "tan(0)",
 			text: "tan(0);",
-			want: "0",
+			want: 0,
 		},
 		{
 			name: "arcsin(0)",
 			text: "arcsin(0);",
-			want: "0",
+			want: 0,
 		},
 		{
 			name: "arccos(1)",
 			text: "arccos(1);",
-			want: "0",
+			want: 0,
 		},
 		{
 			name: "arctan(0)",
 			text: "arctan(0);",
-			want: "0",
+			want: 0,
 		},
 		{
 			name: "ceiling(1)",
 			text: "ceiling(1);",
-			want: "1",
+			want: 1,
 		},
 		{
 			name: "floor(1)",
 			text: "floor(1);",
-			want: "1",
+			want: 1,
 		},
 		{
 			name: "sqrt(4)",
 			text: "sqrt(4);",
-			want: "2",
+			want: 2,
 		},
 		{
 			name: "exp(0)",
 			text: "exp(0);",
-			want: "1",
+			want: 1,
 		},
 		{
 			name: "log(1)",
 			text: "log(1);",
-			want: "0",
+			want: 0,
 		},
 		{
 			name: "mod(5,2)",
 			text: "mod(5,2);",
-			want: "1",
+			want: 1,
 		},
 		{
 			name: "sqrt(uint(4))",
 			text: "sqrt(uint(4));",
-			want: "2",
+			want: 2,
 		},
 		{
 			name: "2**3",
 			text: "2**3;",
-			want: "8",
+			want: 8,
 		},
 		{
 			name: "2**0.5",
 			text: "2**0.5;",
-			want: "1.4142135623730951",
+			want: 1.4142135623730951,
 		},
 	}
 
@@ -4169,8 +4488,9 @@ func TestExecute_floatExpression(t *testing.T) {
 			continue
 		}
 
-		if got := result.Variables["result"]; fmt.Sprint(got) != c.want {
-			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
+		got := result.Variables["result"]
+		if v, ok := got.(float64); !ok || math.IsNaN(v) || math.Abs(v-c.want) > 1e-12 {
+			t.Errorf("%s: result=%v (%T), want %v (float64)", c.name, got, got, c.want)
 		}
 	}
 }
@@ -4903,7 +5223,7 @@ func TestExecute_nopAndUnaryPlus(t *testing.T) {
 		}
 
 		for i, probability := range probabilities {
-			if math.Abs(probability-c.want[i]) > 1e-12 {
+			if math.IsNaN(probability) || math.Abs(probability-c.want[i]) > 1e-12 {
 				t.Errorf("%s: probability[%d]=%v, want=%v", c.name, i, probability, c.want[i])
 			}
 		}

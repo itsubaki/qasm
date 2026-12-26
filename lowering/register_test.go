@@ -1,6 +1,7 @@
 package lowering_test
 
 import (
+	"math"
 	"math/cmplx"
 	"reflect"
 	"testing"
@@ -301,7 +302,9 @@ func TestLower_repeatedNonUnitary(t *testing.T) {
 		}
 
 		for i, amplitude := range got.Q.Amplitude() {
-			if cmplx.Abs(amplitude-c.want.State[i]) > 1e-10 || cmplx.Abs(direct.Q.Amplitude()[i]-c.want.State[i]) > 1e-10 {
+			resolvedDiff := cmplx.Abs(amplitude - c.want.State[i])
+			directDiff := cmplx.Abs(direct.Q.Amplitude()[i] - c.want.State[i])
+			if math.IsNaN(resolvedDiff) || resolvedDiff > 1e-10 || math.IsNaN(directDiff) || directDiff > 1e-10 {
 				t.Errorf("%s: amplitude[%d]=%v, direct=%v, want=%v", c.name, i, amplitude, direct.Q.Amplitude()[i], c.want.State[i])
 			}
 		}

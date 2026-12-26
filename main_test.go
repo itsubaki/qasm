@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	qasm "github.com/itsubaki/qasm"
 	"github.com/itsubaki/qasm/compiler"
@@ -38,6 +39,11 @@ func TestRunREPL(t *testing.T) {
 			input:           ":r\nqubit q;\nh q;\n:q\n",
 			want:            "qasm> OPENQASM 3.0;\nqasm> include \"stdgates.inc\";\nqasm> qasm> qasm> qasm> ",
 		},
+		{
+			name:  "empty line",
+			input: "  \n:q\n",
+			want:  "qasm> OPENQASM 3.0;\nqasm> qasm> ",
+		},
 	}
 
 	for _, c := range cases {
@@ -49,7 +55,70 @@ func TestRunREPL(t *testing.T) {
 	}
 }
 
-func TestPrepare(t *testing.T) {
+func TestRunREPL_print(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+		want  []string
+	}{
+		{
+			name:  "state and environment",
+			input: "qubit q; int n = 2;\n:print\n:q\n",
+			want: []string{
+				"--- STATE ---\n[0] ( 1.0000 0.0000i): 1.0000",
+				"--- ENVIRONMENT ---",
+				"variable  : map[n:2]",
+				"qubit     : map[q:0]",
+			},
+		},
+		{
+			name:  "reset clears variables",
+			input: "int n = 2;\n:reset\n:p\n:q\n",
+			want: []string{
+				"variable  : map[]",
+			},
+		},
+		{
+			name:  "continue after compile error",
+			input: "int n = 2;\nmissing = 1;\nn += 1;\n:p\n:q\n",
+			want: []string{
+				`undefined "missing"`,
+				"variable  : map[n:3]",
+			},
+		},
+		{
+			name:  "roll back failed execution and reuse declaration",
+			input: "int n = 2;\nn = 7; int pending = 1 / 0;\nint pending = 5;\n:p\n:q\n",
+			want: []string{
+				"division by zero",
+				"variable  : map[n:2 pending:5]",
+			},
+		},
+	}
+
+	for _, c := range cases {
+		var out strings.Builder
+		qasm.RunREPL(strings.NewReader(c.input), &out, nil, false)
+
+		for _, want := range c.want {
+			if got := out.String(); !strings.Contains(got, want) {
+				t.Errorf("%s: RunREPL(%q) = %q, want containing %q", c.name, c.input, got, want)
+			}
+		}
+	}
+}
+
+func TestRunREPL_readError(t *testing.T) {
+	var out strings.Builder
+	err := errors.New("input unavailable")
+	qasm.RunREPL(iotest.ErrReader(err), &out, nil, false)
+
+	if got := out.String(); !strings.Contains(got, err.Error()) {
+		t.Errorf("RunREPL output = %q, want read error containing %q", got, err)
+	}
+}
+
+func TestTranspile(t *testing.T) {
 	type want struct {
 		calls int
 		gates int
@@ -143,7 +212,7 @@ func TestPrepare(t *testing.T) {
 	}
 }
 
-func TestPrepare_dynamic(t *testing.T) {
+func TestTranspile_dynamic(t *testing.T) {
 	cases := []struct {
 		name  string
 		lower bool
