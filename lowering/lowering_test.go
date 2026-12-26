@@ -3,6 +3,7 @@ package lowering_test
 import (
 	"errors"
 	"fmt"
+	"math"
 	"math/cmplx"
 	"reflect"
 	"strings"
@@ -346,7 +347,7 @@ func TestLower(t *testing.T) {
 			}
 
 			for i, v := range direct.Q.Amplitude() {
-				if diff := cmplx.Abs(v - got.Q.Amplitude()[i]); diff > 1e-10 {
+				if diff := cmplx.Abs(v - got.Q.Amplitude()[i]); math.IsNaN(diff) || diff > 1e-10 {
 					t.Errorf("amplitude[%d]=%v, want=%v", i, got.Q.Amplitude()[i], v)
 				}
 			}
@@ -359,12 +360,21 @@ func TestLower(t *testing.T) {
 			}
 
 			// Lower the resolved circuit again and check that it remains unchanged.
+			firstPass, err := ir.Clone(resolved)
+			if err != nil {
+				t.Fatalf("clone before second pass: %v", err)
+			}
+
 			again, err := lowering.Lower(resolved)
 			if err != nil {
 				t.Fatalf("lower resolved: %v", err)
 			}
 
-			if !ir.Equal(again, resolved) {
+			if !ir.Equal(resolved, firstPass) {
+				t.Error("second pass modified its input")
+			}
+
+			if !ir.Equal(again, firstPass) {
 				t.Error("resolved circuit changed on second lowering")
 			}
 

@@ -1,6 +1,7 @@
 package optimizer_test
 
 import (
+	"math"
 	"math/cmplx"
 	"reflect"
 	"testing"
@@ -165,12 +166,21 @@ func TestOptimize_cancelStaticCalls(t *testing.T) {
 			}
 
 			// Optimize the already optimized circuit again and check that it remains unchanged.
+			firstPass, err := ir.Clone(optimized)
+			if err != nil {
+				t.Fatalf("clone before second pass: %v", err)
+			}
+
 			again, err := optimizer.Optimize(optimized)
 			if err != nil {
 				t.Fatalf("optimizer.Optimize: %v", err)
 			}
 
-			if !ir.Equal(optimized, again) {
+			if !ir.Equal(optimized, firstPass) {
+				t.Error("second pass modified its input")
+			}
+
+			if !ir.Equal(again, firstPass) {
 				t.Error("not idempotent")
 			}
 
@@ -189,7 +199,7 @@ func TestOptimize_cancelStaticCalls(t *testing.T) {
 			}
 
 			for i, amplitude := range got.Q.Amplitude() {
-				if cmplx.Abs(amplitude-direct.Q.Amplitude()[i]) > 1e-12 {
+				if diff := cmplx.Abs(amplitude - direct.Q.Amplitude()[i]); math.IsNaN(diff) || diff > 1e-12 {
 					t.Errorf("amplitude[%d]=%v, want=%v", i, amplitude, direct.Q.Amplitude()[i])
 				}
 			}

@@ -130,7 +130,7 @@ func TestExecute_openQASM3(t *testing.T) {
 			}
 
 			for row, got := range amplitudes {
-				if cmplx.Abs(got-c.want[row][col]) > 1e-12 {
+				if diff := cmplx.Abs(got - c.want[row][col]); math.IsNaN(diff) || diff > 1e-12 {
 					t.Errorf("%s: U[%d,%d]=%v, want %v", c.name, row, col, got, c.want[row][col])
 				}
 			}
@@ -493,7 +493,7 @@ func TestExecute_gates(t *testing.T) {
 			t.Errorf("%s: amplitudes length=%d, want=%d", c.name, len(got), len(c.want))
 		} else {
 			for i, v := range c.want {
-				if cmplx.Abs(got[i]-v) > 1e-8 {
+				if diff := cmplx.Abs(got[i] - v); math.IsNaN(diff) || diff > 1e-8 {
 					t.Errorf("%s: amplitude[%d]=%v, want=%v", c.name, i, got[i], v)
 				}
 			}
@@ -673,7 +673,7 @@ func TestExecute_controlledPhase(t *testing.T) {
 		}
 
 		for i := range got {
-			if cmplx.Abs(got[i]-c.want[i]) > 1e-12 {
+			if diff := cmplx.Abs(got[i] - c.want[i]); math.IsNaN(diff) || diff > 1e-12 {
 				t.Errorf("%s: amplitude[%d]=%v, want %v", c.name, i, got[i], c.want[i])
 			}
 		}
