@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/itsubaki/q"
+	"github.com/itsubaki/q/math/epsilon"
 	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/executor"
 	"github.com/itsubaki/qasm/ir"
@@ -2901,12 +2902,13 @@ func TestExecute_gateCallStatement(t *testing.T) {
 			continue
 		}
 
-		if got := len(result.Q.State()); got != len(c.want) {
+		states := q.Trunc(result.Q.State(), epsilon.AbsTol*epsilon.AbsTol)
+		if got := len(states); got != len(c.want) {
 			t.Errorf("%s: %s: got %d states, want %d", c.name, c.text, got, len(c.want))
 			continue
 		}
 
-		for i, s := range result.Q.State() {
+		for i, s := range states {
 			if s.String() == c.want[i] {
 				continue
 			}

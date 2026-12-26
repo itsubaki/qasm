@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/itsubaki/q"
+	"github.com/itsubaki/q/math/epsilon"
 	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/executor"
 	"github.com/itsubaki/qasm/ir"
@@ -577,7 +579,7 @@ func TestResult_Index_resolved(t *testing.T) {
 			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want.Index)
 		}
 
-		states := result.Q.Qubit().State(result.Index()...)
+		states := q.Trunc(result.Q.Qubit().State(result.Index()...), epsilon.AbsTol*epsilon.AbsTol)
 		if len(states) != 1 {
 			t.Errorf("%s: got %d states, want 1", c.name, len(states))
 			continue

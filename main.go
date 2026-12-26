@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/itsubaki/q"
+	"github.com/itsubaki/q/math/epsilon"
 	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/emitter"
 	"github.com/itsubaki/qasm/executor"
@@ -367,7 +368,8 @@ func print(out io.Writer, result *executor.Result, top int) {
 		return
 	}
 
-	for _, state := range q.Top(result.Q.Qubit().State(result.Index()...), top) {
+	states := result.Q.Qubit().State(result.Index()...)
+	for _, state := range q.Top(q.Trunc(states, epsilon.AbsTol*epsilon.AbsTol), top) {
 		_, _ = fmt.Fprintln(out, state)
 	}
 }

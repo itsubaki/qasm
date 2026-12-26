@@ -693,9 +693,8 @@ func (e *executor) measure(qubits []q.Qubit) []bool {
 	}
 
 	qsim := e.state.result.Q
-	qsim.Measure(qubits...)
 	for i, qb := range qubits {
-		bits[i] = qsim.State(qb)[0].BinaryString()[0] == "1"
+		bits[i] = qsim.Measure(qb).IsOne()
 	}
 
 	return bits
