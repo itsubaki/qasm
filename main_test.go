@@ -119,13 +119,13 @@ func TestPrepare(t *testing.T) {
 				t.Fatalf("compiler.Compile: %v", err)
 			}
 
-			prepared, err := qasm.Prepare(circuit, c.optimize, c.lower)
+			transpiled, err := qasm.Transpile(circuit, c.optimize, c.lower)
 			if err != nil {
-				t.Fatalf("Prepare(optimize=%t, lower=%t): %v", c.optimize, c.lower, err)
+				t.Fatalf("Transpile(optimize=%t, lower=%t): %v", c.optimize, c.lower, err)
 			}
 
 			var got want
-			for _, op := range prepared.Ops {
+			for _, op := range transpiled.Ops {
 				switch op.(type) {
 				case *ir.GateCall:
 					got.calls++
@@ -137,7 +137,7 @@ func TestPrepare(t *testing.T) {
 			}
 
 			if got != c.want {
-				t.Errorf("Prepare(optimize=%t, lower=%t) operations = %+v, want %+v", c.optimize, c.lower, got, c.want)
+				t.Errorf("Transpile(optimize=%t, lower=%t) operations = %+v, want %+v", c.optimize, c.lower, got, c.want)
 			}
 		})
 	}
@@ -168,9 +168,51 @@ func TestPrepare_dynamic(t *testing.T) {
 				t.Fatalf("compiler.Compile: %v", err)
 			}
 
-			_, err = qasm.Prepare(circuit, true, c.lower)
-			if !errors.Is(err, c.want) {
-				t.Errorf("Prepare(optimize=true, lower=%t) error = %v, want %v", c.lower, err, c.want)
+			if _, err := qasm.Transpile(circuit, true, c.lower); !errors.Is(err, c.want) {
+				t.Errorf("Transpile(optimize=true, lower=%t) error = %v, want %v", c.lower, err, c.want)
+			}
+		})
+	}
+}
+
+func TestLoweringPass(t *testing.T) {
+	cases := []struct {
+		name    string
+		options []lowering.Option
+		want    error
+	}{
+		{
+			name:    "missing input",
+			options: nil,
+			want:    lowering.ErrNotStatic,
+		},
+		{
+			name: "resolve input",
+			options: []lowering.Option{
+				lowering.WithInputs(map[string]any{"theta": 1.0}),
+			},
+			want: nil,
+		},
+		{
+			name: "apply step limit after supplying input",
+			options: []lowering.Option{
+				lowering.WithInputs(map[string]any{"theta": 1.0}),
+				lowering.WithMaxSteps(1),
+			},
+			want: lowering.ErrStepLimit,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			circuit, err := compiler.Compile("input float theta; qubit q; U(theta, 0, 0) q;")
+			if err != nil {
+				t.Fatalf("compiler.Compile: %v", err)
+			}
+
+			pass := qasm.LoweringPass(c.options...)
+			if _, err := pass(circuit); !errors.Is(err, c.want) {
+				t.Errorf("LoweringPass error = %v, want %v", err, c.want)
 			}
 		})
 	}

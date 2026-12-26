@@ -24,6 +24,7 @@ import (
 	"github.com/itsubaki/qasm/parser"
 	"github.com/itsubaki/qasm/scan"
 	renderer "github.com/itsubaki/qasm/svg"
+	"github.com/itsubaki/qasm/transpiler"
 )
 
 func main() {
@@ -108,7 +109,6 @@ func main() {
 
 		config := renderer.DefaultConfig
 		config.Theme = renderer.Switch(strings.ToLower(theme))
-
 		diagram, err := renderer.SVG(circuit, config)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -125,7 +125,7 @@ func main() {
 			os.Exit(1)
 		}
 
-		circuit, err = prepare(circuit, optimize, lower)
+		circuit, err = transpile(circuit, optimize, lower)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -168,29 +168,27 @@ func compile(filepath string) (*ir.Circuit, error) {
 	return compiler.Compile(text)
 }
 
-func prepare(circuit *ir.Circuit, optimize, lower bool) (*ir.Circuit, error) {
-	var err error
+func transpile(circuit *ir.Circuit, optimize, lower bool) (*ir.Circuit, error) {
+	var passes []transpiler.Pass
 	if optimize {
-		circuit, err = optimizer.Optimize(circuit)
-		if err != nil {
-			return nil, err
-		}
+		passes = append(passes, optimizer.Optimize)
 	}
 
-	if !lower {
-		return circuit, nil
+	if lower {
+		passes = append(passes, loweringPass())
 	}
 
-	circuit, err = lowering.Lower(circuit)
-	if err != nil {
-		return nil, err
+	if optimize && lower {
+		passes = append(passes, optimizer.Optimize)
 	}
 
-	if optimize {
-		return optimizer.Optimize(circuit)
-	}
+	return transpiler.Transpile(circuit, passes...)
+}
 
-	return circuit, nil
+func loweringPass(options ...lowering.Option) transpiler.Pass {
+	return func(circuit *ir.Circuit) (*ir.Circuit, error) {
+		return lowering.Lower(circuit, options...)
+	}
 }
 
 func read(filepath string) (string, error) {
