@@ -1,7 +1,6 @@
 package svg_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/itsubaki/qasm/compiler"
@@ -140,47 +139,6 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 			if got := len(layout.Wires); got != c.want.Wires {
 				t.Errorf("%s: %s wires=%d, want=%d", c.name, name, got, c.want.Wires)
 			}
-		}
-	}
-}
-
-func TestNewLayout_invalidDeclarationWidth(t *testing.T) {
-	cases := []struct {
-		name string
-		decl string
-		want string
-	}{
-		{
-			name: "zeroInt",
-			decl: "const int[0] n = 5;",
-			want: "unsupported integer width 0",
-		},
-		{
-			name: "oversizedUint",
-			decl: "const uint[65] n = 5;",
-			want: "unsupported integer width 65",
-		},
-		{
-			name: "float16",
-			decl: "const float[16] n = 5;",
-			want: "unsupported float width 16",
-		},
-		{
-			name: "oversizedAngle",
-			decl: "const angle[65] n = 5;",
-			want: "unsupported angle width 65",
-		},
-	}
-
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.decl + " qubit q;")
-		if err != nil {
-			t.Errorf("%s: Compile(%q): %v", c.name, c.decl, err)
-			continue
-		}
-
-		if _, err := svg.NewLayout(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: NewLayout(%q): got=%v, want=%q", c.name, c.decl, err, c.want)
 		}
 	}
 }

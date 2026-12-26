@@ -73,7 +73,7 @@ func TestWithFileIncludes(t *testing.T) {
 	}
 }
 
-func TestWithFileIncludes_invalid(t *testing.T) {
+func TestWithFileIncludes_disabled(t *testing.T) {
 	cases := []struct {
 		name     string
 		text     string

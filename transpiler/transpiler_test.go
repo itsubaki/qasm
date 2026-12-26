@@ -133,33 +133,37 @@ func TestTranspile_passError(t *testing.T) {
 		return c, nil
 	}
 
-	got, err := transpiler.Transpile(&ir.Circuit{}, fail, unreachable)
-	if got != nil || !errors.Is(err, want) {
-		t.Errorf("Transpile = %v, %v, want nil, %v", got, err, want)
-	}
-}
-
-func TestTranspile_invalid(t *testing.T) {
 	cases := []struct {
-		name string
-		pass transpiler.Pass
+		name   string
+		passes []transpiler.Pass
+		want   error
 	}{
 		{
-			name: "nil pass",
-			pass: nil,
+			name:   "pass failed",
+			passes: []transpiler.Pass{fail, unreachable},
+			want:   want,
+		},
+		{
+			name:   "nil pass",
+			passes: []transpiler.Pass{nil, unreachable},
 		},
 		{
 			name: "nil result without error",
-			pass: func(*ir.Circuit) (*ir.Circuit, error) {
-				return nil, nil
+			passes: []transpiler.Pass{
+				func(*ir.Circuit) (*ir.Circuit, error) { return nil, nil },
+				unreachable,
 			},
 		},
 	}
 
 	for _, c := range cases {
-		got, err := transpiler.Transpile(&ir.Circuit{}, c.pass)
+		got, err := transpiler.Transpile(&ir.Circuit{}, c.passes...)
 		if got != nil || err == nil {
 			t.Errorf("%s: Transpile = %v, %v, want nil and an error", c.name, got, err)
+		}
+
+		if c.want != nil && !errors.Is(err, c.want) {
+			t.Errorf("%s: got=%v, want=%v", c.name, err, c.want)
 		}
 	}
 }

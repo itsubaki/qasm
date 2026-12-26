@@ -84,7 +84,7 @@ func TestStringTree(t *testing.T) {
 	}
 }
 
-func TestParse_invalid(t *testing.T) {
+func TestParse_syntaxError(t *testing.T) {
 	type want struct {
 		Line    int
 		Column  int
@@ -143,7 +143,7 @@ func TestParse_invalid(t *testing.T) {
 	}
 }
 
-func TestStringTree_invalid(t *testing.T) {
+func TestStringTree_syntaxError(t *testing.T) {
 	type want struct {
 		Line    int
 		Column  int

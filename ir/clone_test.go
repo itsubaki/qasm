@@ -379,7 +379,7 @@ func TestClone_cycles(t *testing.T) {
 	}
 }
 
-func TestClone_invalid(t *testing.T) {
+func TestClone_unsupportedNodes(t *testing.T) {
 	cases := []struct {
 		name   string
 		source *ir.Circuit

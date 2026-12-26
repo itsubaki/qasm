@@ -13,7 +13,7 @@ import (
 	"github.com/itsubaki/qasm/lowering"
 )
 
-func TestLower_invalidMixedGateReference(t *testing.T) {
+func TestLower_nonStaticMixedGateReference(t *testing.T) {
 	type want struct {
 		Err   error
 		State []complex128

@@ -145,7 +145,7 @@ func TestWithMaxQubits(t *testing.T) {
 	}
 }
 
-func TestWithMaxQubits_invalid(t *testing.T) {
+func TestWithMaxQubits_exceeded(t *testing.T) {
 	cases := []struct {
 		name  string
 		text  string
@@ -196,6 +196,7 @@ func TestWithMaxFractionalPowerQubits(t *testing.T) {
 		name    string
 		power   string
 		options []executor.Option
+		wantErr string
 	}{
 		{
 			name:  "default",
@@ -244,6 +245,23 @@ func TestWithMaxFractionalPowerQubits(t *testing.T) {
 				executor.WithMaxFractionalPowerQubits(1),
 			},
 		},
+		{
+			name:  "over limit",
+			power: "0.5",
+			options: []executor.Option{
+				executor.WithMaxFractionalPowerQubits(1),
+			},
+			wantErr: "at most 1 local qubits",
+		},
+		{
+			name:  "last option wins",
+			power: "0.5",
+			options: []executor.Option{
+				executor.WithMaxFractionalPowerQubits(0),
+				executor.WithMaxFractionalPowerQubits(1),
+			},
+			wantErr: "at most 1 local qubits",
+		},
 	}
 
 	for _, c := range cases {
@@ -254,52 +272,23 @@ func TestWithMaxFractionalPowerQubits(t *testing.T) {
 			continue
 		}
 
-		if _, err := executor.Execute(circuit, c.options...); err != nil {
-			t.Errorf("%s: execute: %v", c.name, err)
+		check := func(api string, err error) {
+			t.Helper()
+			if c.wantErr == "" {
+				if err != nil {
+					t.Errorf("%s: %s: %v", c.name, api, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+				t.Errorf("%s: %s: got=%v, want containing %q", c.name, api, err, c.wantErr)
+			}
 		}
 
-		if _, err := executor.NewSession(c.options...).Execute(circuit); err != nil {
-			t.Errorf("%s: session: %v", c.name, err)
-		}
-	}
-}
+		_, err = executor.Execute(circuit, c.options...)
+		check("execute", err)
 
-func TestWithMaxFractionalPowerQubits_invalid(t *testing.T) {
-	cases := []struct {
-		name    string
-		options []executor.Option
-		want    string
-	}{
-		{
-			name: "over limit",
-			options: []executor.Option{
-				executor.WithMaxFractionalPowerQubits(1),
-			},
-			want: "at most 1 local qubits",
-		},
-		{
-			name: "last option wins",
-			options: []executor.Option{
-				executor.WithMaxFractionalPowerQubits(0),
-				executor.WithMaxFractionalPowerQubits(1),
-			},
-			want: "at most 1 local qubits",
-		},
-	}
-
-	for _, c := range cases {
-		circuit, err := compiler.Compile(`gate g a,b { U(pi,0,pi) a; U(pi,0,pi) b; } qubit[3] q; pow(0.5) @ g q[0],q[1];`)
-		if err != nil {
-			t.Errorf("%s: compile: %v", c.name, err)
-			continue
-		}
-
-		if _, err := executor.Execute(circuit, c.options...); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: execute: got=%v, want=%q", c.name, err, c.want)
-		}
-
-		if _, err := executor.NewSession(c.options...).Execute(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: session: got=%v, want=%q", c.name, err, c.want)
-		}
+		_, err = executor.NewSession(c.options...).Execute(circuit)
+		check("session", err)
 	}
 }

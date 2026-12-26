@@ -65,7 +65,7 @@ func TestSession_Compile(t *testing.T) {
 	}
 }
 
-func TestSession_Compile_invalid(t *testing.T) {
+func TestSession_Compile_preservesScopeOnError(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
@@ -183,7 +183,7 @@ func TestSession_Compile_withFileIncludes(t *testing.T) {
 	}
 }
 
-func TestSession_Compile_invalidInclude(t *testing.T) {
+func TestSession_Compile_preservesIncludeRestriction(t *testing.T) {
 	cases := []struct {
 		name       string
 		checkpoint bool

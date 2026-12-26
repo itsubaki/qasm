@@ -28,23 +28,6 @@ func ExampleSVG() {
 	// <svg ... </svg>
 }
 
-func TestSVG(t *testing.T) {
-	const text = `OPENQASM 3.0; include "stdgates.inc"; qubit[2] q; h q[0]; ctrl @ x q[0], q[1]; measure q;`
-	circuit, err := compiler.Compile(text)
-	if err != nil {
-		t.Fatalf("Compile(%q): %v", text, err)
-	}
-
-	diagram, err := svg.SVG(circuit, svg.DefaultConfig)
-	if err != nil {
-		t.Fatalf("SVG(%q): %v", text, err)
-	}
-
-	if !strings.HasPrefix(diagram, "<svg") || !strings.HasSuffix(diagram, "</svg>") {
-		t.Errorf("SVG(%q) = %q, want an SVG document", text, diagram)
-	}
-}
-
 func TestSVG_measurementAssignment(t *testing.T) {
 	cases := []struct {
 		name string
@@ -92,30 +75,38 @@ func TestSVG_measurementAssignment(t *testing.T) {
 	}
 }
 
-func TestSVG_invalid(t *testing.T) {
+func TestSVG_layoutError(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
+		want string
 	}{
 		{
-			name: "missingBracket",
-			text: `qubit[ q;`,
+			name: "index out of range",
+			text: `qubit[2] q; U(0,0,0) q[2];`,
+			want: "register index 2 out of range",
 		},
 		{
-			name: "unknownOperand",
-			text: `qubit q; x a;`,
+			name: "duplicate operand",
+			text: `qubit q; ctrl @ U(0,0,0) q, q;`,
+			want: "duplicate qubit",
 		},
 	}
 
 	for _, c := range cases {
 		circuit, err := compiler.Compile(c.text)
 		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
 			continue
 		}
 
-		if _, err := svg.SVG(circuit, svg.DefaultConfig); err == nil {
-			t.Errorf("%s: expected an error", c.name)
-			continue
+		diagram, err := svg.SVG(circuit, svg.DefaultConfig)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got=%v, want containing %q", c.name, err, c.want)
+		}
+
+		if diagram != "" {
+			t.Errorf("%s: returned partial SVG: %q", c.name, diagram)
 		}
 	}
 }
@@ -354,6 +345,10 @@ func TestSVG_elements(t *testing.T) {
 				Excludes: "|0⟩",
 			},
 		},
+		{
+			name: "bell measurement",
+			text: `OPENQASM 3.0; include "stdgates.inc"; qubit[2] q; h q[0]; ctrl @ x q[0], q[1]; measure q;`,
+		},
 	}
 
 	for _, c := range cases {
@@ -369,13 +364,17 @@ func TestSVG_elements(t *testing.T) {
 			continue
 		}
 
+		if !strings.HasPrefix(diagram, "<svg") || !strings.HasSuffix(diagram, "</svg>") {
+			t.Errorf("%s: expected an SVG document, got %q", c.name, diagram)
+		}
+
 		if c.want.Excludes != "" && strings.Contains(diagram, c.want.Excludes) {
-			t.Errorf("unexpected %q", c.want.Excludes)
+			t.Errorf("%s: unexpected %q", c.name, c.want.Excludes)
 		}
 
 		for _, expected := range c.want.Contains {
 			if !strings.Contains(diagram, expected) {
-				t.Errorf("missing %q", expected)
+				t.Errorf("%s: missing %q", c.name, expected)
 			}
 		}
 	}

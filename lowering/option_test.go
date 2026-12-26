@@ -112,7 +112,7 @@ func TestWithMaxSteps(t *testing.T) {
 	}
 }
 
-func TestWithMaxSteps_invalid(t *testing.T) {
+func TestWithMaxSteps_exceeded(t *testing.T) {
 	cases := []struct {
 		name  string
 		text  string

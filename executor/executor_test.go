@@ -790,6 +790,21 @@ func TestExecute(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "empty return",
+			text: `
+				int touched = 0;
+				def f() { if (true) { return; } touched = 1; }
+				f();
+				int after = 2;
+			`,
+			want: want{
+				Variables: map[string]any{
+					"touched": int64(0),
+					"after":   int64(2),
+				},
+			},
+		},
 	}
 
 	for _, c := range cases {
@@ -819,11 +834,11 @@ func TestExecute(t *testing.T) {
 	}
 }
 
-func TestExecute_compoundMeasurement(t *testing.T) {
+func TestExecute_clbits(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
-		want []bool
+		want string
 	}{
 		{
 			name: "scalar xor",
@@ -835,9 +850,7 @@ func TestExecute_compoundMeasurement(t *testing.T) {
 				bit b = "1";
 				b ^= measure q;
 			`,
-			want: []bool{
-				false,
-			},
+			want: "0",
 		},
 		{
 			name: "scalar and",
@@ -848,9 +861,7 @@ func TestExecute_compoundMeasurement(t *testing.T) {
 				bit b = "1";
 				b &= measure q;
 			`,
-			want: []bool{
-				false,
-			},
+			want: "0",
 		},
 		{
 			name: "scalar or",
@@ -862,9 +873,7 @@ func TestExecute_compoundMeasurement(t *testing.T) {
 				bit b = "0";
 				b |= measure q;
 			`,
-			want: []bool{
-				true,
-			},
+			want: "1",
 		},
 		{
 			name: "register xor",
@@ -876,10 +885,7 @@ func TestExecute_compoundMeasurement(t *testing.T) {
 				bit[2] b = "11";
 				b ^= measure q;
 			`,
-			want: []bool{
-				false,
-				true,
-			},
+			want: "01",
 		},
 		{
 			name: "register and",
@@ -891,10 +897,7 @@ func TestExecute_compoundMeasurement(t *testing.T) {
 				bit[2] b = "11";
 				b &= measure q;
 			`,
-			want: []bool{
-				true,
-				false,
-			},
+			want: "10",
 		},
 		{
 			name: "register or",
@@ -906,10 +909,7 @@ func TestExecute_compoundMeasurement(t *testing.T) {
 				bit[2] b = "01";
 				b |= measure q;
 			`,
-			want: []bool{
-				true,
-				true,
-			},
+			want: "11",
 		},
 		{
 			name: "indexed bit",
@@ -921,10 +921,7 @@ func TestExecute_compoundMeasurement(t *testing.T) {
 				bit[2] b = "11";
 				b[1] ^= measure q;
 			`,
-			want: []bool{
-				true,
-				false,
-			},
+			want: "10",
 		},
 		{
 			name: "register slice",
@@ -936,11 +933,57 @@ func TestExecute_compoundMeasurement(t *testing.T) {
 				bit[3] b = "111";
 				b[1:2] ^= measure q;
 			`,
-			want: []bool{
-				true,
-				false,
-				true,
-			},
+			want: "101",
+		},
+		{
+			name: "halfTurn",
+			text: `angle[4] a = pi; bit[4] b = bit[4](a);`,
+			want: "1000",
+		},
+		{
+			name: "negative",
+			text: `angle[4] a = -pi/2; bit[4] b = bit[4](a);`,
+			want: "1100",
+		},
+		{
+			name: "wrapped",
+			text: `angle[4] a = 5*pi/2; bit[4] b = bit[4](a);`,
+			want: "0100",
+		},
+		{
+			name: "zero",
+			text: `angle[4] a; bit[4] b = bit[4](a);`,
+			want: "0000",
+		},
+		{
+			name: "explicitCast",
+			text: `bit[4] b = bit[4](angle[4](pi));`,
+			want: "1000",
+		},
+		{
+			name: "assignment",
+			text: `angle[4] a; a = pi/2; bit[4] b = bit[4](a);`,
+			want: "0100",
+		},
+		{
+			name: "arithmetic",
+			text: `angle[4] a = pi/2; a += pi/2; bit[4] b = bit[4](a);`,
+			want: "1000",
+		},
+		{
+			name: "subroutine",
+			text: `def echo(angle[4] a) -> angle[4] { return a; } bit[4] b = bit[4](echo(pi));`,
+			want: "1000",
+		},
+		{
+			name: "singleBit",
+			text: `angle[1] a = pi; bit[1] b = bit[1](a);`,
+			want: "1",
+		},
+		{
+			name: "fullWidth",
+			text: `angle[64] a = pi; bit[64] b = bit[64](a);`,
+			want: "1000000000000000000000000000000000000000000000000000000000000000",
 		},
 	}
 
@@ -957,8 +1000,17 @@ func TestExecute_compoundMeasurement(t *testing.T) {
 			continue
 		}
 
-		if got := result.Clbits["b"]; !slices.Equal(got, c.want) {
-			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
+		var got strings.Builder
+		for _, bit := range result.Clbits["b"] {
+			if bit {
+				got.WriteByte('1')
+			} else {
+				got.WriteByte('0')
+			}
+		}
+
+		if got.String() != c.want {
+			t.Errorf("%s: got=%s, want=%s", c.name, got.String(), c.want)
 		}
 	}
 }
@@ -1357,58 +1409,6 @@ func TestExecute_bitToAngleRoundTrip(t *testing.T) {
 
 		if got.String() != c.want {
 			t.Errorf("%s: got=%s, want=%s", c.name, got.String(), c.want)
-		}
-	}
-}
-
-func TestExecute_bitToAngleOperations(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-		want bool
-	}{
-		{
-			name: "gate parameter through subroutine",
-			text: `
-				OPENQASM 3.0;
-				def rotate(angle[4] phase, qubit q) { U(phase, 0, pi) q; }
-				angle[4] phase = angle[4]("1000");
-				qubit q;
-				reset q;
-				rotate(phase, q);
-				bit measured = measure q;
-				bool result = bool(measured);
-			`,
-			want: true,
-		},
-		{
-			name: "unary and binary expressions",
-			text: `
-				OPENQASM 3.0;
-				angle[4] a = angle[4]("0100");
-				angle[4] b = -a;
-				angle[4] c = a + a;
-				bool result = (b == 3*pi/2) && (c == pi);
-			`,
-			want: true,
-		},
-	}
-
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.text)
-		if err != nil {
-			t.Errorf("%s: compile: %v", c.name, err)
-			continue
-		}
-
-		result, err := executor.Execute(circuit)
-		if err != nil {
-			t.Errorf("%s: execute: %v", c.name, err)
-			continue
-		}
-
-		if got := result.Variables["result"]; got != c.want {
-			t.Errorf("%s: got=%v, want=%v", c.name, got, c.want)
 		}
 	}
 }
@@ -2150,6 +2150,21 @@ func TestExecute_invalid(t *testing.T) {
 			name: "1 << int(-1)",
 			text: `1 << int(-1);`,
 			want: "negative shift count",
+		},
+		{
+			name: "nopIndex",
+			text: `qubit[2] q; nop q[2];`,
+			want: "index 2 out of range",
+		},
+		{
+			name: "unaryPlusBoolean",
+			text: `bool b = +true;`,
+			want: "unexpected type: bool",
+		},
+		{
+			name: "unaryPlusQubit",
+			text: `qubit q; int n = +q;`,
+			want: "unexpected type: executor.register",
 		},
 	}
 
@@ -3216,40 +3231,6 @@ func TestExecute_returnStopsExecution(t *testing.T) {
 	}
 }
 
-func TestExecute_emptyReturn(t *testing.T) {
-	text := `
-		int touched = 0;
-		def f() { if (true) { return; } touched = 1; }
-		f();
-		int after = 2;
-	`
-	want := struct {
-		Touched int64
-		After   int64
-	}{
-		Touched: 0,
-		After:   2,
-	}
-
-	circuit, err := compiler.Compile(text)
-	if err != nil {
-		t.Fatalf("compile: %v", err)
-	}
-
-	result, err := executor.Execute(circuit)
-	if err != nil {
-		t.Fatalf("executor.Execute: %v", err)
-	}
-
-	if got := result.Variables["touched"]; got != want.Touched {
-		t.Errorf("touched=%v, want=%v", got, want.Touched)
-	}
-
-	if got := result.Variables["after"]; got != want.After {
-		t.Errorf("after=%v, want=%v", got, want.After)
-	}
-}
-
 func TestExecute_localBindings(t *testing.T) {
 	type want struct {
 		Variables     string
@@ -4270,6 +4251,31 @@ func TestExecute_scalarExpression(t *testing.T) {
 			text: "int result = 11 >> 1 << 1;",
 			want: int64(10),
 		},
+		{
+			name: "gate parameter through subroutine",
+			text: `
+				OPENQASM 3.0;
+				def rotate(angle[4] phase, qubit q) { U(phase, 0, pi) q; }
+				angle[4] phase = angle[4]("1000");
+				qubit q;
+				reset q;
+				rotate(phase, q);
+				bit measured = measure q;
+				bool result = bool(measured);
+			`,
+			want: true,
+		},
+		{
+			name: "unary and binary expressions",
+			text: `
+				OPENQASM 3.0;
+				angle[4] a = angle[4]("0100");
+				angle[4] b = -a;
+				angle[4] c = a + a;
+				bool result = (b == 3*pi/2) && (c == pi);
+			`,
+			want: true,
+		},
 	}
 
 	for _, c := range cases {
@@ -4831,92 +4837,6 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 	}
 }
 
-func TestExecute_numericAngleToBit(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-		want string
-	}{
-		{
-			name: "halfTurn",
-			text: `angle[4] a = pi; bit[4] b = bit[4](a);`,
-			want: "1000",
-		},
-		{
-			name: "negative",
-			text: `angle[4] a = -pi/2; bit[4] b = bit[4](a);`,
-			want: "1100",
-		},
-		{
-			name: "wrapped",
-			text: `angle[4] a = 5*pi/2; bit[4] b = bit[4](a);`,
-			want: "0100",
-		},
-		{
-			name: "zero",
-			text: `angle[4] a; bit[4] b = bit[4](a);`,
-			want: "0000",
-		},
-		{
-			name: "explicitCast",
-			text: `bit[4] b = bit[4](angle[4](pi));`,
-			want: "1000",
-		},
-		{
-			name: "assignment",
-			text: `angle[4] a; a = pi/2; bit[4] b = bit[4](a);`,
-			want: "0100",
-		},
-		{
-			name: "arithmetic",
-			text: `angle[4] a = pi/2; a += pi/2; bit[4] b = bit[4](a);`,
-			want: "1000",
-		},
-		{
-			name: "subroutine",
-			text: `def echo(angle[4] a) -> angle[4] { return a; } bit[4] b = bit[4](echo(pi));`,
-			want: "1000",
-		},
-		{
-			name: "singleBit",
-			text: `angle[1] a = pi; bit[1] b = bit[1](a);`,
-			want: "1",
-		},
-		{
-			name: "fullWidth",
-			text: `angle[64] a = pi; bit[64] b = bit[64](a);`,
-			want: "1000000000000000000000000000000000000000000000000000000000000000",
-		},
-	}
-
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.text)
-		if err != nil {
-			t.Errorf("%s: compile: %v", c.name, err)
-			continue
-		}
-
-		result, err := executor.Execute(circuit)
-		if err != nil {
-			t.Errorf("%s: execute: %v", c.name, err)
-			continue
-		}
-
-		var got strings.Builder
-		for _, bit := range result.Clbits["b"] {
-			if bit {
-				got.WriteByte('1')
-			} else {
-				got.WriteByte('0')
-			}
-		}
-
-		if got.String() != c.want {
-			t.Errorf("%s: got=%s, want=%s", c.name, got.String(), c.want)
-		}
-	}
-}
-
 func TestExecute_nopAndUnaryPlus(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -5067,42 +4987,6 @@ func TestExecute_unaryPlusValues(t *testing.T) {
 
 		if !reflect.DeepEqual(result.Clbits["b"], c.want.Bits) {
 			t.Errorf("%s: bits=%v, want=%v", c.name, result.Clbits["b"], c.want.Bits)
-		}
-	}
-}
-
-func TestExecute_invalidNewSyntaxValues(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-	}{
-		{
-			name: "nopIndex",
-			text: `qubit[2] q; nop q[2];`,
-		},
-		{
-			name: "unaryPlusBoolean",
-			text: `bool b = +true;`,
-		},
-		{
-			name: "unaryPlusQubit",
-			text: `qubit q; int n = +q;`,
-		},
-	}
-
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.text)
-		if err != nil {
-			t.Errorf("%s: compile: %v", c.name, err)
-			continue
-		}
-
-		if _, err := executor.Execute(circuit); err == nil {
-			t.Errorf("%s: expected execution error", c.name)
-		}
-
-		if _, err := lowering.Lower(circuit); err == nil {
-			t.Errorf("%s: expected lowering error", c.name)
 		}
 	}
 }

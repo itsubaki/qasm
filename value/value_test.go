@@ -166,7 +166,7 @@ func TestPromote(t *testing.T) {
 	}
 }
 
-func TestPromote_invalid(t *testing.T) {
+func TestPromote_unsupportedTypes(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -238,7 +238,7 @@ func TestValue_Add(t *testing.T) {
 	}
 }
 
-func TestValue_Add_invalid(t *testing.T) {
+func TestValue_Add_unsupportedTypes(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -311,7 +311,7 @@ func TestValue_Sub(t *testing.T) {
 	}
 }
 
-func TestValue_Sub_invalid(t *testing.T) {
+func TestValue_Sub_unsupportedTypes(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -384,7 +384,7 @@ func TestValue_Mul(t *testing.T) {
 	}
 }
 
-func TestValue_Mul_invalid(t *testing.T) {
+func TestValue_Mul_unsupportedTypes(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -682,7 +682,7 @@ func TestValue_Pow(t *testing.T) {
 	}
 }
 
-func TestValue_Pow_invalid(t *testing.T) {
+func TestValue_Pow_unsupportedTypes(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -737,19 +737,25 @@ func TestValue_Eq(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-		got, err := a.Eq(b)
-		if err != nil {
-			t.Errorf("%s: Value(%v).Eq(%v): %v", c.name, c.a, c.b, err)
-			continue
+		check := func(left, right *value.Value) {
+			t.Helper()
+			got, err := left.Eq(right)
+			if err != nil {
+				t.Errorf("%s: Value(%v).Eq(%v): %v", c.name, left.Value(), right.Value(), err)
+				return
+			}
+
+			if got.Value() != c.want {
+				t.Errorf("%s: Value(%v).Eq(%v) = %v (%T), want %v (%T)", c.name, left.Value(), right.Value(), got.Value(), got.Value(), c.want, c.want)
+			}
 		}
 
-		if got.Value() != c.want {
-			t.Errorf("%s: Value(%v).Eq(%v) = %v, want=%v", c.name, c.a, c.b, got.Value(), c.want)
-		}
+		check(a, b)
+		check(b, a)
 	}
 }
 
-func TestValue_Eq_invalid(t *testing.T) {
+func TestValue_Eq_unsupportedTypes(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -771,6 +777,10 @@ func TestValue_Eq_invalid(t *testing.T) {
 		a, b := value.New(c.a), value.New(c.b)
 		if _, err := a.Eq(b); err == nil {
 			t.Errorf("%s: Value(%v).Eq(%v) returned nil error", c.name, c.a, c.b)
+		}
+
+		if _, err := b.Eq(a); err == nil {
+			t.Errorf("%s: Value(%v).Eq(%v) returned nil error", c.name, c.b, c.a)
 		}
 	}
 }
@@ -816,19 +826,25 @@ func TestValue_NotEq(t *testing.T) {
 
 	for _, c := range cases {
 		a, b := value.New(c.a), value.New(c.b)
-		v, err := a.NotEq(b)
-		if err != nil {
-			t.Errorf("%s: Value(%v).NotEq(%v): %v", c.name, c.a, c.b, err)
-			continue
+		check := func(left, right *value.Value) {
+			t.Helper()
+			got, err := left.NotEq(right)
+			if err != nil {
+				t.Errorf("%s: Value(%v).NotEq(%v): %v", c.name, left.Value(), right.Value(), err)
+				return
+			}
+
+			if got.Value() != c.want {
+				t.Errorf("%s: Value(%v).NotEq(%v) = %v (%T), want %v (%T)", c.name, left.Value(), right.Value(), got.Value(), got.Value(), c.want, c.want)
+			}
 		}
 
-		if got := v.Value(); got != c.want {
-			t.Errorf("%s: Value(%v).NotEq(%v) = %v (%T), want %v (%T)", c.name, c.a, c.b, got, got, c.want, c.want)
-		}
+		check(a, b)
+		check(b, a)
 	}
 }
 
-func TestValue_NotEq_invalid(t *testing.T) {
+func TestValue_NotEq_unsupportedTypes(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -850,6 +866,10 @@ func TestValue_NotEq_invalid(t *testing.T) {
 		a, b := value.New(c.a), value.New(c.b)
 		if _, err := a.NotEq(b); err == nil {
 			t.Errorf("%s: Value(%v).NotEq(%v) returned nil error", c.name, c.a, c.b)
+		}
+
+		if _, err := b.NotEq(a); err == nil {
+			t.Errorf("%s: Value(%v).NotEq(%v) returned nil error", c.name, c.b, c.a)
 		}
 	}
 }
@@ -913,7 +933,7 @@ func TestValue_LessThan(t *testing.T) {
 	}
 }
 
-func TestValue_LessThan_invalid(t *testing.T) {
+func TestValue_LessThan_unsupportedTypes(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -998,7 +1018,7 @@ func TestValue_LessThanOrEqual(t *testing.T) {
 	}
 }
 
-func TestValue_LessThanOrEqual_invalid(t *testing.T) {
+func TestValue_LessThanOrEqual_unsupportedTypes(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -1081,7 +1101,7 @@ func TestValue_GreaterThan(t *testing.T) {
 	}
 }
 
-func TestValue_GreaterThan_invalid(t *testing.T) {
+func TestValue_GreaterThan_unsupportedTypes(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -1166,7 +1186,7 @@ func TestValue_GreaterThanOrEqual(t *testing.T) {
 	}
 }
 
-func TestValue_GreaterThanOrEqual_invalid(t *testing.T) {
+func TestValue_GreaterThanOrEqual_unsupportedTypes(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -1228,7 +1248,7 @@ func TestValue_Int(t *testing.T) {
 	}
 }
 
-func TestValue_Int_invalid(t *testing.T) {
+func TestValue_Int_unsupportedType(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1286,7 +1306,7 @@ func TestValue_Int64(t *testing.T) {
 	}
 }
 
-func TestValue_Int64_invalid(t *testing.T) {
+func TestValue_Int64_unsupportedType(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1344,7 +1364,7 @@ func TestValue_UInt(t *testing.T) {
 	}
 }
 
-func TestValue_UInt_invalid(t *testing.T) {
+func TestValue_UInt_unsupportedType(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1407,7 +1427,7 @@ func TestValue_Float64(t *testing.T) {
 	}
 }
 
-func TestValue_Float64_invalid(t *testing.T) {
+func TestValue_Float64_unsupportedType(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1465,7 +1485,7 @@ func TestValue_Negative(t *testing.T) {
 	}
 }
 
-func TestValue_Negative_invalid(t *testing.T) {
+func TestValue_Negative_unsupportedType(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1543,7 +1563,7 @@ func TestValue_BitNot(t *testing.T) {
 	}
 }
 
-func TestValue_BitNot_invalid(t *testing.T) {
+func TestValue_BitNot_unsupportedType(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1596,7 +1616,7 @@ func TestValue_BoolNot(t *testing.T) {
 	}
 }
 
-func TestValue_BoolNot_invalid(t *testing.T) {
+func TestValue_BoolNot_unsupportedType(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any
@@ -1672,7 +1692,7 @@ func TestValue_Positive(t *testing.T) {
 	}
 }
 
-func TestValue_Positive_invalid(t *testing.T) {
+func TestValue_Positive_unsupportedType(t *testing.T) {
 	cases := []struct {
 		name string
 		v    any

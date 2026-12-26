@@ -856,26 +856,34 @@ func TestCompileFile(t *testing.T) {
 	}
 }
 
-func TestCompileFile_invalid(t *testing.T) {
+func TestCompileFile_includeError(t *testing.T) {
 	cases := []struct {
-		name string
-		text string
-		want string
+		name        string
+		text        string
+		options     []compiler.Option
+		wantErr     error
+		wantMessage string
 	}{
 		{
-			name: "cycle",
-			text: `include "cycle.qasm";`,
-			want: "cyclic include",
+			name:        "cycle",
+			text:        `include "cycle.qasm";`,
+			wantMessage: "cyclic include",
 		},
 		{
-			name: "missing",
-			text: `include "missing.inc";`,
-			want: "include",
+			name:        "missing",
+			text:        `include "missing.inc";`,
+			wantMessage: "include",
 		},
 		{
-			name: "version",
-			text: `include "version.inc";`,
-			want: "version declaration",
+			name:        "version",
+			text:        `include "version.inc";`,
+			wantMessage: "version declaration",
+		},
+		{
+			name:    "disabled",
+			text:    `include "private.inc";`,
+			options: []compiler.Option{compiler.WithFileIncludes(false)},
+			wantErr: compiler.ErrIncludeNotAllowed,
 		},
 	}
 
@@ -890,43 +898,27 @@ func TestCompileFile_invalid(t *testing.T) {
 				t.Fatalf("os.WriteFile: %v", err)
 			}
 
+			if err := os.WriteFile(filepath.Join(dir, "private.inc"), []byte(`gate private q {}`), 0600); err != nil {
+				t.Fatalf("os.WriteFile: %v", err)
+			}
+
 			path := filepath.Join(dir, c.name+".qasm")
 			if err := os.WriteFile(path, []byte(c.text), 0600); err != nil {
 				t.Fatalf("os.WriteFile: %v", err)
 			}
 
-			if _, err := compiler.CompileFile(path); err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Errorf("got=%v, want=%v", err, c.want)
+			circuit, err := compiler.CompileFile(path, c.options...)
+			if circuit != nil {
+				t.Error("returned partial circuit")
+			}
+			if c.wantErr != nil {
+				if !errors.Is(err, c.wantErr) {
+					t.Errorf("got=%v, want=%v", err, c.wantErr)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), c.wantMessage) {
+				t.Errorf("got=%v, want=%v", err, c.wantMessage)
 			}
 		})
-	}
-}
-
-func TestCompileFile_invalidInclude(t *testing.T) {
-	text := `include "private.inc";`
-	want := compiler.ErrIncludeNotAllowed
-
-	dir := t.TempDir()
-	if err := os.WriteFile(
-		filepath.Join(dir, "private.inc"),
-		[]byte(`gate private q {}`),
-		0600,
-	); err != nil {
-		t.Fatalf("os.WriteFile: %v", err)
-	}
-
-	path := filepath.Join(dir, "main.qasm")
-	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
-		t.Fatalf("os.WriteFile: %v", err)
-	}
-
-	circuit, err := compiler.CompileFile(path, compiler.WithFileIncludes(false))
-	if !errors.Is(err, want) {
-		t.Errorf("got=%v, want=%v", err, want)
-	}
-
-	if circuit != nil {
-		t.Error("returned partial circuit")
 	}
 }
 

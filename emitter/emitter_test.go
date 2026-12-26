@@ -209,7 +209,7 @@ func TestEmit_lowered(t *testing.T) {
 	}
 }
 
-func TestEmit_invalid(t *testing.T) {
+func TestEmit_nilCircuit(t *testing.T) {
 	got, err := emitter.Emit(nil)
 	if err == nil || got != "" {
 		t.Errorf("emitter.Emit(nil) = %q, %v, want empty source and an error", got, err)

@@ -58,7 +58,7 @@ func TestText(t *testing.T) {
 	}
 }
 
-func TestText_invalid(t *testing.T) {
+func TestText_readError(t *testing.T) {
 	want := errors.New("read failed")
 
 	got, err := scan.Text(iotest.ErrReader(want))
@@ -80,7 +80,7 @@ func TestMustText(t *testing.T) {
 	}
 }
 
-func TestMust_invalid(t *testing.T) {
+func TestMust_panicOnError(t *testing.T) {
 	want := errors.New("read failed")
 	defer func() {
 		got := recover()

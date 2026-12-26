@@ -503,7 +503,7 @@ cal {}
 	}
 }
 
-func TestFormat_invalid(t *testing.T) {
+func TestFormat_syntaxError(t *testing.T) {
 	cases := []struct {
 		name string
 		text string

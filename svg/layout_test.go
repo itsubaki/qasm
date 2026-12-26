@@ -571,6 +571,26 @@ func TestNewLayout_invalid(t *testing.T) {
 			text: `qubit q; nop q[1];`,
 			want: "register index",
 		},
+		{
+			name: "zeroInt",
+			text: "const int[0] n = 5; qubit q;",
+			want: "unsupported integer width 0",
+		},
+		{
+			name: "oversizedUint",
+			text: "const uint[65] n = 5; qubit q;",
+			want: "unsupported integer width 65",
+		},
+		{
+			name: "float16",
+			text: "const float[16] n = 5; qubit q;",
+			want: "unsupported float width 16",
+		},
+		{
+			name: "oversizedAngle",
+			text: "const angle[65] n = 5; qubit q;",
+			want: "unsupported angle width 65",
+		},
 	}
 
 	for _, c := range cases {
@@ -586,7 +606,7 @@ func TestNewLayout_invalid(t *testing.T) {
 	}
 }
 
-func TestNewLayout_invalidCircuit(t *testing.T) {
+func TestNewLayout_nilCircuit(t *testing.T) {
 	want := "nil circuit"
 	if _, err := svg.NewLayout(nil); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("error=%v, want containing %q", err, want)

@@ -380,7 +380,7 @@ func TestLower(t *testing.T) {
 	}
 }
 
-func TestLower_invalidNotStatic(t *testing.T) {
+func TestLower_notStatic(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
@@ -551,26 +551,62 @@ func TestLower_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
+		want string
 	}{
 		{
 			name: "duplicateOperand",
 			text: `qubit q; ctrl @ U(0,0,0) q, q;`,
+			want: "duplicate qubit",
 		},
 		{
 			name: "qubitOutOfBounds",
 			text: `qubit[2] q; U(0,0,0) q[2];`,
+			want: "index 2 out of range",
 		},
 		{
 			name: "divisionByZero",
 			text: `qubit q; U(1/0,0,0) q;`,
+			want: "division by zero",
 		},
 		{
 			name: "nonFiniteParameter",
 			text: `qubit q; U(sqrt(-1),0,0) q;`,
+			want: "non-finite number",
 		},
 		{
 			name: "broadcastSizeMismatch",
 			text: `qubit[2] a; qubit[3] b; ctrl @ U(0,0,0) a, b;`,
+			want: "gate broadcast size mismatch",
+		},
+		{
+			name: "widerRegister",
+			text: `angle[4] a = pi; bit[8] b = bit[8](a);`,
+			want: "angle to bit width mismatch",
+		},
+		{
+			name: "narrowerRegister",
+			text: `angle[4] a = pi; bit[2] b = bit[2](a);`,
+			want: "angle to bit width mismatch",
+		},
+		{
+			name: "implicitWidth",
+			text: `angle[1] a = pi; bit b = bit(a);`,
+			want: "angle to bit requires an explicit width",
+		},
+		{
+			name: "nopIndex",
+			text: `qubit[2] q; nop q[2];`,
+			want: "index 2 out of range",
+		},
+		{
+			name: "unaryPlusBoolean",
+			text: `bool b = +true;`,
+			want: "unexpected type: bool",
+		},
+		{
+			name: "unaryPlusQubit",
+			text: `qubit q; int n = +q;`,
+			want: "unexpected type: lowering.register",
 		},
 	}
 
@@ -582,8 +618,8 @@ func TestLower_invalid(t *testing.T) {
 		}
 
 		got, err := lowering.Lower(circuit)
-		if err == nil {
-			t.Errorf("%s: expected error", c.name)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got=%v, want containing %q", c.name, err, c.want)
 		}
 
 		if got != nil {
@@ -665,42 +701,6 @@ func TestLower_numericAngleToBit(t *testing.T) {
 
 		if got := len(resolved.Qubits); got != c.want {
 			t.Errorf("%s: qubits=%d, want=%d", c.name, got, c.want)
-		}
-	}
-}
-
-func TestLower_invalidNumericAngleToBit(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-		want string
-	}{
-		{
-			name: "widerRegister",
-			text: `angle[4] a = pi; bit[8] b = bit[8](a);`,
-			want: "angle to bit width mismatch",
-		},
-		{
-			name: "narrowerRegister",
-			text: `angle[4] a = pi; bit[2] b = bit[2](a);`,
-			want: "angle to bit width mismatch",
-		},
-		{
-			name: "implicitWidth",
-			text: `angle[1] a = pi; bit b = bit(a);`,
-			want: "angle to bit requires an explicit width",
-		},
-	}
-
-	for _, c := range cases {
-		circuit, err := compiler.Compile(c.text)
-		if err != nil {
-			t.Errorf("%s: compile(%q): %v", c.name, c.text, err)
-			continue
-		}
-
-		if _, err := lowering.Lower(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: lower(%q): got=%v, want=%q", c.name, c.text, err, c.want)
 		}
 	}
 }

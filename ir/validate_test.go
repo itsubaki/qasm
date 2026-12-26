@@ -820,59 +820,64 @@ func TestValidate_invalid(t *testing.T) {
 			}(),
 			want: "recursive IR node",
 		},
-	}
-
-	for _, c := range cases {
-		if err := ir.Validate(c.circuit); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: error=%v, want containing %q", c.name, err, c.want)
-		}
-	}
-}
-
-func TestValidate_invalidOperation(t *testing.T) {
-	cases := []struct {
-		name string
-		op   ir.Op
-		want string
-	}{
 		{
 			name: "missingCondition",
-			op:   &ir.If{},
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.If{},
+				},
+			},
 			want: "unsupported operation <nil>",
 		},
 		{
 			name: "typedNilIdentifier",
-			op: &ir.ExpressionStatement{
-				Expression: (*ir.Identifier)(nil),
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.ExpressionStatement{
+						Expression: (*ir.Identifier)(nil),
+					},
+				},
 			},
 			want: "nil *ir.Identifier",
 		},
 		{
 			name: "unknownOperator",
-			op: &ir.If{
-				Condition: &ir.BinaryExpr{
-					Operator: "???",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.If{
+						Condition: &ir.BinaryExpr{
+							Operator: "???",
+						},
+					},
 				},
 			},
 			want: "unsupported binary operator",
 		},
 		{
 			name: "literalTarget",
-			op: &ir.Assignment{
-				Target: &ir.Literal{
-					Value: int64(0),
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Assignment{
+						Target: &ir.Literal{
+							Value: int64(0),
+						},
+						Operator: "=",
+					},
 				},
-				Operator: "=",
 			},
 			want: "invalid assignment target",
 		},
 		{
 			name: "missingModifierArgument",
-			op: &ir.GateCall{
-				Name: "g",
-				Modifiers: []ir.GateModifier{
-					{
-						Kind: ir.Pow,
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.GateCall{
+						Name: "g",
+						Modifiers: []ir.GateModifier{
+							{
+								Kind: ir.Pow,
+							},
+						},
 					},
 				},
 			},
@@ -880,13 +885,17 @@ func TestValidate_invalidOperation(t *testing.T) {
 		},
 		{
 			name: "nonUnitaryGate",
-			op: &ir.GateDefinition{
-				Name:   "g",
-				Qubits: []string{"a"},
-				Body: []ir.Op{
-					&ir.Reset{
-						Operand: &ir.Identifier{
-							Name: "a",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.GateDefinition{
+						Name:   "g",
+						Qubits: []string{"a"},
+						Body: []ir.Op{
+							&ir.Reset{
+								Operand: &ir.Identifier{
+									Name: "a",
+								},
+							},
 						},
 					},
 				},
@@ -895,21 +904,29 @@ func TestValidate_invalidOperation(t *testing.T) {
 		},
 		{
 			name: "mixedReset",
-			op: &ir.Reset{
-				Qubits: []ir.Qubit{0},
-				Operand: &ir.Identifier{
-					Name: "q",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Reset{
+						Qubits: []ir.Qubit{0},
+						Operand: &ir.Identifier{
+							Name: "q",
+						},
+					},
 				},
 			},
 			want: "mixes resolved and symbolic",
 		},
 		{
 			name: "mixedBarrier",
-			op: &ir.Barrier{
-				Qubits: []ir.Qubit{0},
-				Operands: []ir.Expr{
-					&ir.Identifier{
-						Name: "q",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Barrier{
+						Qubits: []ir.Qubit{0},
+						Operands: []ir.Expr{
+							&ir.Identifier{
+								Name: "q",
+							},
+						},
 					},
 				},
 			},
@@ -917,16 +934,20 @@ func TestValidate_invalidOperation(t *testing.T) {
 		},
 		{
 			name: "invalidCase",
-			op: &ir.Switch{
-				Value: &ir.Literal{
-					Value: int64(0),
-				},
-				Cases: []ir.SwitchCase{
-					{
-						Default: true,
-					},
-					{
-						Default: true,
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Switch{
+						Value: &ir.Literal{
+							Value: int64(0),
+						},
+						Cases: []ir.SwitchCase{
+							{
+								Default: true,
+							},
+							{
+								Default: true,
+							},
+						},
 					},
 				},
 			},
@@ -935,10 +956,8 @@ func TestValidate_invalidOperation(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		if err := ir.Validate(&ir.Circuit{
-			Ops: []ir.Op{c.op},
-		}); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %T: got=%v, want=%v", c.name, c.op, err, c.want)
+		if err := ir.Validate(c.circuit); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error=%v, want containing %q", c.name, err, c.want)
 		}
 	}
 }

@@ -2,10 +2,34 @@ package value_test
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/itsubaki/qasm/value"
 )
+
+func checkBitwise(t *testing.T, name string, op func(*value.Value, *value.Value) (*value.Value, error), a, b, want any) {
+	t.Helper()
+	left, right := value.New(a), value.New(b)
+	if bits, ok := a.([]bool); ok {
+		left = value.New(slices.Clone(bits))
+	}
+	if bits, ok := b.([]bool); ok {
+		right = value.New(slices.Clone(bits))
+	}
+
+	got, err := op(left, right)
+	if err != nil {
+		t.Errorf("%s: operands (%v, %v): %v", name, a, b, err)
+		return
+	}
+	if !reflect.DeepEqual(got.Value(), want) {
+		t.Errorf("%s: operands (%v, %v): got=%v (%T), want=%v (%T)", name, a, b, got.Value(), got.Value(), want, want)
+	}
+	if !reflect.DeepEqual(left.Value(), a) || !reflect.DeepEqual(right.Value(), b) {
+		t.Errorf("%s: operands changed from (%v, %v) to (%v, %v)", name, a, b, left.Value(), right.Value())
+	}
+}
 
 func TestValue_BitAnd(t *testing.T) {
 	cases := []struct {
@@ -83,19 +107,12 @@ func TestValue_BitAnd(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		got, err := value.New(c.a).BitAnd(value.New(c.b))
-		if err != nil {
-			t.Errorf("%s: Value(%v).BitAnd(%v): %v", c.name, c.a, c.b, err)
-			continue
-		}
-
-		if !reflect.DeepEqual(got.Value(), c.want) {
-			t.Errorf("%s: Value(%v).BitAnd(%v) = %v (%T), want=%v (%T)", c.name, c.a, c.b, got.Value(), got.Value(), c.want, c.want)
-		}
+		checkBitwise(t, c.name, (*value.Value).BitAnd, c.a, c.b, c.want)
+		checkBitwise(t, c.name, (*value.Value).BitAnd, c.b, c.a, c.want)
 	}
 }
 
-func TestValue_BitAnd_invalid(t *testing.T) {
+func TestValue_BitAnd_unsupportedOperands(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -221,19 +238,12 @@ func TestValue_BitOr(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		got, err := value.New(c.a).BitOr(value.New(c.b))
-		if err != nil {
-			t.Errorf("%s: Value(%v).BitOr(%v): %v", c.name, c.a, c.b, err)
-			continue
-		}
-
-		if !reflect.DeepEqual(got.Value(), c.want) {
-			t.Errorf("%s: Value(%v).BitOr(%v) = %v (%T), want=%v (%T)", c.name, c.a, c.b, got.Value(), got.Value(), c.want, c.want)
-		}
+		checkBitwise(t, c.name, (*value.Value).BitOr, c.a, c.b, c.want)
+		checkBitwise(t, c.name, (*value.Value).BitOr, c.b, c.a, c.want)
 	}
 }
 
-func TestValue_BitOr_invalid(t *testing.T) {
+func TestValue_BitOr_unsupportedOperands(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -359,19 +369,12 @@ func TestValue_BitXor(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		got, err := value.New(c.a).BitXor(value.New(c.b))
-		if err != nil {
-			t.Errorf("%s: Value(%v).BitXor(%v): %v", c.name, c.a, c.b, err)
-			continue
-		}
-
-		if !reflect.DeepEqual(got.Value(), c.want) {
-			t.Errorf("%s: Value(%v).BitXor(%v) = %v (%T), want=%v (%T)", c.name, c.a, c.b, got.Value(), got.Value(), c.want, c.want)
-		}
+		checkBitwise(t, c.name, (*value.Value).BitXor, c.a, c.b, c.want)
+		checkBitwise(t, c.name, (*value.Value).BitXor, c.b, c.a, c.want)
 	}
 }
 
-func TestValue_BitXor_invalid(t *testing.T) {
+func TestValue_BitXor_unsupportedOperands(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -527,7 +530,7 @@ func TestValue_ShiftLeft(t *testing.T) {
 	}
 }
 
-func TestValue_ShiftLeft_invalid(t *testing.T) {
+func TestValue_ShiftLeft_unsupportedOperands(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any
@@ -684,7 +687,7 @@ func TestValue_ShiftRight(t *testing.T) {
 	}
 }
 
-func TestValue_ShiftRight_invalid(t *testing.T) {
+func TestValue_ShiftRight_unsupportedOperands(t *testing.T) {
 	cases := []struct {
 		name string
 		a    any

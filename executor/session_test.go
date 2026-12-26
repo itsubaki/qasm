@@ -156,7 +156,7 @@ func TestSession_Execute_snapshot(t *testing.T) {
 	}
 }
 
-func TestSession_Execute_invalidFragment(t *testing.T) {
+func TestSession_Execute_rollbackOnError(t *testing.T) {
 	type want struct {
 		Variables           map[string]any
 		Clbits              map[string][]bool
@@ -332,7 +332,7 @@ func TestSession_Execute_invalidFragment(t *testing.T) {
 	}
 }
 
-func TestSession_Execute_invalidLimits(t *testing.T) {
+func TestSession_Execute_cumulativeLimits(t *testing.T) {
 	cases := []struct {
 		name    string
 		texts   []string
@@ -393,7 +393,7 @@ func TestSession_Execute_invalidLimits(t *testing.T) {
 	}
 }
 
-func TestSession_Execute_invalidCircuit(t *testing.T) {
+func TestSession_Execute_requiresStructuredCircuit(t *testing.T) {
 	cases := []struct {
 		name    string
 		circuit *ir.Circuit
