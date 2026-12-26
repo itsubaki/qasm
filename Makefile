@@ -4,6 +4,10 @@ test:
 	go test -v -cover $(shell go list ./... | grep -v /cmd | grep -v /gen | grep -v -E "qasm$$") -v -coverprofile=coverage.txt -covermode=atomic
 	go tool cover -html=coverage.txt -o coverage.html
 
+.PHONY: doc
+doc:
+	go doc -http
+
 lint:
 	golangci-lint run
 
