@@ -52,6 +52,8 @@ type Result struct {
 	QubitOrder []string
 	// QubitArrays lists global quantum array names, including aliases.
 	QubitArrays []string
+	// ClbitArrays distinguishes bit arrays from scalar measurement results.
+	ClbitArrays []string
 	// Names lists global symbols, including definitions and built-in constants.
 	Names []string
 
@@ -361,6 +363,10 @@ func (e *executor) resolvedWires(circuit *ir.Circuit) error {
 	}
 
 	for _, wire := range circuit.Clbits {
+		if wire.Index != nil && len(e.state.resolvedClbits[wire.Name]) == 0 {
+			e.state.result.ClbitArrays = append(e.state.result.ClbitArrays, wire.Name)
+		}
+
 		cell := new(bool)
 		e.state.clbits = append(e.state.clbits, cell)
 		e.state.resolvedClbits[wire.Name] = append(e.state.resolvedClbits[wire.Name], cell)
@@ -1386,8 +1392,8 @@ func (e *executor) cast(val any, typ ir.Type) (any, error) {
 					}, nil
 				}
 
-				if phase, ok := val.(*angle.Angle); ok && phase.Bits == uint(size) {
-					return phase, nil
+				if phase, ok := val.(*angle.Angle); ok {
+					return phase.Resize(uint(size)), nil
 				}
 
 				return angle.New(uint(size), n), nil
@@ -1482,6 +1488,9 @@ func (e *executor) declaration(op *ir.Declaration) error {
 
 	if typ.Kind == "bit" {
 		converted = classical(converted, typ.Size != nil)
+		if e.env.outer == nil && typ.Size != nil {
+			e.state.result.ClbitArrays = append(e.state.result.ClbitArrays, op.Name)
+		}
 	}
 
 	return e.env.declare(op.Name, &binding{

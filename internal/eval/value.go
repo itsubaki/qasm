@@ -122,6 +122,18 @@ func Binary(left, right any, operator string) (any, error) {
 	return unsignedResult(result, left, right, operator), nil
 }
 
+// Nonnegative integer literals use int64 until promoted.
+func angleFactor(v any) (uint, bool) {
+	switch n := v.(type) {
+	case uint:
+		return n, true
+	case int64:
+		return uint(n), n >= 0
+	}
+
+	return 0, false
+}
+
 func binaryValues(left, right any, operator string) (any, error) {
 	if phase, ok := left.(*angle.Angle); ok {
 		if other, ok := right.(*angle.Angle); ok {
@@ -130,8 +142,24 @@ func binaryValues(left, right any, operator string) (any, error) {
 				return phase.Add(other), nil
 			case "-":
 				return phase.Sub(other), nil
+			case "/":
+				if other.K == 0 {
+					return nil, fmt.Errorf("division by zero")
+				}
+				bits := max(phase.Bits, other.Bits)
+				quotient := phase.Resize(bits).K / other.Resize(bits).K
+				return newUnsigned(quotient, int(bits)), nil
 			case "==", "!=", "<", "<=", ">", ">=":
 				return Binary(int64(phase.Compare(other)), int64(0), operator)
+			}
+		}
+
+		if n, ok := angleFactor(right); ok {
+			switch operator {
+			case "*":
+				return phase.Mul(n), nil
+			case "/":
+				return phase.Div(n)
 			}
 		}
 
@@ -139,6 +167,15 @@ func binaryValues(left, right any, operator string) (any, error) {
 	}
 
 	if phase, ok := right.(*angle.Angle); ok {
+		if n, ok := angleFactor(left); ok {
+			switch operator {
+			case "*":
+				return phase.Mul(n), nil
+			case "/":
+				return nil, fmt.Errorf("cannot divide an integer by an angle")
+			}
+		}
+
 		right = phase.Radian()
 	}
 

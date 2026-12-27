@@ -554,6 +554,16 @@ func TestCompile_invalid(t *testing.T) {
 			want: "duplicate switch case",
 		},
 		{
+			name: "duplicate label through float constant",
+			text: `const float a = 1.0; switch (1) { case int(a) {} case 1 {} }`,
+			want: "duplicate switch case",
+		},
+		{
+			name: "duplicate label after float32 rounding",
+			text: `const float[32] a = 16777217; switch (1) { case int(a) {} case 16777216 {} }`,
+			want: "duplicate switch case",
+		},
+		{
 			name: "duplicate sized label",
 			text: `const uint[4] n = 1; switch (1) { case ~n {} case 14 {} }`,
 			want: "duplicate switch case",

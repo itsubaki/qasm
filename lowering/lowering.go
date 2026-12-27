@@ -693,8 +693,8 @@ func (l *lowerer) cast(val any, typ ir.Type) (any, error) {
 					}, nil
 				}
 
-				if phase, ok := val.(*angle.Angle); ok && phase.Bits == uint(size) {
-					return phase, nil
+				if phase, ok := val.(*angle.Angle); ok {
+					return phase.Resize(uint(size)), nil
 				}
 
 				return angle.New(uint(size), n), nil

@@ -7,6 +7,7 @@ package compiler
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -40,10 +41,10 @@ var functions = map[string]int{
 }
 
 type symbol struct {
-	integer any
-	kind    string
-	params  int
-	qubits  int
+	constant any
+	kind     string
+	params   int
+	qubits   int
 }
 
 type scope struct {
@@ -151,16 +152,17 @@ func newCompiler(dir string, options ...Option) *compiler {
 		params: 1,
 	}
 
-	for _, name := range []string{
-		"pi",
-		"π",
-		"tau",
-		"τ",
-		"euler",
-		"ℇ",
+	for name, n := range map[string]float64{
+		"pi":    math.Pi,
+		"π":     math.Pi,
+		"tau":   2 * math.Pi,
+		"τ":     2 * math.Pi,
+		"euler": math.E,
+		"ℇ":     math.E,
 	} {
 		c.env.symbols[name] = symbol{
-			kind: "constant",
+			kind:     "constant",
+			constant: n,
 		}
 	}
 
@@ -684,7 +686,7 @@ func (c *compiler) declaration(op *ir.Declaration, initializer parser.IDeclarati
 
 	sym := symbol{kind: kind}
 	if op.Constant {
-		sym.integer = c.constantInteger(op.Value, op.Type)
+		sym.constant = c.castConstant(op.Value, op.Type)
 	}
 
 	if err := c.env.declare(op.Name, sym); err != nil {

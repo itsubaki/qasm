@@ -154,3 +154,26 @@ func TestAngle_Compare(t *testing.T) {
 		}
 	}
 }
+
+func TestAngle_Resize(t *testing.T) {
+	for _, c := range []struct {
+		from, to, k, want uint
+	}{
+		{4, 8, 3, 48},
+		{4, 3, 5, 2},
+		{4, 3, 7, 4},
+		{4, 3, 15, 0},
+		{64, 63, math.MaxUint64 - 2, 1<<63 - 2},
+		{64, 1, 1<<62 + 1, 1},
+	} {
+		a := &angle.Angle{
+			Bits: c.from,
+			K:    c.k,
+		}
+
+		got := a.Resize(c.to)
+		if got.Bits != c.to || got.K != c.want || got.BitString != fmt.Sprintf("%0*b", c.to, c.want) {
+			t.Errorf("Resize(%d to %d, %d) = %v, want %d", c.from, c.to, c.k, got, c.want)
+		}
+	}
+}

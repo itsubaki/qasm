@@ -1808,6 +1808,21 @@ func TestExecute_invalid(t *testing.T) {
 			want: "unexpected bool + bool",
 		},
 		{
+			name: "angle divided by zero angle",
+			text: `angle[4] a = pi; angle[4] zero; uint[4] n = a / zero;`,
+			want: "division by zero",
+		},
+		{
+			name: "angle divided by zero integer",
+			text: `angle[4] a = pi; uint[4] n = 0; a /= n;`,
+			want: "division by zero",
+		},
+		{
+			name: "integer divided by angle",
+			text: `angle[4] a = pi; uint[4] n = 2; n / a;`,
+			want: "cannot divide an integer by an angle",
+		},
+		{
 			name: "scalar qubit index",
 			text: `qubit q; U(0,0,0) q[0];`,
 			want: "invalid register index",
@@ -5006,6 +5021,25 @@ func TestExecute_numericPrecision(t *testing.T) {
 		name   string
 		source string
 	}{
+		{
+			name: "angle scaling uses encoded bits",
+			source: `angle[4] a = angle[4]("0011"); uint[4] n = 2;
+				angle[4] half = pi;
+				if (bit[4](a / n) == "0001" && bit[4](a * n) == "0110" &&
+				    bit[4](n * half) == "0000" && half * n == 0) { x q; }`,
+		},
+		{
+			name: "angle ratio returns sized unsigned integer",
+			source: `angle[4] a = angle[4]("0011"); angle[4] b = angle[4]("0010");
+				if (a / b == 1 && ~(a / b) == 14) { x q; }`,
+		},
+		{
+			name: "angle width conversion keeps low bits",
+			source: `angle[63] a = angle[63](bit[63](9007199254740993));
+				angle[64] b = a;
+				if (a == b && bit[64](b) == bit[64](18014398509481986) &&
+				    bit[63](angle[63](b)) == bit[63](a)) { x q; }`,
+		},
 		{
 			name: "angle arithmetic wraps before comparison",
 			source: `angle[4] a = pi/2; angle[4] zero = 0;

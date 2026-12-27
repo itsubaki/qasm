@@ -54,6 +54,42 @@ func (v *Angle) Sub(w *Angle) *Angle {
 	return encoded(bits, v.K<<(bits-v.Bits)-w.K<<(bits-w.Bits))
 }
 
+// Resize converts the encoded fraction of a turn without passing through
+// float64. Narrowing rounds to the nearest value, breaking ties to even.
+func (v *Angle) Resize(bits uint) *Angle {
+	if bits == v.Bits {
+		return v
+	}
+
+	if bits > v.Bits {
+		return encoded(bits, v.K<<(bits-v.Bits))
+	}
+
+	shift := v.Bits - bits
+	k := v.K >> shift
+	rest := v.K - (k << shift)
+	half := uint(1) << (shift - 1)
+	if rest > half || rest == half && k&1 != 0 {
+		k++
+	}
+
+	return encoded(bits, k)
+}
+
+// Mul scales the angle modulo one turn at its original precision.
+func (v *Angle) Mul(n uint) *Angle {
+	return encoded(v.Bits, v.K*n)
+}
+
+// Div divides the encoded angle, discarding any remainder.
+func (v *Angle) Div(n uint) (*Angle, error) {
+	if n == 0 {
+		return nil, fmt.Errorf("division by zero")
+	}
+
+	return encoded(v.Bits, v.K/n), nil
+}
+
 func (v *Angle) Radian() float64 {
 	return 2 * math.Pi * math.Ldexp(float64(v.K), -int(v.Bits))
 }

@@ -381,6 +381,15 @@ func Verbose(out io.Writer, result *executor.Result, ops []ir.Op) {
 		qubits[name] = value[0]
 	}
 
+	for name, value := range result.Clbits {
+		if slices.Contains(result.ClbitArrays, name) || len(value) != 1 {
+			bitArrays[name] = value
+			continue
+		}
+
+		bits[name] = value[0]
+	}
+
 	var gates, subroutines []string
 	for _, op := range ops {
 		switch op := op.(type) {
@@ -388,14 +397,6 @@ func Verbose(out io.Writer, result *executor.Result, ops []ir.Op) {
 			if value, ok := result.Variables[op.Name]; ok && op.Constant {
 				constants[op.Name] = value
 				delete(variables, op.Name)
-			}
-
-			if value, ok := result.Clbits[op.Name]; ok {
-				if op.Type.Size == nil && len(value) == 1 {
-					bits[op.Name] = value[0]
-				} else {
-					bitArrays[op.Name] = value
-				}
 			}
 		case *ir.GateDefinition:
 			if slices.Contains(result.Names, op.Name) {

@@ -7,7 +7,7 @@ import (
 
 // caseLabel normalizes equal signed and unsigned values to the same map key.
 func (c *compiler) caseLabel(expr ir.Expr) any {
-	switch n := eval.Unwrap(c.integerExpression(expr)).(type) {
+	switch n := eval.Unwrap(c.constantExpression(expr)).(type) {
 	case int64:
 		if n < 0 {
 			return n
@@ -19,32 +19,55 @@ func (c *compiler) caseLabel(expr ir.Expr) any {
 	return nil
 }
 
-func (c *compiler) constantInteger(expr ir.Expr, typ ir.Type) any {
-	if typ.Kind != "int" && typ.Kind != "uint" {
+func (c *compiler) castConstant(expr ir.Expr, typ ir.Type) any {
+	switch typ.Kind {
+	case "int", "uint", "float", "bool":
+	default:
 		return nil
 	}
 
 	width := 64
 	if typ.Size != nil {
-		n, err := eval.Integer(c.integerExpression(typ.Size))
+		n, err := eval.Integer(c.constantExpression(typ.Size))
 		if err != nil {
 			return nil
 		}
 		width = int(n)
 	}
 
-	v := c.integerExpression(expr)
+	v := c.constantExpression(expr)
 	if v == nil {
 		return nil
 	}
 
-	result, _ := eval.CastInteger(v, width, typ.Kind == "uint")
-	return result
+	switch typ.Kind {
+	case "float":
+		n, err := eval.Number(v)
+		if err != nil {
+			return nil
+		}
+
+		switch width {
+		case 32:
+			return float64(float32(n))
+		case 64:
+			return n
+		}
+	case "bool":
+		if b, err := eval.Boolean(v); err == nil {
+			return b
+		}
+	case "int", "uint":
+		result, _ := eval.CastInteger(v, width, typ.Kind == "uint")
+		return result
+	}
+
+	return nil
 }
 
-// integerExpression recognizes constant labels without executing calls.
+// constantExpression recognizes constant labels without executing calls.
 // Expressions that require runtime evaluation have no compile-time value.
-func (c *compiler) integerExpression(expr ir.Expr) any {
+func (c *compiler) constantExpression(expr ir.Expr) any {
 	switch expr := expr.(type) {
 	case *ir.Literal:
 		if expr.Kind == "" {
@@ -52,17 +75,17 @@ func (c *compiler) integerExpression(expr ir.Expr) any {
 		}
 	case *ir.Identifier:
 		sym, _ := c.env.get(expr.Name)
-		return sym.integer
+		return sym.constant
 	case *ir.CastExpr:
-		return c.constantInteger(expr.Value, expr.Type)
+		return c.castConstant(expr.Value, expr.Type)
 	case *ir.UnaryExpr:
-		if v := c.integerExpression(expr.Value); v != nil {
+		if v := c.constantExpression(expr.Value); v != nil {
 			result, _ := eval.Unary(v, expr.Operator)
 			return result
 		}
 	case *ir.BinaryExpr:
-		left := c.integerExpression(expr.Left)
-		right := c.integerExpression(expr.Right)
+		left := c.constantExpression(expr.Left)
+		right := c.constantExpression(expr.Right)
 		if left != nil && right != nil {
 			result, _ := eval.Binary(left, right, expr.Operator)
 			return result
