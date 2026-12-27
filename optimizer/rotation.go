@@ -66,6 +66,7 @@ func sumAngles(a, b float64) (float64, bool) {
 	if math.Abs(a) < math.Abs(b) {
 		a, b = b, a
 	}
+
 	sum := a + b
 	return sum, !math.IsInf(sum, 0) && sum-a == b
 }
