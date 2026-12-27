@@ -17,8 +17,6 @@ import (
 	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/executor"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/lowering"
-	"github.com/itsubaki/qasm/optimizer"
 )
 
 func ExampleExecute() {
@@ -4850,23 +4848,6 @@ func TestExecute_nopAndUnaryPlus(t *testing.T) {
 			},
 			want: []float64{0, 0, 0, 0, 0, 0, 1, 0},
 		},
-		{
-			name:    "optimized",
-			prepare: optimizer.Optimize,
-			want:    []float64{0, 0, 0, 0, 0, 0, 1, 0},
-		},
-		{
-			name: "resolved",
-			prepare: func(circuit *ir.Circuit) (*ir.Circuit, error) {
-				optimized, err := optimizer.Optimize(circuit)
-				if err != nil {
-					return nil, err
-				}
-
-				return lowering.Lower(optimized)
-			},
-			want: []float64{0, 0, 0, 0, 0, 0, 1, 0},
-		},
 	}
 
 	for _, c := range cases {
@@ -4926,19 +4907,6 @@ func TestExecute_unaryPlusValues(t *testing.T) {
 			prepare: func(circuit *ir.Circuit) (*ir.Circuit, error) {
 				return circuit, nil
 			},
-			want: want{
-				Variables: map[string]any{
-					"calls": int64(1),
-					"n":     int64(-3),
-					"u":     uint(5),
-					"f":     -1.5,
-				},
-				Bits: []bool{true, false, false, false},
-			},
-		},
-		{
-			name:    "optimized",
-			prepare: optimizer.Optimize,
 			want: want{
 				Variables: map[string]any{
 					"calls": int64(1),

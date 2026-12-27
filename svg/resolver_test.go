@@ -5,8 +5,6 @@ import (
 
 	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/executor"
-	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/lowering"
 	"github.com/itsubaki/qasm/svg"
 )
 
@@ -120,25 +118,14 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 			t.Errorf("%s: execution qubits=%d, want=%d", c.name, got, c.want.Qubits)
 		}
 
-		lowered, err := lowering.Lower(circuit)
+		layout, err := svg.NewLayout(circuit)
 		if err != nil {
-			t.Errorf("%s: Lower: %v", c.name, err)
+			t.Errorf("%s: NewLayout: %v", c.name, err)
 			continue
 		}
 
-		for name, input := range map[string]*ir.Circuit{
-			"source":  circuit,
-			"lowered": lowered,
-		} {
-			layout, err := svg.NewLayout(input)
-			if err != nil {
-				t.Errorf("%s: %s: NewLayout: %v", c.name, name, err)
-				continue
-			}
-
-			if got := len(layout.Wires); got != c.want.Wires {
-				t.Errorf("%s: %s wires=%d, want=%d", c.name, name, got, c.want.Wires)
-			}
+		if got := len(layout.Wires); got != c.want.Wires {
+			t.Errorf("%s: wires=%d, want=%d", c.name, got, c.want.Wires)
 		}
 	}
 }

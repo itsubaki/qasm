@@ -9,7 +9,6 @@ import (
 
 	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/lowering"
 	"github.com/itsubaki/qasm/svg"
 )
 
@@ -628,16 +627,6 @@ func TestNewLayout_nopAndUnaryPlus(t *testing.T) {
 			name: "structured",
 			prepare: func(circuit *ir.Circuit) (*ir.Circuit, error) {
 				return circuit, nil
-			},
-			want: want{
-				Wires: 3,
-				Ops:   1,
-			},
-		},
-		{
-			name: "resolved",
-			prepare: func(circuit *ir.Circuit) (*ir.Circuit, error) {
-				return lowering.Lower(circuit)
 			},
 			want: want{
 				Wires: 3,

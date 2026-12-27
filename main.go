@@ -15,23 +15,18 @@ import (
 	"github.com/itsubaki/q"
 	"github.com/itsubaki/q/math/epsilon"
 	"github.com/itsubaki/qasm/compiler"
-	"github.com/itsubaki/qasm/emitter"
 	"github.com/itsubaki/qasm/executor"
 	"github.com/itsubaki/qasm/formatter"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/lowering"
-	"github.com/itsubaki/qasm/optimizer"
 	"github.com/itsubaki/qasm/parser"
 	"github.com/itsubaki/qasm/scan"
 	renderer "github.com/itsubaki/qasm/svg"
-	"github.com/itsubaki/qasm/transpiler"
 )
 
 func main() {
 	var filepath string
 	var top, maxQubits int
 	var repl, lex, parse, format, validate, svg, verbose, includeStdgates bool
-	var optimize, lower, emit bool
 	var theme string
 	flag.StringVar(&filepath, "f", "", "filepath")
 	flag.IntVar(&top, "top", -1, "top results")
@@ -43,9 +38,6 @@ func main() {
 	flag.BoolVar(&format, "format", false, "Format the input as OpenQASM source")
 	flag.BoolVar(&validate, "validate", false, "Validate the input without executing it")
 	flag.BoolVar(&svg, "svg", false, "Render the circuit as an SVG")
-	flag.BoolVar(&optimize, "optimize", false, "Optimize the circuit before execution or emission")
-	flag.BoolVar(&lower, "lower", false, "Resolve the circuit statically before execution or emission")
-	flag.BoolVar(&emit, "emit", false, "Write the transformed circuit as OpenQASM instead of executing it")
 	flag.BoolVar(&verbose, "verbose", false, "Enable verbose output")
 	flag.StringVar(&theme, "theme", "paper", "SVG theme (paper/cyber)")
 	flag.Parse()
@@ -125,23 +117,6 @@ func main() {
 			os.Exit(1)
 		}
 
-		circuit, err = transpile(circuit, optimize, lower)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-
-		if emit {
-			source, err := emitter.Emit(circuit)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
-			}
-
-			fmt.Print(source)
-			return
-		}
-
 		result, err := executor.Execute(circuit, executor.WithMaxQubits(maxQubits))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -166,29 +141,6 @@ func compile(filepath string) (*ir.Circuit, error) {
 	}
 
 	return compiler.Compile(text)
-}
-
-func transpile(circuit *ir.Circuit, optimize, lower bool) (*ir.Circuit, error) {
-	var passes []transpiler.Pass
-	if optimize {
-		passes = append(passes, optimizer.Optimize)
-	}
-
-	if lower {
-		passes = append(passes, loweringPass())
-	}
-
-	if optimize && lower {
-		passes = append(passes, optimizer.Optimize)
-	}
-
-	return transpiler.Transpile(circuit, passes...)
-}
-
-func loweringPass(options ...lowering.Option) transpiler.Pass {
-	return func(circuit *ir.Circuit) (*ir.Circuit, error) {
-		return lowering.Lower(circuit, options...)
-	}
 }
 
 func read(filepath string) (string, error) {
