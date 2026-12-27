@@ -13,13 +13,20 @@ type Angle struct {
 }
 
 func New(bits uint, radian float64) *Angle {
-	k := math.Ldexp(Mod2Pi(radian)/(2*math.Pi), int(bits))
+	// Quantize the magnitude before negating so adding a full turn
+	// cannot erase small negative angles.
+	k := math.Ldexp(Mod2Pi(math.Abs(radian))/(2*math.Pi), int(bits))
 	rounded := math.RoundToEven(k)
 	if rounded == math.Ldexp(1, int(bits)) {
 		rounded = 0
 	}
 
-	return FromBits(bits, uint(rounded))
+	n := uint(rounded)
+	if radian < 0 {
+		n = -n
+	}
+
+	return FromBits(bits, n)
 }
 
 // FromBits interprets the low bits of kr as a binary fraction of one turn.

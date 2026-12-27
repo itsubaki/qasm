@@ -564,6 +564,16 @@ func TestCompile_invalid(t *testing.T) {
 			want: "duplicate switch case",
 		},
 		{
+			name: "duplicate bitstring label",
+			text: `switch (1) { case 1 {} case int[4]("00_01") {} }`,
+			want: "duplicate switch case",
+		},
+		{
+			name: "duplicate label through bit cast",
+			text: `switch (1) { case 1 {} case int[4](bit[4](17)) {} }`,
+			want: "duplicate switch case",
+		},
+		{
 			name: "duplicate sized label",
 			text: `const uint[4] n = 1; switch (1) { case ~n {} case 14 {} }`,
 			want: "duplicate switch case",

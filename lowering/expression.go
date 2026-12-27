@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strings"
 
 	"github.com/itsubaki/qasm/eval"
 	"github.com/itsubaki/qasm/ir"
@@ -29,18 +28,7 @@ func (l *lowerer) expression(expr ir.Expr, valueRequired bool) (any, error) {
 			return nil, fmt.Errorf("literal %q: %w", expr.Kind, ErrNotStatic)
 		}
 
-		var bits []bool
-		for _, char := range strings.Trim(expr.Value.(string), "\"") {
-			switch char {
-			case '0', '1':
-				bits = append(bits, char == '1')
-			case '_':
-			default:
-				return nil, fmt.Errorf("invalid bitstring %q", expr.Value)
-			}
-		}
-
-		return bits, nil
+		return eval.ParseBitString(expr.Value.(string))
 	case *ir.Identifier:
 		b, ok := l.env.get(expr.Name)
 		if !ok {

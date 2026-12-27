@@ -1833,6 +1833,11 @@ func TestExecute_invalid(t *testing.T) {
 			want: "cannot divide an integer by an angle",
 		},
 		{
+			name: "unsized angle product",
+			text: `angle a = pi; angle b = pi; float c = a * b;`,
+			want: "cannot multiply two angles",
+		},
+		{
 			name: "angle times angle",
 			text: `angle[4] a = pi; angle[4] b = pi; float r = a * b;`,
 			want: "cannot multiply two angles",
@@ -5087,6 +5092,23 @@ func TestExecute_numericPrecision(t *testing.T) {
 		{
 			name:   "square root at negative odd multiple of pi",
 			source: `h q; pow(0.5) @ p(-3*pi) q; s q; h q;`,
+		},
+		{
+			name:   "square root at negative eleven pi",
+			source: `h q; pow(0.5) @ p(-11*pi) q; s q; h q;`,
+		},
+		{
+			name:   "square root just above negative eleven pi",
+			source: `h q; pow(0.5) @ p(-11*pi+5e-13) q; sdg q; h q;`,
+		},
+		{
+			name: "negative angle step",
+			source: `angle[64] a = tau/(2.0**64); angle[64] b = -tau/(2.0**64);
+				if (b == -a && b != 0) { x q; }`,
+		},
+		{
+			name:   "unsized angles wrap",
+			source: `angle a = pi; angle b = pi; if (a + b == 0) { x q; }`,
 		},
 		{
 			name:   "square root just above pi",

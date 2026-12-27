@@ -6,6 +6,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/itsubaki/qasm/angle"
 	"github.com/itsubaki/qasm/value"
@@ -440,6 +441,91 @@ func binaryValues(left, right any, operator string) (any, error) {
 	default:
 		return nil, fmt.Errorf("unsupported binary operator %q", operator)
 	}
+}
+
+// CastAngle preserves the encoded fraction when converting between widths.
+func CastAngle(val any, size int) (*angle.Angle, error) {
+	if size < 1 || size > 64 {
+		return nil, fmt.Errorf("unsupported angle width %d", size)
+	}
+
+	if bits, ok := val.([]bool); ok {
+		if len(bits) != size {
+			return nil, fmt.Errorf("bit to angle width mismatch: got=%d, want=%d", len(bits), size)
+		}
+
+		encoded, err := BitInteger(bits)
+		if err != nil {
+			return nil, err
+		}
+
+		return angle.FromBits(uint(size), encoded), nil
+	}
+
+	if phase, ok := val.(*angle.Angle); ok {
+		return phase.Resize(uint(size)), nil
+	}
+
+	n, err := Number(val)
+	if err != nil {
+		return nil, err
+	}
+
+	return angle.New(uint(size), n), nil
+}
+
+// ParseBitString decodes a bit string in most-significant-bit order.
+func ParseBitString(text string) ([]bool, error) {
+	var bits []bool
+	for _, char := range strings.Trim(text, "\"") {
+		switch char {
+		case '0', '1':
+			bits = append(bits, char == '1')
+		case '_':
+		default:
+			return nil, fmt.Errorf("invalid bitstring %q", text)
+		}
+	}
+
+	return bits, nil
+}
+
+// CastBits converts an integer or a bit array to a register of the given size.
+func CastBits(val any, size int) ([]bool, error) {
+	if size < 0 {
+		return nil, fmt.Errorf("invalid bit width %d", size)
+	}
+
+	bits := make([]bool, size)
+	if val == nil {
+		return bits, nil
+	}
+
+	if src, ok := val.([]bool); ok {
+		if len(src) != size {
+			return nil, fmt.Errorf("bit array size mismatch: got=%d, want=%d", len(src), size)
+		}
+
+		copy(bits, src)
+		return bits, nil
+	}
+
+	var n uint64
+	if unsigned, ok := val.(uint); ok {
+		n = uint64(unsigned)
+	} else {
+		signed, err := Integer(val)
+		if err != nil {
+			return nil, err
+		}
+		n = uint64(signed)
+	}
+
+	for i := range size {
+		bits[size-1-i] = i < 64 && (n>>i)&1 != 0
+	}
+
+	return bits, nil
 }
 
 func BitInteger(bits []bool) (uint, error) {

@@ -107,6 +107,17 @@ func (u *unitary) remap(indices map[q.Qubit]q.Qubit) *unitary {
 	return &out
 }
 
+// Canonicalize odd multiples before exponentiation loses the original
+// angle at the branch cut. Leave nearby phases and large arguments alone.
+func canonicalPhase(x float64) float64 {
+	n := math.Round(x / math.Pi)
+	if math.Abs(n) < 1<<52 && int64(n)%2 != 0 && x == n*math.Pi {
+		return math.Pi
+	}
+
+	return x
+}
+
 func primitive(name string, params []float64, targets []q.Qubit) (*unitary, error) {
 	var m *matrix.Matrix
 	var numParams, numTargets int
@@ -190,9 +201,9 @@ func primitive(name string, params []float64, targets []q.Qubit) (*unitary, erro
 	} else {
 		switch name {
 		case "U":
-			m = gate.U(params[0], params[1], params[2]).Mul(cmplx.Exp(complex(0, params[0]/2)))
+			m = gate.U(params[0], canonicalPhase(params[1]), canonicalPhase(params[2])).Mul(cmplx.Exp(complex(0, params[0]/2)))
 		case "gphase":
-			m = matrix.New([]complex128{cmplx.Exp(complex(0, params[0]))})
+			m = matrix.New([]complex128{cmplx.Exp(complex(0, canonicalPhase(params[0])))})
 		case "x":
 			m = gate.X()
 		case "y":
@@ -216,7 +227,7 @@ func primitive(name string, params []float64, targets []q.Qubit) (*unitary, erro
 		case "id", "i":
 			m = matrix.Identity(2)
 		case "p", "phase", "u1":
-			m = gate.U(0, 0, params[0])
+			m = gate.U(0, 0, canonicalPhase(params[0]))
 		case "rx":
 			m = gate.RX(params[0])
 		case "ry":

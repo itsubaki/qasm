@@ -39,7 +39,7 @@ func (c *compiler) caseLabel(expr ir.Expr) any {
 
 func (c *compiler) castConstant(expr ir.Expr, typ ir.Type) any {
 	switch typ.Kind {
-	case "int", "uint", "float", "bool":
+	case "int", "uint", "float", "bool", "bit":
 	default:
 		return nil
 	}
@@ -59,6 +59,13 @@ func (c *compiler) castConstant(expr ir.Expr, typ ir.Type) any {
 	}
 
 	switch typ.Kind {
+	case "bit":
+		if typ.Size == nil || width < 1 || width > 64 {
+			return nil
+		}
+		if bits, err := eval.CastBits(v, width); err == nil {
+			return bits
+		}
 	case "float":
 		n, err := eval.Number(v)
 		if err != nil {
@@ -88,6 +95,11 @@ func (c *compiler) castConstant(expr ir.Expr, typ ir.Type) any {
 func (c *compiler) constantExpression(expr ir.Expr) any {
 	switch expr := expr.(type) {
 	case *ir.Literal:
+		if expr.Kind == "bitstring" {
+			if bits, err := eval.ParseBitString(expr.Value.(string)); err == nil {
+				return bits
+			}
+		}
 		if expr.Kind == "" {
 			return expr.Value
 		}

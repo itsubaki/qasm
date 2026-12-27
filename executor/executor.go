@@ -725,18 +725,7 @@ func (e *executor) expression(expr ir.Expr, valueRequired bool) (any, error) {
 				return nil, fmt.Errorf("invalid bitstring %T", expr.Value)
 			}
 
-			var bits []bool
-			for _, char := range strings.Trim(text, "\"") {
-				switch char {
-				case '0', '1':
-					bits = append(bits, char == '1')
-				case '_':
-				default:
-					return nil, fmt.Errorf("invalid bitstring %q", text)
-				}
-			}
-
-			return bits, nil
+			return eval.ParseBitString(text)
 		default:
 			return nil, fmt.Errorf("unsupported literal kind %q", expr.Kind)
 		}
@@ -1307,36 +1296,7 @@ func (e *executor) cast(val any, typ ir.Type) (any, error) {
 			return nil, err
 		}
 
-		bits := make([]bool, size)
-		if val == nil {
-			return bits, nil
-		}
-
-		if src, ok := val.([]bool); ok {
-			if len(src) != size {
-				return nil, fmt.Errorf("bit array size mismatch: got=%d, want=%d", len(src), size)
-			}
-
-			copy(bits, src)
-			return bits, nil
-		}
-
-		var n uint64
-		if unsigned, ok := val.(uint); ok {
-			n = uint64(unsigned)
-		} else {
-			signed, err := integer(val)
-			if err != nil {
-				return nil, err
-			}
-			n = uint64(signed)
-		}
-
-		for i := range size {
-			bits[size-1-i] = i < 64 && (n>>i)&1 != 0
-		}
-
-		return bits, nil
+		return eval.CastBits(val, size)
 	}
 
 	if typ.Kind == "bool" {
@@ -1355,61 +1315,34 @@ func (e *executor) cast(val any, typ ir.Type) (any, error) {
 		return nil, fmt.Errorf("unsupported runtime type %q", typ.Kind)
 	}
 
-	n, err := number(val)
-	if err != nil {
-		return nil, err
+	width := 64
+	if typ.Size != nil {
+		size, err := e.size(typ.Size)
+		if err != nil {
+			return nil, err
+		}
+
+		width = size
 	}
 
 	switch typ.Kind {
-	case "float", "angle":
-		if typ.Size != nil {
-			size, err := e.size(typ.Size)
-			if err != nil {
-				return nil, err
-			}
-
-			if typ.Kind == "float" && size != 32 && size != 64 || typ.Kind == "angle" && (size < 1 || size > 64) {
-				return nil, fmt.Errorf("unsupported %s width %d", typ.Kind, size)
-			}
-
-			if typ.Kind == "float" && size == 32 {
-				return float64(float32(n)), nil
-			}
-
-			if typ.Kind == "angle" {
-				if bits, ok := val.([]bool); ok {
-					if len(bits) != size {
-						return nil, fmt.Errorf("bit to angle width mismatch: got=%d, want=%d", len(bits), size)
-					}
-
-					encoded, err := eval.BitInteger(bits)
-					if err != nil {
-						return nil, err
-					}
-
-					return angle.FromBits(uint(size), encoded), nil
-				}
-
-				if phase, ok := val.(*angle.Angle); ok {
-					return phase.Resize(uint(size)), nil
-				}
-
-				return angle.New(uint(size), n), nil
-			}
+	case "angle":
+		return eval.CastAngle(val, width)
+	case "float":
+		n, err := number(val)
+		if err != nil {
+			return nil, err
 		}
 
-		return n, nil
+		switch width {
+		case 32:
+			return float64(float32(n)), nil
+		case 64:
+			return n, nil
+		default:
+			return nil, fmt.Errorf("unsupported float width %d", width)
+		}
 	case "int", "uint":
-		width := 64
-		if typ.Size != nil {
-			size, err := e.size(typ.Size)
-			if err != nil {
-				return nil, err
-			}
-
-			width = size
-		}
-
 		return eval.CastInteger(val, width, typ.Kind == "uint")
 	default:
 		return nil, fmt.Errorf("unsupported runtime type %q", typ.Kind)

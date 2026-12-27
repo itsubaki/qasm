@@ -588,6 +588,11 @@ func TestLower_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "unsized angle product",
+			text: `angle a = pi; angle b = pi; float c = a * b;`,
+			want: "cannot multiply two angles",
+		},
+		{
 			name: "duplicateOperand",
 			text: `qubit q; ctrl @ U(0,0,0) q, q;`,
 			want: "duplicate qubit",

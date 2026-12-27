@@ -94,6 +94,16 @@ func TestNew(t *testing.T) {
 			},
 		},
 		{
+			name:   "negativeOneStep64",
+			bits:   64,
+			radian: -2 * math.Pi / (1 << 64),
+			want: want{
+				K:         math.MaxUint64,
+				BitString: "1111111111111111111111111111111111111111111111111111111111111111",
+				Radian:    2 * math.Pi,
+			},
+		},
+		{
 			name:   "smallestNegative",
 			bits:   3,
 			radian: -math.SmallestNonzeroFloat64,
