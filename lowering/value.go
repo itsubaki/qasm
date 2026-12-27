@@ -204,17 +204,14 @@ func binary(left, right any, operator string) (any, error) {
 
 		return result.Value(), nil
 	case "**":
-		if x, ok := left.(int64); ok {
+		switch x := left.(type) {
+		case int64:
 			if y, ok := right.(int64); ok && y >= 0 {
-				var result int64 = 1
-				for y > 0 {
-					if y&1 == 1 {
-						result *= x
-					}
-					x *= x
-					y >>= 1
-				}
-				return result, nil
+				return value.Pow(x, y), nil
+			}
+		case uint:
+			if y, ok := right.(uint); ok {
+				return value.Pow(x, y), nil
 			}
 		}
 

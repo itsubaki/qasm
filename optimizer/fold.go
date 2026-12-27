@@ -129,16 +129,7 @@ func foldBinary(operator string, left, right any) *ir.Literal {
 func foldPower(left, right any) *ir.Literal {
 	if base, ok := left.(int64); ok {
 		if exponent, ok := right.(int64); ok && exponent >= 0 {
-			var result int64 = 1
-			for exponent > 0 {
-				if exponent&1 != 0 {
-					result *= base
-				}
-				base *= base
-				exponent >>= 1
-			}
-
-			return scalarLiteral(result)
+			return scalarLiteral(value.Pow(base, exponent))
 		}
 	}
 

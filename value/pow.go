@@ -1,13 +1,9 @@
 package value
 
-// Pow returns a^r, the base-a exponential of r.
-func Pow[T int | int64](a, r T) T {
-	if a == 0 {
+// Pow returns a^r for nonnegative r, including 0^0 = 1.
+func Pow[T int | int64 | uint](a, r T) T {
+	if a == 0 && r != 0 {
 		return 0
-	}
-
-	if r == 0 {
-		return 1
 	}
 
 	// exponentiation by squaring

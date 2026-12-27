@@ -55,6 +55,11 @@ func TestOptimize_mergeStaticRotations(t *testing.T) {
 		want   want
 	}{
 		{
+			name:   "preserve small rotation between large angles",
+			source: `include "stdgates.inc"; qubit q; ry(1e17) q; ry(pi) q; ry(-1e17) q;`,
+			want:   want{Calls: 3},
+		},
+		{
 			name:   "rx",
 			source: `include "stdgates.inc"; qubit q; rx(0.25) q; rx(0.5) q;`,
 			want: want{

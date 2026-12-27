@@ -49,15 +49,25 @@ func mergeStaticRotations(circuit *ir.Circuit) (bool, error) {
 			return nil, false
 		}
 
-		angle := scalarLiteral(x + y)
-		if angle == nil {
+		angle, ok := sumAngles(x, y)
+		if !ok {
 			return nil, false
 		}
 
 		out := *left
-		out.Params = []ir.Expr{angle}
+		out.Params = []ir.Expr{scalarLiteral(angle)}
 		return &out, true
 	})
+}
+
+// sumAngles uses FastTwoSum to check that the sum is exact. Even a small
+// relative rounding error can change a rotation by several radians.
+func sumAngles(a, b float64) (float64, bool) {
+	if math.Abs(a) < math.Abs(b) {
+		a, b = b, a
+	}
+	sum := a + b
+	return sum, !math.IsInf(sum, 0) && sum-a == b
 }
 
 func rotationDefinition(name string, symbols map[string]callSymbol) bool {

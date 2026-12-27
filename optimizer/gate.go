@@ -1,7 +1,6 @@
 package optimizer
 
 import (
-	"math"
 	"reflect"
 	"slices"
 
@@ -182,8 +181,8 @@ func mergeRotations(circuit *ir.Circuit) (bool, error) {
 			return nil, false
 		}
 
-		angle := left.Params[0] + right.Params[0]
-		if math.IsNaN(angle) || math.IsInf(angle, 0) {
+		angle, ok := sumAngles(left.Params[0], right.Params[0])
+		if !ok {
 			return nil, false
 		}
 

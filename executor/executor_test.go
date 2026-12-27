@@ -4990,3 +4990,41 @@ func TestExecute_unaryPlusValues(t *testing.T) {
 		}
 	}
 }
+
+func TestExecute_numericPrecision(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		source string
+	}{
+		{"unsigned power", `uint[64] n = 3; uint[64] r = n ** 34;
+			if (r == 16677181699666569) { x q; }`},
+		{"unsigned zero exponent", `uint[64] n = 0; if (n ** 0 == 1) { x q; }`},
+		{"float comparisons", `const float a = 1000000.0; const float b = 1000001.0;
+			if (a < b && b > a && !(a >= b) && !(b <= a) && a != b && !(a == b)) { x q; }`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			circuit, err := compiler.Compile(`include "stdgates.inc"; qubit q; ` + c.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			optimized, err := optimizer.Optimize(circuit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lowered, err := lowering.Lower(circuit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, input := range map[string]*ir.Circuit{"direct": circuit, "optimized": optimized, "lowered": lowered} {
+				result, err := executor.Execute(input)
+				if err != nil {
+					t.Errorf("%s: %v", name, err)
+					continue
+				}
+				if got := result.Q.Probability()[1]; math.Abs(got-1) > 1e-12 {
+					t.Errorf("%s: P(1) = %v, want 1", name, got)
+				}
+			}
+		})
+	}
+}

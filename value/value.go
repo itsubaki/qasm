@@ -184,6 +184,8 @@ func (v *Value) Pow(w *Value) (*Value, error) {
 		return New(Pow(left, b.v.(int))), nil
 	case int64:
 		return New(Pow(left, b.v.(int64))), nil
+	case uint:
+		return New(Pow(left, b.v.(uint))), nil
 	case float64:
 		return New(math.Pow(left, b.v.(float64))), nil
 	}
@@ -203,7 +205,7 @@ func (v *Value) Eq(w *Value) (*Value, error) {
 	case int64:
 		return New(left == b.v.(int64)), nil
 	case float64:
-		return New(isClose(left, b.v.(float64))), nil
+		return New(left == b.v.(float64)), nil
 	case bool:
 		return New(left == b.v.(bool)), nil
 	case uint:
@@ -225,7 +227,7 @@ func (v *Value) NotEq(w *Value) (*Value, error) {
 	case int64:
 		return New(left != b.v.(int64)), nil
 	case float64:
-		return New(!isClose(left, b.v.(float64))), nil
+		return New(left != b.v.(float64)), nil
 	case bool:
 		return New(left != b.v.(bool)), nil
 	case uint:
@@ -233,10 +235,6 @@ func (v *Value) NotEq(w *Value) (*Value, error) {
 	}
 
 	return nil, fmt.Errorf("unexpected %T != %T", a.v, b.v)
-}
-
-func isClose(a, b float64) bool {
-	return math.Abs(a-b) <= 1e-8+1e-5*math.Max(math.Abs(a), math.Abs(b))
 }
 
 func (v *Value) LessThan(w *Value) (*Value, error) {
@@ -271,7 +269,7 @@ func (v *Value) LessThanOrEqual(w *Value) (*Value, error) {
 	case int64:
 		return New(left <= b.v.(int64)), nil
 	case float64:
-		return New(left < b.v.(float64) || isClose(left, b.v.(float64))), nil
+		return New(left <= b.v.(float64)), nil
 	case uint:
 		return New(left <= b.v.(uint)), nil
 	}
@@ -311,7 +309,7 @@ func (v *Value) GreaterThanOrEqual(w *Value) (*Value, error) {
 	case int64:
 		return New(left >= b.v.(int64)), nil
 	case float64:
-		return New(left > b.v.(float64) || isClose(left, b.v.(float64))), nil
+		return New(left >= b.v.(float64)), nil
 	case uint:
 		return New(left >= b.v.(uint)), nil
 	}
