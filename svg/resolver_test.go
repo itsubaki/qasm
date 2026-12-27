@@ -20,6 +20,54 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		want want
 	}{
 		{
+			name: "staticShortCircuit",
+			decl: `const int n = int(true || (1 / 0 == 0));`,
+			want: want{
+				Qubits: 1,
+				Wires: 2,
+			},
+		},
+		{
+			name: "angleFromBitstring",
+			decl: `const angle[4] a = angle[4]("10_00"); const int n = a;`,
+			want: want{
+				Qubits: 3,
+				Wires: 6,
+			},
+		},
+		{
+			name: "intFromBool",
+			decl: `const int n = int(bool(3));`,
+			want: want{
+				Qubits: 1,
+				Wires: 2,
+			},
+		},
+		{
+			name: "intFromBits",
+			decl: `const int n = int(bit[3](3));`,
+			want: want{
+				Qubits: 3,
+				Wires: 6,
+			},
+		},
+		{
+			name: "unsignedPlusInteger",
+			decl: `const uint[4] a = 2; const int n = a + 1;`,
+			want: want{
+				Qubits: 3,
+				Wires: 6,
+			},
+		},
+		{
+			name: "negativeExponent",
+			decl: `const int n = 2 ** (-1) * 4;`,
+			want: want{
+				Qubits: 2,
+				Wires: 4,
+			},
+		},
+		{
 			name: "signedWidth",
 			decl: "const int[2] n = 5;",
 			want: want{
@@ -65,6 +113,38 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 			want: want{
 				Qubits: 1,
 				Wires:  2,
+			},
+		},
+		{
+			name: "angleAdditionWraps",
+			decl: "const angle[2] a = pi; const int x = a + a; const int n = x + 1;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
+			name: "angleMultiplicationWraps",
+			decl: "const angle[2] a = pi; const int x = a * 2; const int n = x + 1;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
+			name: "angleNegationWraps",
+			decl: "const angle[2] a = pi; const int x = -a; const int n = x + 1;",
+			want: want{
+				Qubits: 4,
+				Wires:  8,
+			},
+		},
+		{
+			name: "angleSubtractionWraps",
+			decl: "const angle[2] a = pi; const int x = angle[2](0) - a; const int n = x + 1;",
+			want: want{
+				Qubits: 4,
+				Wires:  8,
 			},
 		},
 		{
