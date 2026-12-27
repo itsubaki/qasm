@@ -6,7 +6,7 @@ import (
 )
 
 type sized struct {
-	n     uint
+	n     any
 	width int
 }
 
@@ -27,32 +27,50 @@ func Unwrap(v any) any {
 	return v
 }
 
-func width(v any) int {
+func width(v any, signed bool) int {
 	switch x := v.(type) {
 	case sized:
 		return x.width
 	case uint:
 		return 64
+	case int64:
+		// Small literals are represented as int64 even in unsigned expressions.
+		if signed {
+			return 64
+		}
 	}
 	return 0
 }
 
-// unsignedResult restores the width of an unsigned expression before its next use.
+// integerResult restores the width of an integer expression before its next use.
 // A shift count or exponent does not widen the left operand.
-func unsignedResult(result, left, right any, op string) any {
-	n, ok := result.(uint)
-	if !ok {
+func integerResult(result, left, right any, op string) any {
+	_, signed := result.(int64)
+	bits := width(left, signed)
+	if op != "<<" && op != ">>" && op != "**" {
+		bits = max(bits, width(right, signed))
+	}
+	if bits == 0 || bits == 64 {
 		return result
 	}
 
-	bits := width(left)
-	if op != "<<" && op != ">>" && op != "**" {
-		bits = max(bits, width(right))
+	switch n := result.(type) {
+	case uint:
+		return newUnsigned(n, bits)
+	case int64:
+		return newSigned(n, bits)
 	}
-	if bits == 0 {
+
+	return result
+}
+
+func newSigned(n int64, width int) any {
+	if width == 64 {
 		return n
 	}
-	return newUnsigned(n, bits)
+
+	shift := 64 - width
+	return sized{n: n << shift >> shift, width: width}
 }
 
 // CastInteger applies the declared width without rounding integer values through float64.
@@ -94,10 +112,5 @@ func CastInteger(val any, width int, unsigned bool) (any, error) {
 		return newUnsigned(uint(bits), width), nil
 	}
 
-	bits &= math.MaxUint64 >> (64 - width)
-	if width < 64 && bits&(1<<(width-1)) != 0 {
-		bits |= math.MaxUint64 << width
-	}
-
-	return int64(bits), nil
+	return newSigned(int64(bits), width), nil
 }

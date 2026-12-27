@@ -300,6 +300,14 @@ func TestExecute_gates(t *testing.T) {
 			},
 		},
 		{
+			name: "large phase distinct from pi",
+			text: `qubit q; h q; p(1e16) q;`,
+			want: []complex128{
+				1 / math.Sqrt2,
+				cmplx.Exp(1e16i) / math.Sqrt2,
+			},
+		},
+		{
 			name: "rotated conjugate eigenphases",
 			text: `qubit q; pow(0.5) @ rx(pi) q;`,
 			want: []complex128{

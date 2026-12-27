@@ -9,7 +9,7 @@ import (
 
 func foldConstants(circuit *ir.Circuit) (bool, error) {
 	r := &rewriter{
-		expression: func(expr ir.Expr, _ *scope) (ir.Expr, bool) {
+		expression: func(expr ir.Expr, _ *scope, _ bool) (ir.Expr, bool) {
 			if literal := fold(expr); literal != nil {
 				return literal, true
 			}
@@ -139,12 +139,7 @@ func foldPower(left, right any) *ir.Literal {
 		return nil
 	}
 
-	result := math.Pow(base, exponent)
-	if _, ok := left.(int64); ok && exponent >= 0 && math.Trunc(exponent) == exponent && result < math.MaxInt64 && result >= math.MinInt64 {
-		return scalarLiteral(int64(result))
-	}
-
-	return scalarLiteral(result)
+	return scalarLiteral(math.Pow(base, exponent))
 }
 
 func scalarLiteral(val any) *ir.Literal {

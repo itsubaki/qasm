@@ -113,7 +113,7 @@ func Unary(operand any, operator string) (any, error) {
 		return nil, err
 	}
 
-	return unsignedResult(result.Value(), operand, nil, operator), nil
+	return integerResult(result.Value(), operand, nil, operator), nil
 }
 
 func Binary(left, right any, operator string) (any, error) {
@@ -122,7 +122,7 @@ func Binary(left, right any, operator string) (any, error) {
 		return nil, err
 	}
 
-	return unsignedResult(result, left, right, operator), nil
+	return integerResult(result, left, right, operator), nil
 }
 
 // Nonnegative integer literals use int64 until promoted.
@@ -280,7 +280,7 @@ func binaryValues(left, right any, operator string) (any, error) {
 		}
 	}
 
-	if _, ok := right.(uint); ok {
+	if _, ok := right.(uint); ok && operator != "<<" && operator != ">>" {
 		if n, ok := left.(int64); ok && n >= 0 {
 			left = uint(n)
 		}
@@ -354,10 +354,6 @@ func binaryValues(left, right any, operator string) (any, error) {
 		power := math.Pow(x, y)
 		if math.IsNaN(power) || math.IsInf(power, 0) {
 			return nil, fmt.Errorf("invalid power")
-		}
-
-		if _, ok := left.(int64); ok && y >= 0 && math.Trunc(y) == y && power < math.MaxInt64 && power >= math.MinInt64 {
-			return int64(power), nil
 		}
 
 		return power, nil

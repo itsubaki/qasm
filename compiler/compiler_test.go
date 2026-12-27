@@ -569,6 +569,21 @@ func TestCompile_invalid(t *testing.T) {
 			want: "duplicate switch case",
 		},
 		{
+			name: "duplicate label through scalar bit",
+			text: `switch (1) { case 1 {} case int[4](bit(1)) {} }`,
+			want: "duplicate switch case",
+		},
+		{
+			name: "duplicate label through wide bit register",
+			text: `switch (1) { case 1 {} case int[4](bit[65](1)) {} }`,
+			want: "duplicate switch case",
+		},
+		{
+			name: "duplicate label through encoded angle",
+			text: `switch (1) { case 1 {} case int[4](bit[4](angle[4]("0001"))) {} }`,
+			want: "duplicate switch case",
+		},
+		{
 			name: "duplicate label through bit cast",
 			text: `switch (1) { case 1 {} case int[4](bit[4](17)) {} }`,
 			want: "duplicate switch case",

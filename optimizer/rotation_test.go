@@ -55,6 +55,13 @@ func TestOptimize_mergeStaticRotations(t *testing.T) {
 		want   want
 	}{
 		{
+			name:   "large merged phase",
+			source: `include "stdgates.inc"; qubit q; h q; p(5e15) q; p(5e15) q; h q;`,
+			want: want{
+				Calls: 3,
+			},
+		},
+		{
 			name:   "rounded intermediate in custom gate",
 			source: `include "stdgates.inc"; gate f(a) b { U(0,0,(a+1e17)-1e17) b; } qubit q; h q; f(5.0) q; f(5.0) q; h q;`,
 			want: want{

@@ -4,17 +4,17 @@ import "github.com/itsubaki/qasm/ir"
 
 type scope struct {
 	outer  *scope
-	values map[string]*ir.Literal
+	values map[string]*ir.Declaration
 }
 
 func newScope(outer *scope) *scope {
 	return &scope{
 		outer:  outer,
-		values: make(map[string]*ir.Literal),
+		values: make(map[string]*ir.Declaration),
 	}
 }
 
-func (s *scope) get(name string) *ir.Literal {
+func (s *scope) get(name string) *ir.Declaration {
 	if value, ok := s.values[name]; ok {
 		return value
 	}
@@ -27,7 +27,7 @@ func (s *scope) get(name string) *ir.Literal {
 }
 
 type rewriter struct {
-	expression func(ir.Expr, *scope) (ir.Expr, bool)
+	expression func(ir.Expr, *scope, bool) (ir.Expr, bool)
 	operation  func(ir.Op) (ir.Op, bool)
 	sequence   func([]ir.Op) ([]ir.Op, bool)
 	changed    bool
@@ -119,8 +119,8 @@ func (r *rewriter) children(op ir.Op, env *scope) ir.Op {
 	case *ir.Declaration:
 		out := *op
 		out.Type = r.typ(op.Type, env)
-		out.Value = r.expr(op.Value, env)
-		env.values[out.Name] = constantValue(&out)
+		out.Value = r.rewriteExpr(op.Value, env, true)
+		env.values[out.Name] = &out
 		return &out
 	case *ir.Alias:
 		out := *op
@@ -271,13 +271,17 @@ func (r *rewriter) exprs(exprs []ir.Expr, env *scope) []ir.Expr {
 }
 
 func (r *rewriter) expr(expr ir.Expr, env *scope) ir.Expr {
+	return r.rewriteExpr(expr, env, false)
+}
+
+func (r *rewriter) rewriteExpr(expr ir.Expr, env *scope, initializer bool) ir.Expr {
 	if expr == nil {
 		return nil
 	}
 
 	out := r.expressionChildren(expr, env)
 	if r.expression != nil {
-		updated, changed := r.expression(out, env)
+		updated, changed := r.expression(out, env, initializer)
 		r.changed = r.changed || changed
 		return updated
 	}

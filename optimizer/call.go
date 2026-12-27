@@ -123,7 +123,7 @@ func callDeclaration(op *ir.Declaration, symbols map[string]callSymbol) callSymb
 	}
 
 	return callSymbol{
-		literal: constantValue(&out),
+		literal: constantValue(&out, false),
 	}
 }
 

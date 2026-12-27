@@ -5199,6 +5199,29 @@ func TestExecute_numericPrecision(t *testing.T) {
 				if (bit[64](b) == bit[64](-1) && bit[64](-b) == bit[64](1)) { x q; }`,
 		},
 		{
+			name: "signed shifts discard high bits",
+			source: `int[4] n = 1; int wide = n << 4; int sign = n << 3;
+				if (wide == 0 && sign == -8 && ((n << 3) >> 2) == -2) { x q; }`,
+		},
+		{
+			name: "signed shift with unsigned count",
+			source: `int[4] n = 1; uint[8] count = 3;
+				if (((n << count) >> count) == -1) { x q; }`,
+		},
+		{
+			name: "signed addition uses the wider operand",
+			source: `int[4] a = 7; int[64] b = 1;
+				if (a + b == 8 && b + a == 8) { x q; }`,
+		},
+		{
+			name:   "signed constant shift retains width",
+			source: `const int[4] n = 1; if ((n << 4) == 0) { x q; }`,
+		},
+		{
+			name:   "float exponent preserves floating point division",
+			source: `float f = (2 ** 2.0) / 3; if (f == 4.0 / 3) { x q; }`,
+		},
+		{
 			name: "unsigned shifts discard high bits",
 			source: `uint[4] a = 8; uint[4] n = 1;
 				if (((a << n) >> 1) == 0 && (a << 4) == 0) { x q; }`,

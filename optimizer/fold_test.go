@@ -62,6 +62,14 @@ func TestFoldConstants(t *testing.T) {
 			},
 		},
 		{
+			name:   "integralFloatExponent",
+			source: `float n = 2 ** 2.0;`,
+			want: want{
+				Value:   4.0,
+				Changed: true,
+			},
+		},
+		{
 			name:   "fractionalPower",
 			source: `float n = 4 ** 0.5;`,
 			want: want{

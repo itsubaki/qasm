@@ -111,7 +111,9 @@ func (u *unitary) remap(indices map[q.Qubit]q.Qubit) *unitary {
 // angle at the branch cut. Leave nearby phases and large arguments alone.
 func canonicalPhase(x float64) float64 {
 	n := math.Round(x / math.Pi)
-	if math.Abs(n) < 1<<52 && int64(n)%2 != 0 && x == n*math.Pi {
+	// At large magnitudes even unrelated arguments can round to n*pi.
+	// Only snap an exact product whose phase is already close to the cut.
+	if math.Abs(n) < 1<<52 && int64(n)%2 != 0 && x == n*math.Pi && math.Abs(math.Sin(x)) < 1e-12 {
 		return math.Pi
 	}
 

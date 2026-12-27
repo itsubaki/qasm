@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 
+	"github.com/itsubaki/qasm/angle"
 	"github.com/itsubaki/qasm/eval"
 	"github.com/itsubaki/qasm/ir"
 )
@@ -37,9 +38,13 @@ func (c *compiler) caseLabel(expr ir.Expr) any {
 	return nil
 }
 
+// An integer converted to a register wider than 64 bits has only zeroes
+// above its low word. Keep that word without allocating the entire register.
+type wideBits uint
+
 func (c *compiler) castConstant(expr ir.Expr, typ ir.Type) any {
 	switch typ.Kind {
-	case "int", "uint", "float", "bool", "bit":
+	case "int", "uint", "float", "bool", "bit", "angle":
 	default:
 		return nil
 	}
@@ -59,8 +64,39 @@ func (c *compiler) castConstant(expr ir.Expr, typ ir.Type) any {
 	}
 
 	switch typ.Kind {
+	case "angle":
+		if phase, err := eval.CastAngle(v, width); err == nil {
+			return phase
+		}
 	case "bit":
-		if typ.Size == nil || width < 1 || width > 64 {
+		v = eval.Unwrap(v)
+		if phase, ok := v.(*angle.Angle); ok {
+			if typ.Size == nil || width != int(phase.Bits) {
+				return nil
+			}
+			v = phase.K
+		}
+		if typ.Size == nil {
+			if bits, ok := v.([]bool); ok && len(bits) != 1 {
+				return nil
+			}
+			b, err := eval.Boolean(v)
+			if err != nil {
+				return nil
+			}
+			return b
+		}
+		if width > 64 {
+			switch n := v.(type) {
+			case int64:
+				return wideBits(n)
+			case uint:
+				return wideBits(n)
+			case []bool:
+				if len(n) == width {
+					return n
+				}
+			}
 			return nil
 		}
 		if bits, err := eval.CastBits(v, width); err == nil {
@@ -83,6 +119,9 @@ func (c *compiler) castConstant(expr ir.Expr, typ ir.Type) any {
 			return b
 		}
 	case "int", "uint":
+		if bits, ok := v.(wideBits); ok {
+			v = uint(bits)
+		}
 		result, _ := eval.CastInteger(v, width, typ.Kind == "uint")
 		return result
 	}
