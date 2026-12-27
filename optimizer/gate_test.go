@@ -153,10 +153,20 @@ func TestMergeRotations(t *testing.T) {
 		{
 			name: "rounded angle sum",
 			ops: []ir.Op{
-				&ir.Gate{Name: "ry", Params: []float64{math.Pi}, Qubits: []ir.Qubit{0}},
-				&ir.Gate{Name: "ry", Params: []float64{1e16}, Qubits: []ir.Qubit{0}},
+				&ir.Gate{
+					Name:   "ry",
+					Params: []float64{math.Pi},
+					Qubits: []ir.Qubit{0},
+				},
+				&ir.Gate{
+					Name:   "ry",
+					Params: []float64{1e16},
+					Qubits: []ir.Qubit{0},
+				},
 			},
-			want: want{Ops: 2},
+			want: want{
+				Ops: 2,
+			},
 		},
 		{
 			name: "mergeRotations",

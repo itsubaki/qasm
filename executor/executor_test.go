@@ -2226,39 +2226,38 @@ func TestExecute_invalid(t *testing.T) {
 	}
 }
 
-func TestExecute_voidCall(t *testing.T) {
-	circuit, err := compiler.Compile(`def f() {} int n; (f());`)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := executor.Execute(circuit); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := lowering.Lower(circuit); err != nil {
-		t.Fatal(err)
-	}
-
-	// A caller can construct IR without going through the compiler.
-	circuit.Ops[2] = &ir.Assignment{
-		Target:   &ir.Identifier{Name: "n"},
-		Operator: "=",
-		Value:    circuit.Ops[2].(*ir.ExpressionStatement).Expression,
-	}
-	if _, err := executor.Execute(circuit); err == nil || !strings.Contains(err.Error(), "void function") {
-		t.Errorf("Execute: got %v, want void function error", err)
-	}
-	if _, err := lowering.Lower(circuit); err == nil || !strings.Contains(err.Error(), "void function") {
-		t.Errorf("Lower: got %v, want void function error", err)
-	}
-}
-
 func TestExecute_invalidCircuit(t *testing.T) {
 	cases := []struct {
 		name    string
 		circuit *ir.Circuit
 		want    string
 	}{
+		{
+			name: "void call in assignment",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+					},
+					&ir.Declaration{
+						Name: "n",
+						Type: ir.Type{
+							Kind: "int",
+						},
+					},
+					&ir.Assignment{
+						Target: &ir.Identifier{
+							Name: "n",
+						},
+						Operator: "=",
+						Value: &ir.CallExpr{
+							Name: "f",
+						},
+					},
+				},
+			},
+			want: "void function",
+		},
 		{
 			name: "nil",
 			want: "nil circuit",
@@ -2366,6 +2365,11 @@ func TestExecute_variables(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "parenthesized void call",
+			text: `def f() {} int n; (f());`,
+			want: "map[n:0]",
+		},
 		{
 			name: "integerConstant",
 			text: "const int a = 42;",
@@ -4254,6 +4258,18 @@ func TestExecute_scalarExpression(t *testing.T) {
 		want any
 	}{
 		{
+			name: "angle array assignment preserves bits",
+			text: `
+				angle[64] a = angle[64](bit[64](9007199254740993));
+				array[angle[64], 2] src = {a, 0};
+				array[angle[64], 2] dst;
+				dst = src;
+				dst[0:1] = dst[1:-1:0];
+				bool result = bit[64](dst[1]) == bit[64](a) && bit[64](dst[0]) == bit[64](0);
+			`,
+			want: true,
+		},
+		{
 			name: "false || false",
 			text: "bool result = false || false;",
 			want: false,
@@ -5064,7 +5080,7 @@ func TestExecute_unaryPlusValues(t *testing.T) {
 }
 
 func TestExecute_numericPrecision(t *testing.T) {
-	for _, c := range []struct {
+	cases := []struct {
 		name   string
 		source string
 	}{
@@ -5187,21 +5203,23 @@ func TestExecute_numericPrecision(t *testing.T) {
 			name:   "float comparisons",
 			source: `const float a = 1000000.0; const float b = 1000001.0; if (a < b && b > a && !(a >= b) && !(b <= a) && a != b && !(a == b)) { x q; }`,
 		},
-	} {
+	}
+
+	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			circuit, err := compiler.Compile(`include "stdgates.inc"; qubit q; ` + c.source)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("Compile(%q): %v", c.source, err)
 			}
 
 			optimized, err := optimizer.Optimize(circuit)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("Optimize(%q): %v", c.source, err)
 			}
 
 			lowered, err := lowering.Lower(circuit)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("Lower(%q): %v", c.source, err)
 			}
 
 			for name, input := range map[string]*ir.Circuit{
@@ -5211,37 +5229,14 @@ func TestExecute_numericPrecision(t *testing.T) {
 			} {
 				result, err := executor.Execute(input)
 				if err != nil {
-					t.Errorf("%s: %v", name, err)
+					t.Errorf("%s: Execute(%q): %v", name, c.source, err)
 					continue
 				}
 
-				if got := result.Q.Probability()[1]; math.Abs(got-1) > 1e-12 {
-					t.Errorf("%s: P(1) = %v, want 1", name, got)
+				if got := result.Q.Probability()[1]; math.IsNaN(got) || math.Abs(got-1) > 1e-12 {
+					t.Errorf("%s: Execute(%q) P(1) = %v, want 1", name, c.source, got)
 				}
 			}
 		})
-	}
-}
-
-func TestExecute_angleArrayAssignment(t *testing.T) {
-	circuit, err := compiler.Compile(`
-		angle[64] a = angle[64](bit[64](9007199254740993));
-		array[angle[64], 2] src = {a, 0};
-		array[angle[64], 2] dst;
-		dst = src;
-		dst[0:1] = dst[1:-1:0];
-		bool ok = bit[64](dst[1]) == bit[64](a) && bit[64](dst[0]) == bit[64](0);
-	`)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := executor.Execute(circuit)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if result.Variables["ok"] != true {
-		t.Fatal("array assignment changed angle bits")
 	}
 }

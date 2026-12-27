@@ -220,34 +220,57 @@ func TestLoweringPass(t *testing.T) {
 }
 
 func TestVerbose_measurements(t *testing.T) {
-	circuit, err := compiler.Compile(`
+	const source = `
 		include "stdgates.inc";
 		qubit q; x q;
 		bit m = measure q;
 		bit[1] a;
 		a[0] = measure q;
-	`)
-	if err != nil {
-		t.Fatal(err)
+	`
+
+	cases := []struct {
+		name  string
+		lower bool
+	}{
+		{
+			name:  "direct",
+			lower: false,
+		},
+		{
+			name:  "lowered",
+			lower: true,
+		},
+	}
+	want := []string{
+		"bit       : map[m:true]",
+		"bit[]     : map[a:[true]]",
 	}
 
-	for _, lower := range []bool{false, true} {
-		input, err := qasm.Transpile(circuit, false, lower)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		result, err := executor.Execute(input)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		var out strings.Builder
-		qasm.Verbose(&out, result, input.Ops)
-		for _, want := range []string{"bit       : map[m:true]", "bit[]     : map[a:[true]]"} {
-			if !strings.Contains(out.String(), want) {
-				t.Errorf("lower=%v: missing %q in %s", lower, want, out.String())
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			circuit, err := compiler.Compile(source)
+			if err != nil {
+				t.Fatalf("Compile: %v", err)
 			}
-		}
+
+			input, err := qasm.Transpile(circuit, false, c.lower)
+			if err != nil {
+				t.Fatalf("Transpile(lower=%v): %v", c.lower, err)
+			}
+
+			result, err := executor.Execute(input)
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+
+			var out strings.Builder
+			qasm.Verbose(&out, result, input.Ops)
+			got := out.String()
+			for _, line := range want {
+				if !strings.Contains(got, line) {
+					t.Errorf("Verbose() = %q, want substring %q", got, line)
+				}
+			}
+		})
 	}
 }

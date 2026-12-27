@@ -113,67 +113,181 @@ func TestNew(t *testing.T) {
 }
 
 func TestAngle_Neg(t *testing.T) {
-	for _, c := range []struct {
-		bits, k, want uint
+	type want struct {
+		K         uint
+		BitString string
+	}
+
+	cases := []struct {
+		bits, k uint
+		want    want
 	}{
-		{1, 0, 0},
-		{1, 1, 1},
-		{4, 1, 15},
-		{4, 15, 1},
-		{64, 1, math.MaxUint64},
-	} {
+		{
+			bits: 1,
+			k:    0,
+			want: want{
+				K:         0,
+				BitString: "0",
+			},
+		},
+		{
+			bits: 1,
+			k:    1,
+			want: want{
+				K:         1,
+				BitString: "1",
+			},
+		},
+		{
+			bits: 4,
+			k:    1,
+			want: want{
+				K:         15,
+				BitString: "1111",
+			},
+		},
+		{
+			bits: 4,
+			k:    15,
+			want: want{
+				K:         1,
+				BitString: "0001",
+			},
+		},
+		{
+			bits: 64,
+			k:    1,
+			want: want{
+				K:         math.MaxUint64,
+				BitString: "1111111111111111111111111111111111111111111111111111111111111111",
+			},
+		},
+	}
+
+	for _, c := range cases {
 		a := &angle.Angle{
 			Bits: c.bits,
 			K:    c.k,
 		}
 
 		got := a.Neg()
-		if got.Bits != c.bits || got.K != c.want || got.BitString != fmt.Sprintf("%0*b", c.bits, c.want) {
-			t.Errorf("Neg(%d, %d) = %v, want %d", c.bits, c.k, got, c.want)
+		if got.Bits != c.bits || got.K != c.want.K || got.BitString != c.want.BitString {
+			t.Errorf("Neg(%d, %d) = %#v, want Bits=%d K=%d BitString=%q", c.bits, c.k, got, c.bits, c.want.K, c.want.BitString)
 		}
 	}
 }
 
 func TestAngle_Compare(t *testing.T) {
-	half := angle.New(1, math.Pi)
-	for _, c := range []struct {
+	cases := []struct {
 		k    uint
 		want int
 	}{
-		{1<<63 - 1, -1},
-		{1 << 63, 0},
-		{1<<63 + 1, 1},
-	} {
+		{
+			k:    1<<63 - 1,
+			want: -1,
+		},
+		{
+			k:    1 << 63,
+			want: 0,
+		},
+		{
+			k:    1<<63 + 1,
+			want: 1,
+		},
+	}
+
+	for _, c := range cases {
 		a := &angle.Angle{
 			Bits: 64,
 			K:    c.k,
 		}
+		half := angle.New(1, math.Pi)
 
-		if a.Compare(half) != c.want || half.Compare(a) != -c.want {
-			t.Errorf("Compare(%d, half turn) = %d, want %d", c.k, a.Compare(half), c.want)
+		if got := a.Compare(half); got != c.want {
+			t.Errorf("Compare(%d, half turn) = %d, want %d", c.k, got, c.want)
+		}
+
+		if got := half.Compare(a); got != -c.want {
+			t.Errorf("Compare(half turn, %d) = %d, want %d", c.k, got, -c.want)
 		}
 	}
 }
 
 func TestAngle_Resize(t *testing.T) {
-	for _, c := range []struct {
-		from, to, k, want uint
+	type want struct {
+		K         uint
+		BitString string
+	}
+
+	cases := []struct {
+		from, to, k uint
+		want        want
 	}{
-		{4, 8, 3, 48},
-		{4, 3, 5, 2},
-		{4, 3, 7, 4},
-		{4, 3, 15, 0},
-		{64, 63, math.MaxUint64 - 2, 1<<63 - 2},
-		{64, 1, 1<<62 + 1, 1},
-	} {
+		{
+			from: 4,
+			to:   8,
+			k:    3,
+			want: want{
+				K:         48,
+				BitString: "00110000",
+			},
+		},
+		{
+			from: 4,
+			to:   3,
+			k:    5,
+			want: want{
+				K:         2,
+				BitString: "010",
+			},
+		},
+		{
+			from: 4,
+			to:   3,
+			k:    7,
+			want: want{
+				K:         4,
+				BitString: "100",
+			},
+		},
+		{
+			from: 4,
+			to:   3,
+			k:    15,
+			want: want{
+				K:         0,
+				BitString: "000",
+			},
+		},
+		{
+			from: 64,
+			to:   63,
+			k:    math.MaxUint64 - 2,
+			want: want{
+				K:         1<<63 - 2,
+				BitString: "111111111111111111111111111111111111111111111111111111111111110",
+			},
+		},
+		{
+			from: 64,
+			to:   1,
+			k:    1<<62 + 1,
+			want: want{
+				K:         1,
+				BitString: "1",
+			},
+		},
+	}
+
+	for _, c := range cases {
 		a := &angle.Angle{
 			Bits: c.from,
 			K:    c.k,
 		}
 
 		got := a.Resize(c.to)
-		if got.Bits != c.to || got.K != c.want || got.BitString != fmt.Sprintf("%0*b", c.to, c.want) {
-			t.Errorf("Resize(%d to %d, %d) = %v, want %d", c.from, c.to, c.k, got, c.want)
+		if got.Bits != c.to || got.K != c.want.K || got.BitString != c.want.BitString {
+			t.Errorf("Resize(%d to %d, %d) = %#v, want Bits=%d K=%d BitString=%q", c.from, c.to, c.k, got, c.to, c.want.K, c.want.BitString)
 		}
 	}
 }

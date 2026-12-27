@@ -51,6 +51,10 @@ func TestLower(t *testing.T) {
 		file string
 	}{
 		{
+			name: "parenthesized void call",
+			text: `def f() {} int n; (f());`,
+		},
+		{
 			name: "empty",
 			text: "",
 		},
@@ -510,9 +514,37 @@ func TestLower_invalidCircuit(t *testing.T) {
 	cases := []struct {
 		name    string
 		circuit *ir.Circuit
+		want    string
 	}{
 		{
+			name: "void call in assignment",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+					},
+					&ir.Declaration{
+						Name: "n",
+						Type: ir.Type{
+							Kind: "int",
+						},
+					},
+					&ir.Assignment{
+						Target: &ir.Identifier{
+							Name: "n",
+						},
+						Operator: "=",
+						Value: &ir.CallExpr{
+							Name: "f",
+						},
+					},
+				},
+			},
+			want: "void function",
+		},
+		{
 			name: "nilCircuit",
+			want: "nil circuit",
 		},
 		{
 			name: "nilOperation",
@@ -521,6 +553,7 @@ func TestLower_invalidCircuit(t *testing.T) {
 					nil,
 				},
 			},
+			want: "unsupported operation",
 		},
 		{
 			name: "qubitOutOfBounds",
@@ -532,13 +565,14 @@ func TestLower_invalidCircuit(t *testing.T) {
 					},
 				},
 			},
+			want: "out of range",
 		},
 	}
 
 	for _, c := range cases {
 		got, err := lowering.Lower(c.circuit)
-		if err == nil {
-			t.Errorf("%s: expected error", c.name)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: Lower() error = %v, want error containing %q", c.name, err, c.want)
 		}
 
 		if got != nil {

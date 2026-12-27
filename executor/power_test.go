@@ -31,6 +31,7 @@ func TestPow(t *testing.T) {
 		name string
 		in   *matrix.Matrix
 		p    float64
+		tol  []float64
 		want *matrix.Matrix
 	}{
 		{
@@ -80,6 +81,41 @@ func TestPow(t *testing.T) {
 			),
 		},
 		{
+			name: "squareRootBelowPi",
+			in:   matrix.Identity(2).Mul(cmplx.Exp(complex(0, math.Pi-5e-13))),
+			p:    0.5,
+			tol:  []float64{1e-12},
+			want: matrix.Identity(2).Mul(1i),
+		},
+		{
+			name: "squareRootAtPi",
+			in:   matrix.Identity(2).Mul(cmplx.Exp(complex(0, math.Pi))),
+			p:    0.5,
+			tol:  []float64{1e-12},
+			want: matrix.Identity(2).Mul(1i),
+		},
+		{
+			name: "squareRootAtNegativePi",
+			in:   matrix.Identity(2).Mul(cmplx.Exp(complex(0, -math.Pi))),
+			p:    0.5,
+			tol:  []float64{1e-12},
+			want: matrix.Identity(2).Mul(1i),
+		},
+		{
+			name: "squareRootAtNegativeThreePi",
+			in:   matrix.Identity(2).Mul(cmplx.Exp(complex(0, -3*math.Pi))),
+			p:    0.5,
+			tol:  []float64{1e-12},
+			want: matrix.Identity(2).Mul(1i),
+		},
+		{
+			name: "squareRootAbovePi",
+			in:   matrix.Identity(2).Mul(cmplx.Exp(complex(0, math.Pi+5e-13))),
+			p:    0.5,
+			tol:  []float64{1e-12},
+			want: matrix.Identity(2).Mul(-1i),
+		},
+		{
 			name: "negativeIdentity",
 			// -I
 			in:   matrix.Identity(2).Mul(complex(-1, 0)),
@@ -95,7 +131,7 @@ func TestPow(t *testing.T) {
 			continue
 		}
 
-		if !got.Equal(c.want) {
+		if !got.Equal(c.want, c.tol...) {
 			t.Errorf("%s: Pow(%v, %v) = %v, want %v", c.name, c.in, c.p, got, c.want)
 		}
 	}
@@ -268,27 +304,4 @@ func FuzzPow(f *testing.F) {
 			t.Errorf("p=%v, theta=%v, phi=%v, lambda=%v", p, theta, phi, lambda)
 		}
 	})
-}
-
-func TestPow_principalPhase(t *testing.T) {
-	for _, c := range []struct {
-		phase float64
-		want  complex128
-	}{
-		{math.Pi - 5e-13, 1i},
-		{math.Pi, 1i},
-		{-3 * math.Pi, 1i},
-		{-math.Pi, 1i},
-		{math.Pi + 5e-13, -1i},
-	} {
-		u := matrix.Identity(2).Mul(cmplx.Exp(complex(0, c.phase)))
-		root, err := executor.Pow(u, 0.5)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if got := root.At(0, 0); cmplx.Abs(got-c.want) > 1e-12 {
-			t.Errorf("phase %.17g: got %v, want approximately %v", c.phase, got, c.want)
-		}
-	}
 }
