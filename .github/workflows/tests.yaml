@@ -48,10 +48,6 @@ jobs:
         run: |
           make svg
 
-      - name: Emit (Optimize/Lower)
-        run: |
-          make emit
-
       - name: Shor's Algorithm
         run: |
           make shor
