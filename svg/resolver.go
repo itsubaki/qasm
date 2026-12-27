@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/itsubaki/qasm/angle"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/value"
 )
@@ -178,6 +177,14 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 			return fmt.Errorf("measurement target must be a bit register")
 		}
 
+		delete(r.registers, op.Name)
+		switch op.Type.Kind {
+		case "int", "uint", "float", "angle", "bool":
+		default:
+			delete(r.values, op.Name)
+			return nil
+		}
+
 		var number any
 		if op.Value != nil && !op.Input {
 			if value, err := r.number(op.Value); err == nil {
@@ -191,7 +198,6 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 		}
 
 		delete(r.values, op.Name)
-		delete(r.registers, op.Name)
 		if number != nil {
 			r.values[op.Name] = number
 		}
@@ -464,7 +470,7 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 				return err
 			}
 
-			mod.Power, err = float(power)
+			mod.Power, err = value.Number(power)
 			if err != nil {
 				return err
 			}
@@ -667,146 +673,67 @@ func (r *resolver) integer(expr ir.Expr) (int64, error) {
 		return 0, err
 	}
 
-	switch number := number.(type) {
-	case int:
-		return int64(number), nil
-	case int64:
-		return number, nil
-	case uint:
-		if uint64(number) > math.MaxInt64 {
-			return 0, fmt.Errorf("static integer out of range")
-		}
-
-		return int64(number), nil
-	default:
-		return 0, fmt.Errorf("expected a static integer, got %T", number)
+	n, err := value.Integer(number)
+	if err != nil {
+		return 0, fmt.Errorf("expected a static integer: %w", err)
 	}
+
+	return n, nil
 }
 
 func (r *resolver) cast(number any, typ ir.Type) (any, error) {
-	width := int64(64)
+	width := value.Unsized
 	if typ.Size != nil {
 		size, err := r.integer(typ.Size)
 		if err != nil {
 			return nil, err
 		}
-
-		width = size
+		if size < 0 || size > math.MaxInt {
+			return nil, fmt.Errorf("invalid size %d", size)
+		}
+		width = int(size)
 	}
 
-	switch typ.Kind {
-	case "int", "uint":
-		if width < 1 || width > 64 {
-			return nil, fmt.Errorf("unsupported integer width %d", width)
-		}
-
-		var bits uint64
-		switch number := number.(type) {
-		case int:
-			bits = uint64(number)
-		case int64:
-			bits = uint64(number)
-		case uint:
-			bits = uint64(number)
-		case float64:
-			if math.IsNaN(number) || math.IsInf(number, 0) || number < math.MinInt64 || number >= math.Exp2(64) {
-				return nil, fmt.Errorf("integer out of range")
-			}
-
-			if number < 0 {
-				bits = uint64(int64(number))
-			} else {
-				bits = uint64(number)
-			}
-		default:
-			return nil, fmt.Errorf("expected a static number, got %T", number)
-		}
-
-		bits &= math.MaxUint64 >> (64 - width)
-		if typ.Kind == "uint" {
-			return uint(bits), nil
-		}
-
-		if width < 64 && bits&(1<<(width-1)) != 0 {
-			bits |= math.MaxUint64 << width
-		}
-
-		return int64(bits), nil
-	case "float", "angle":
-		n, err := float(number)
-		if err != nil {
-			return nil, err
-		}
-
-		if typ.Size != nil {
-			if typ.Kind == "float" && width != 32 && width != 64 || typ.Kind == "angle" && (width < 1 || width > 64) {
-				return nil, fmt.Errorf("unsupported %s width %d", typ.Kind, width)
-			}
-
-			if typ.Kind == "float" && width == 32 {
-				return float64(float32(n)), nil
-			}
-
-			if typ.Kind == "angle" {
-				return angle.New(uint(width), n).Radian(), nil
-			}
-		}
-
-		return n, nil
-	default:
-		// Other declaration types do not provide static numeric values for SVG.
-		return nil, nil
-	}
+	return value.Cast(number, typ.Kind, width)
 }
 
 func (r *resolver) number(expr ir.Expr) (any, error) {
 	switch expr := expr.(type) {
 	case *ir.Literal:
-		if expr.Kind == "" {
-			switch expr.Value.(type) {
-			case int, int64, float64:
-				return expr.Value, nil
-			}
-		}
+		return value.Literal(expr.Kind, expr.Value)
 	case *ir.Identifier:
 		if number, ok := r.values[expr.Name]; ok {
 			return number, nil
 		}
+	case *ir.CastExpr:
+		number, err := r.number(expr.Value)
+		if err != nil {
+			return nil, err
+		}
+
+		return r.cast(number, expr.Type)
 	case *ir.UnaryExpr:
 		number, err := r.number(expr.Value)
 		if err != nil {
 			return nil, err
 		}
 
-		switch expr.Operator {
-		case "+":
-			result, err := value.New(number).Positive()
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		case "-":
-			result, err := value.New(number).Negative()
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		case "~":
-			result, err := value.New(number).BitNot()
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		default:
-			return nil, fmt.Errorf("unsupported static operator %q", expr.Operator)
-		}
+		return value.Unary(expr.Operator, number)
 	case *ir.BinaryExpr:
 		left, err := r.number(expr.Left)
 		if err != nil {
 			return nil, err
+		}
+
+		if expr.Operator == "&&" || expr.Operator == "||" {
+			condition, err := value.Boolean(left)
+			if err != nil {
+				return nil, err
+			}
+
+			if expr.Operator == "&&" && !condition || expr.Operator == "||" && condition {
+				return condition, nil
+			}
 		}
 
 		right, err := r.number(expr.Right)
@@ -814,113 +741,10 @@ func (r *resolver) number(expr ir.Expr) (any, error) {
 			return nil, err
 		}
 
-		a, b := value.New(left), value.New(right)
-		switch expr.Operator {
-		case "+":
-			result, err := a.Add(b)
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		case "-":
-			result, err := a.Sub(b)
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		case "*":
-			result, err := a.Mul(b)
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		case "/":
-			result, err := a.Div(b)
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		case "%":
-			result, err := a.Mod(b)
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		case "**":
-			result, err := a.Pow(b)
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		case "&":
-			result, err := a.BitAnd(b)
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		case "|":
-			result, err := a.BitOr(b)
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		case "^":
-			result, err := a.BitXor(b)
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		case "<<":
-			result, err := a.ShiftLeft(b)
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		case ">>":
-			result, err := a.ShiftRight(b)
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		default:
-			return nil, fmt.Errorf("unsupported static operator %q", expr.Operator)
-		}
+		return value.Binary(expr.Operator, left, right)
 	}
 
 	return nil, fmt.Errorf("expression %s is not a static number", expressionText(expr))
-}
-
-func float(number any) (float64, error) {
-	var result float64
-	switch number := number.(type) {
-	case int:
-		result = float64(number)
-	case int64:
-		result = float64(number)
-	case float64:
-		result = number
-	case uint:
-		result = float64(number)
-	default:
-		return 0, fmt.Errorf("expected a static number, got %T", number)
-	}
-
-	if math.IsNaN(result) || math.IsInf(result, 0) {
-		return 0, fmt.Errorf("expected a finite number")
-	}
-
-	return result, nil
 }
 
 func gateName(gate *ir.Gate) string {

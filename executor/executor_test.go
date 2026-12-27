@@ -300,6 +300,72 @@ func TestExecute(t *testing.T) {
 			},
 		},
 		{
+			name: "for loop reads integer array before mutation",
+			text: `
+				array[int, 2] a = {1, 2};
+				int result = 0;
+				for int v in a {
+					result = result * 10 + v;
+					a[1] = 3;
+				}
+			`,
+			want: want{
+				Variables: map[string]any{
+					"a": []any{
+						int64(1),
+						int64(3),
+					},
+					"result": int64(12),
+				},
+			},
+		},
+		{
+			name: "for loop reads bit register array before mutation",
+			text: `
+				array[bit[2], 2] a = {"01", "10"};
+				int result = 0;
+				for int v in a {
+					result = result * 10 + v;
+					a[1] = "11";
+				}
+			`,
+			want: want{
+				Variables: map[string]any{
+					"a": []any{
+						[]bool{
+							false,
+							true,
+						},
+						[]bool{
+							true,
+							true,
+						},
+					},
+					"result": int64(12),
+				},
+			},
+		},
+		{
+			name: "for loop reads scalar bit array before mutation",
+			text: `
+				array[bit, 2] a = {true, false};
+				int result = 0;
+				for int v in a {
+					result = result * 10 + v;
+					a[1] = true;
+				}
+			`,
+			want: want{
+				Variables: map[string]any{
+					"a": []any{
+						true,
+						true,
+					},
+					"result": int64(10),
+				},
+			},
+		},
+		{
 			name: "sliced arrays and overlapping assignment",
 			text: `array[int, 3] a = {1, 2, 3}; a[{2, 0}] = a[{0, 2}];
 				int sum; for int i in a { sum += i; }`,
@@ -1871,6 +1937,21 @@ func TestExecute_invalid(t *testing.T) {
 			want: "non-finite",
 		},
 		{
+			name: "void call in initializer",
+			text: `def noop() {} angle[4] a = noop();`,
+			want: "void function",
+		},
+		{
+			name: "void call in assignment",
+			text: `def noop() { return; } int n = 9; n = noop();`,
+			want: "void function",
+		},
+		{
+			name: "void call as argument",
+			text: `def noop() {} def f(int n) {} f(noop());`,
+			want: "void function",
+		},
+		{
 			name: "missing return",
 			text: `def f() -> int {} int n = f();`,
 			want: "did not return",
@@ -2480,6 +2561,28 @@ func TestExecute_variables(t *testing.T) {
 				}
 			`,
 			want: "map[a:101]",
+		},
+		{
+			name: "switchReadsRegisterBeforeCase",
+			text: `
+				bit[1] b = "0";
+				def change() -> int { b = "1"; return 1; }
+				int result = 0;
+				switch (b) {
+					case change() { result = 1; }
+					default { result = 2; }
+				}
+			`,
+			want: "map[result:2]",
+		},
+		{
+			name: "voidCallStatement",
+			text: `
+				int result = 0;
+				def update() { result = 1; }
+				update();
+			`,
+			want: "map[result:1]",
 		},
 		{
 			name: "matchingCase",
@@ -4071,6 +4174,21 @@ func TestExecute_floatExpression(t *testing.T) {
 			name: "log(2.0)",
 			text: "log(2.0);",
 			want: "0.6931471805599453",
+		},
+		{
+			name: "mod(angle, int)",
+			text: "mod(angle[4](pi), 2);",
+			want: "1.1415926535897931",
+		},
+		{
+			name: "mod(int, angle)",
+			text: "mod(4, angle[4](pi));",
+			want: "0.8584073464102069",
+		},
+		{
+			name: "mod(angle, angle)",
+			text: "mod(angle[4](pi), angle[4](pi));",
+			want: "0",
 		},
 		{
 			name: "mod(10.0, 3.0)",
