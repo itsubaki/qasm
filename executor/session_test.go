@@ -52,8 +52,8 @@ func TestSession_Execute(t *testing.T) {
 	texts := []string{
 		`include "stdgates.inc"; int n = 1; qubit[2] q; h q[0];`,
 		`gate bell a,b { cx a,b; } bell q[0],q[1]; bit[2] b = measure q;`,
-		`def add(int x) -> int { n += x; return n; } int result = add(2);`,
-		`result = add(3);`,
+		`def add(int n, int x) -> int { n += x; return n; } int result = add(n, 2); n = result;`,
+		`result = add(n, 3); n = result;`,
 	}
 
 	want := struct {
@@ -173,7 +173,7 @@ func TestSession_Execute_rollbackOnError(t *testing.T) {
 	}{
 		{
 			name: "function side effects",
-			text: `f(a); int fail = 1/0;`,
+			text: `n = f(a, q, n); b[0] = false; int fail = 1/0;`,
 			want: want{
 				Variables: map[string]any{
 					"a": []any{int64(1), int64(2)},
@@ -253,7 +253,7 @@ func TestSession_Execute_rollbackOnError(t *testing.T) {
 			setup, err := compiled.Compile(`
    include "stdgates.inc"; qubit q; bit[2] b = "10";
    array[int,2] a = {1,2}; int n = 1;
-   def f(mutable array[int,2] data) { data[0] += 1; b[0] = false; n += 1; x q; }
+   def f(mutable array[int,2] data, qubit q, int n) -> int { data[0] += 1; x q; return n + 1; }
   `)
 			if err != nil {
 				t.Fatalf("compile setup: %v", err)
@@ -300,7 +300,7 @@ func TestSession_Execute_rollbackOnError(t *testing.T) {
 
 			recovery, err := compiled.Compile(`
    let alias = q; gate temporary a { x a; } qubit temporaryQ;
-   def temporaryFunction() -> int { return 1; } f(a); temporary alias;
+   def temporaryFunction() -> int { return 1; } n = f(a, q, n); b[0] = false; temporary alias;
   `)
 			if err != nil {
 				t.Fatalf("compile recovery: %v", err)
@@ -460,12 +460,12 @@ func TestResult_Index(t *testing.T) {
 		},
 		{
 			name: "logical and hardware qubits excluding aliases",
-			text: `U(0,0,0) $7; qubit q; U(0,0,0) $2; let alias = $7;`,
+			text: `U(0,0,0) $7; qubit q; U(0,0,0) $2; let alias = q;`,
 			want: [][]int{{1}, {2}, {0}},
 		},
 		{
-			name: "hardware qubits excluding aliases",
-			text: `U(0,0,0) $7; U(0,0,0) $2; let alias = $7;`,
+			name: "hardware qubits in index order",
+			text: `U(0,0,0) $7; U(0,0,0) $2;`,
 			want: [][]int{{1}, {0}},
 		},
 	}

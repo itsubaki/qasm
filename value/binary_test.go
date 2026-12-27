@@ -31,6 +31,34 @@ func TestBinary(t *testing.T) {
 		want  any
 	}{
 		{
+			name:  "nativeIntSum",
+			op:    "+",
+			left:  1,
+			right: 2,
+			want:  3,
+		},
+		{
+			name:  "unsignedBaseNegativeExponent",
+			op:    "**",
+			left:  uint(2),
+			right: int64(-1),
+			want:  0.5,
+		},
+		{
+			name:  "wideBitRegisters",
+			op:    ">",
+			left:  append([]bool{true}, make([]bool, 64)...),
+			right: make([]bool, 65),
+			want:  true,
+		},
+		{
+			name:  "unsignedPower",
+			op:    "**",
+			left:  uint(3),
+			right: uint(4),
+			want:  uint(81),
+		},
+		{
 			name:  "mixedWidthAngleAddition",
 			op:    "+",
 			left:  angle.New(2, math.Pi),

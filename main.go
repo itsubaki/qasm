@@ -36,7 +36,7 @@ func main() {
 	flag.BoolVar(&lex, "lex", false, "Lex the input into a sequence of tokens")
 	flag.BoolVar(&parse, "parse", false, "Parse the input and convert it into an AST (abstract syntax tree)")
 	flag.BoolVar(&format, "format", false, "Format the input as OpenQASM source")
-	flag.BoolVar(&validate, "validate", false, "Validate the input without executing it")
+	flag.BoolVar(&validate, "validate", false, "Check syntax only, without resolving names or executing the input")
 	flag.BoolVar(&svg, "svg", false, "Render the circuit as an SVG")
 	flag.BoolVar(&verbose, "verbose", false, "Enable verbose output")
 	flag.StringVar(&theme, "theme", "paper", "SVG theme (paper/cyber)")
@@ -50,7 +50,13 @@ func main() {
 			os.Exit(1)
 		}
 
-		for _, token := range parser.Lex(text) {
+		tokens, err := parser.LexWithError(text)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+
+		for _, token := range tokens {
 			fmt.Println(token)
 		}
 	case parse:

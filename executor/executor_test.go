@@ -166,7 +166,7 @@ func TestExecute(t *testing.T) {
 		},
 		{
 			name: "lexical scope and recursion",
-			text: `int n = 2;
+			text: `const int n = 2;
 				def f(int x) -> int { if (x == 0) { return n; } return f(x-1) + 1; }
 				int result; { int n = 100; result = f(3); }`,
 			want: want{
@@ -367,7 +367,7 @@ func TestExecute(t *testing.T) {
 		},
 		{
 			name: "sliced arrays and overlapping assignment",
-			text: `array[int, 3] a = {1, 2, 3}; a[{2, 0}] = a[{0, 2}];
+			text: `array[int, 3] a = {1, 2, 3}; a[2:-2:0] = a[0:2:2];
 				int sum; for int i in a { sum += i; }`,
 			want: want{
 				Variables: map[string]any{
@@ -857,9 +857,10 @@ func TestExecute(t *testing.T) {
 		{
 			name: "empty return",
 			text: `
-				int touched = 0;
-				def f() { if (true) { return; } touched = 1; }
-				f();
+				array[int, 1] state;
+				def f(mutable array[int, 1] a) { if (true) { return; } a[0] = 1; }
+				f(state);
+				int touched = state[0];
 				int after = 2;
 			`,
 			want: want{
@@ -904,6 +905,56 @@ func TestExecute_clbits(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "physicalQubitArgument",
+			text: `gate flip a { U(pi, 0, pi) a; } def f(qubit a) { flip a; } reset $0; f($0); bit b = measure $0;`,
+			want: "1",
+		},
+		{
+			name: "concatenateDisjointSlices",
+			text: `qubit[3] q; let a = q[2:2] ++ q[0:1]; U(pi, 0, pi) a[0]; bit[3] b = measure q;`,
+			want: "001",
+		},
+		{
+			name: "indexRegisterSlice",
+			text: `qubit[3] q; U(pi, 0, pi) q[0:1][1]; bit[3] b = measure q;`,
+			want: "010",
+		},
+		{
+			name: "singleQubitRegisterIndex",
+			text: `qubit[1] q; U(pi, 0, pi) q[0]; bit b = measure q[0];`,
+			want: "1",
+		},
+		{
+			name: "rangeStepSkipsValidStop",
+			text: `qubit[4] q; U(pi, 0, pi) q[-2:3:3]; bit[4] b = measure q;`,
+			want: "0010",
+		},
+		{
+			name: "negativeRegisterRange",
+			text: `qubit[3] q; let last = q[-2:-1]; U(pi, 0, pi) last; bit[3] b = measure q;`,
+			want: "011",
+		},
+		{
+			name: "reverseRegisterRange",
+			text: `qubit[3] q; U(pi, 0, pi) q[2]; let last = q[-1:-1:-2]; bit[2] b = measure last;`,
+			want: "10",
+		},
+		{
+			name: "leftShiftAngle",
+			text: `angle[4] a = 9*(pi/8); bit[4] b = bit[4](a << 2);`,
+			want: "0100",
+		},
+		{
+			name: "rightShiftAngle",
+			text: `angle[4] a = 9*(pi/8); bit[4] b = bit[4](a >> 2);`,
+			want: "0010",
+		},
+		{
+			name: "castBoolToBitRegister",
+			text: `bit[1] b = bit[1](true);`,
+			want: "1",
+		},
 		{
 			name: "scalar xor",
 			text: `
@@ -1260,20 +1311,6 @@ func TestExecute_integerToBits(t *testing.T) {
 			want: func() []bool {
 				bits := make([]bool, 64)
 				bits[0], bits[61], bits[63] = true, true, true
-				return bits
-			}(),
-		},
-		{
-			name:  "uint truncated",
-			value: "(uint[64](1) << 63) | uint[64](5)",
-			want:  []bool{false, false, false, false, false, true, false, true},
-		},
-		{
-			name:  "uint zero extended",
-			value: "uint[64](1) << 63",
-			want: func() []bool {
-				bits := make([]bool, 65)
-				bits[1] = true
 				return bits
 			}(),
 		},
@@ -1861,6 +1898,141 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "concatenateRegisterWithItself",
+			text: `qubit[2] q; let a = q ++ q[0];`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "concatenateOverlappingAliases",
+			text: `qubit[3] q; let a = q[0:1]; let b = q[-2:-1]; let c = a ++ b;`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "emptyQubitRange",
+			text: `qubit[2] q; let a = q[1:0];`,
+			want: "empty index set",
+		},
+		{
+			name: "emptyBitRange",
+			text: `bit[2] b; b[0:-1:1] = b;`,
+			want: "empty index set",
+		},
+		{
+			name: "multipleQubitIndices",
+			text: `qubit[3] q; let a = q[0:1, 1];`,
+			want: "one register index",
+		},
+		{
+			name: "multipleBitIndices",
+			text: `bit[3] b; bit c = b[0:1, 1];`,
+			want: "one register index",
+		},
+		{
+			name: "arraySetRead",
+			text: `array[int, 3] a = {1, 2, 3}; array[int, 2] b = a[{0, 2}];`,
+			want: "set indexing",
+		},
+		{
+			name: "arraySetWrite",
+			text: `array[int, 3] a = {1, 2, 3}; a[{2, 0}] = a[{0, 2}];`,
+			want: "set indexing",
+		},
+		{
+			name: "scalarQubitIndex",
+			text: `qubit q; U(pi, 0, pi) q[0];`,
+			want: "cannot index scalar qubit",
+		},
+		{
+			name: "scalarQubitAliasRange",
+			text: `qubit[2] q; let a = q[1]; reset a[0:0];`,
+			want: "cannot index scalar qubit",
+		},
+		{
+			name: "scalarQubitParameter",
+			text: `def f(qubit a) { reset a[0]; } qubit q; f(q);`,
+			want: "cannot index scalar qubit",
+		},
+		{
+			name: "rangeStepSkipsInvalidStop",
+			text: `qubit[4] q; let a = q[-2:3:4];`,
+			want: "out of range",
+		},
+		{
+			name: "emptyRangeWithInvalidStart",
+			text: `qubit[4] q; let a = q[4:2];`,
+			want: "out of range",
+		},
+		{
+			name: "descendingRangeWithInvalidStop",
+			text: `qubit[4] q; let a = q[3:-1:4];`,
+			want: "out of range",
+		},
+		{
+			name: "negativeRegisterRangeBeforeStart",
+			text: `qubit[2] q; let a = q[-3:-1];`,
+			want: "out of range",
+		},
+		{
+			name: "truncateUnsignedToBits",
+			text: `bit[8] b = bit[8]((uint[64](1) << 63) | uint[64](5));`,
+			want: "width mismatch",
+		},
+		{
+			name: "extendUnsignedToBits",
+			text: `bit[65] b = bit[65](uint[64](1) << 63);`,
+			want: "width mismatch",
+		},
+		{
+			name: "arrayAssignmentWidthMismatch",
+			text: `array[uint[8], 1] a = {3}; array[bit[4], 1] b; b = a;`,
+			want: "width mismatch",
+		},
+		{
+			name: "signedToBits",
+			text: `int[8] a = -1; bit[4] b = bit[4](a);`,
+			want: "width mismatch",
+		},
+		{
+			name: "bitsToUnsigned",
+			text: `bit[4] b = "1100"; uint[8] n = uint[8](b);`,
+			want: "width mismatch",
+		},
+		{
+			name: "bitsToSigned",
+			text: `bit[4] b = "1100"; int[2] n = int[2](b);`,
+			want: "width mismatch",
+		},
+		{
+			name: "overlappingQubitArguments",
+			text: `def f(qubit[2] a, qubit b) { nop a, b; } qubit[2] q; let last = q[1]; f(q, last);`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "measureScalarIntoRegister",
+			text: `qubit q; bit[1] b = measure q;`,
+			want: "measurement size mismatch",
+		},
+		{
+			name: "measureRegisterIntoScalar",
+			text: `qubit[1] q; bit b; b = measure q;`,
+			want: "measurement size mismatch",
+		},
+		{
+			name: "negativeIndexBeforeStart",
+			text: `array[int, 2] a = {1, 2}; int x = a[-3];`,
+			want: "out of range",
+		},
+		{
+			name: "castBoolToWideRegister",
+			text: `bit[2] b = bit[2](true);`,
+			want: "width 1",
+		},
+		{
+			name: "compareDifferentBitWidths",
+			text: `bit[2] a; bit[3] b; bool result = a < b;`,
+			want: "equal widths",
+		},
+		{
 			name: "measurement with unsupported bit arithmetic",
 			text: `
 				OPENQASM 3.0;
@@ -1873,7 +2045,7 @@ func TestExecute_invalid(t *testing.T) {
 		},
 		{
 			name: "index",
-			text: `qubit q; U(0,0,0) q[1];`,
+			text: `qubit[1] q; U(0,0,0) q[1];`,
 			want: "out of range",
 		},
 		{
@@ -2565,24 +2737,24 @@ func TestExecute_variables(t *testing.T) {
 		{
 			name: "switchReadsRegisterBeforeCase",
 			text: `
-				bit[1] b = "0";
-				def change() -> int { b = "1"; return 1; }
+				array[bit[1], 1] b = {"0"};
+				def change(mutable array[bit[1], 1] a) -> int { a[0] = "1"; return 1; }
 				int result = 0;
-				switch (b) {
-					case change() { result = 1; }
+				switch (b[0]) {
+					case change(b) { result = 1; }
 					default { result = 2; }
 				}
 			`,
-			want: "map[result:2]",
+			want: "map[b:[[true]] result:2]",
 		},
 		{
 			name: "voidCallStatement",
 			text: `
-				int result = 0;
-				def update() { result = 1; }
-				update();
+				array[int, 1] result;
+				def update(mutable array[int, 1] a) { a[0] = 1; }
+				update(result);
 			`,
-			want: "map[result:1]",
+			want: "map[result:[1]]",
 		},
 		{
 			name: "matchingCase",
@@ -3263,44 +3435,46 @@ func TestExecute_returnStopsExecution(t *testing.T) {
 		},
 		{
 			name: "if",
-			body: `if (true) { return 1; touched = 1; }`,
+			body: `if (true) { return 1; state[0] = 1; }`,
 		},
 		{
 			name: "else",
-			body: `if (false) {} else { return 1; touched = 1; }`,
+			body: `if (false) {} else { return 1; state[0] = 1; }`,
 		},
 		{
 			name: "nested scope",
-			body: `{ { return 1; } touched = 1; }`,
+			body: `{ { return 1; } state[0] = 1; }`,
 		},
 		{
 			name: "for",
-			body: `for int i in [0:2] { return 1; touched = 1; }`,
+			body: `for int i in [0:2] { return 1; state[0] = 1; }`,
 		},
 		{
 			name: "while",
-			body: `while (true) { return 1; touched = 1; break; }`,
+			body: `while (true) { return 1; state[0] = 1; break; }`,
 		},
 		{
 			name: "switch case",
-			body: `switch (1) { case 1 { return 1; touched = 1; } }`,
+			body: `switch (1) { case 1 { return 1; state[0] = 1; } }`,
 		},
 		{
 			name: "switch default",
-			body: `switch (1) { default { return 1; touched = 1; } }`,
+			body: `switch (1) { default { return 1; state[0] = 1; } }`,
 		},
 		{
-			name: "nested function",
-			body: `def g() -> int { return 1; touched = 1; } return g();`,
+			name: "function call",
+			body: `return g(state);`,
 		},
 	}
 
 	for _, c := range cases {
 		circuit, err := compiler.Compile(`
-				int touched = 0;
+				array[int, 1] state;
+				def g(mutable array[int, 1] state) -> int { return 1; state[0] = 1; }
 				qubit q;
-				def f(qubit arg) -> int { ` + c.body + ` U(pi, 0, pi) arg; return 2; }
-				int result = f(q);
+				def f(qubit arg, mutable array[int, 1] state) -> int { ` + c.body + ` U(pi, 0, pi) arg; return 2; }
+				int result = f(q, state);
+				int touched = state[0];
 				int after = 3;
 		`)
 		if err != nil {
@@ -3864,11 +4038,11 @@ func TestExecute_endPropagation(t *testing.T) {
 		},
 		{
 			name: "index",
-			text: `q[stop()];`,
+			text: `reg[stop()];`,
 		},
 		{
 			name: "index range",
-			text: `q[0:stop()];`,
+			text: `reg[0:stop()];`,
 		},
 		{
 			name: "bit index",
@@ -3880,11 +4054,11 @@ func TestExecute_endPropagation(t *testing.T) {
 		},
 		{
 			name: "reset operand",
-			text: `reset q[stop()];`,
+			text: `reset reg[stop()];`,
 		},
 		{
 			name: "measurement operand",
-			text: `measure q[stop()];`,
+			text: `measure reg[stop()];`,
 		},
 		{
 			name: "assignment index",
@@ -3910,7 +4084,7 @@ func TestExecute_endPropagation(t *testing.T) {
 
 	for _, c := range cases {
 		text := `
-				int touched=0; qubit q;
+				int touched=0; qubit[1] reg; let q = reg[0];
 				def stop() -> int { end; }
 				def touch(qubit arg) -> int { U(pi,0,pi) arg; return 1; }
 			` + c.text + ` touched=1; U(pi,0,pi) q;`
@@ -4297,6 +4471,66 @@ func TestExecute_scalarExpression(t *testing.T) {
 		text string
 		want any
 	}{
+		{
+			name: "equalBitAndIntegerWidths",
+			text: `bit[4] b = "1100"; uint[4] n = uint[4](b); uint result = n;`,
+			want: uint(12),
+		},
+		{
+			name: "returnWidthBeforeLocalShadow",
+			text: `const uint w = 4; def f() -> uint[w] { const uint w = 1; return uint[4](13); } uint result = f();`,
+			want: uint(13),
+		},
+		{
+			name: "widerSignedSum",
+			text: `uint[8] a = 2; int[32] b = -1; int result = a + b;`,
+			want: int64(1),
+		},
+		{
+			name: "widerSignedComparison",
+			text: `uint[8] a = 2; int[32] b = -1; bool result = b < a;`,
+			want: true,
+		},
+		{
+			name: "equalWidthsPromoteToUnsigned",
+			text: `uint[8] a = 2; int[8] b = -1; bool result = a < b;`,
+			want: true,
+		},
+		{
+			name: "unsignedCompoundAssignment",
+			text: `uint[4] a = 2; a += -1; uint result = a;`,
+			want: uint(1),
+		},
+		{
+			name: "unsignedPowerWithMask",
+			text: `uint[32] a = 2; uint[32] b = 3; uint[32] mask = 15; uint result = (a ** b) & mask;`,
+			want: uint(8),
+		},
+		{
+			name: "negativeArrayIndex",
+			text: `array[int, 3] a = {1, 2, 3}; int result = a[-3] + a[-1];`,
+			want: int64(4),
+		},
+		{
+			name: "negativeArrayWrite",
+			text: `array[int, 2, 2] a = {{1, 2}, {3, 4}}; a[-1, -2] = 7; int result = a[1, 0];`,
+			want: int64(7),
+		},
+		{
+			name: "negativeRangeEndpoints",
+			text: `array[int, 3] a = {1, 2, 3}; array[int, 2] b = a[-1:-1:-2]; int result = 10*b[0] + b[1];`,
+			want: int64(32),
+		},
+		{
+			name: "compareBitRegisters",
+			text: `bit[3] a = "011"; bit[3] b = "100"; bool result = a < b && b > a && a <= a && b >= b;`,
+			want: true,
+		},
+		{
+			name: "disjointQubitArguments",
+			text: `def f(qubit a, qubit b) -> int { return 1; } qubit[2] q; int result = f(q[0], q[1]);`,
+			want: int64(1),
+		},
 		{
 			name: "false || false",
 			text: "bool result = false || false;",
@@ -5039,9 +5273,10 @@ func TestExecute_unaryPlusValues(t *testing.T) {
 
 	for _, c := range cases {
 		circuit, err := compiler.Compile(`
-        int calls;
-        def next() -> int { calls += 1; return -3; }
-        int n = +next();
+        array[int, 1] counter;
+        def next(mutable array[int, 1] a) -> int { a[0] += 1; return -3; }
+        int n = +next(counter);
+        int calls = counter[0];
         uint[8] u = +uint[8](5);
         float f = +(-1.5);
         angle[4] a = pi;

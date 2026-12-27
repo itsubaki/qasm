@@ -8,6 +8,15 @@ import (
 
 // Unary evaluates a unary operator on an already evaluated operand.
 func Unary(op string, operand any) (any, error) {
+	if n, ok := operand.(sizedInteger); ok {
+		result, err := Unary(op, n.value)
+		if err != nil {
+			return nil, err
+		}
+
+		return sizedResult(result, n.width)
+	}
+
 	if a, ok := operand.(*angle.Angle); ok {
 		switch op {
 		case "+":

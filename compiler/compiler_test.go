@@ -230,23 +230,23 @@ func TestCompile(t *testing.T) {
 		{
 			name: "functions and scope",
 			text: `
-				def first(qubit[2] q) -> bit { return later(q[0]); }
-				def later(qubit q) -> bit { return measure q; }
+				def readBit(qubit q) -> bit { return measure q; }
+				def first(qubit[2] q) -> bit { return readBit(q[0]); }
 				qubit[2] q;
 				bit b = first(q);
 				{ int n = 2; for int i in {0, 1} { reset q[i]; } }
 			`,
 			check: func(t *testing.T, circuit *ir.Circuit) {
-				first := circuit.Ops[0].(*ir.FunctionDefinition)
+				first := circuit.Ops[1].(*ir.FunctionDefinition)
 				if first.ReturnType.Kind != "bit" || first.Params[0].Type.Kind != "qubit" {
 					t.Errorf("unexpected signature: %#v", first)
 				}
 
-				if first.Body[0].(*ir.Return).Value.(*ir.CallExpr).Name != "later" {
+				if first.Body[0].(*ir.Return).Value.(*ir.CallExpr).Name != "readBit" {
 					t.Error("function call was expanded")
 				}
 
-				if _, ok := circuit.Ops[1].(*ir.FunctionDefinition).Body[0].(*ir.Return).Value.(*ir.MeasureExpr); !ok {
+				if _, ok := circuit.Ops[0].(*ir.FunctionDefinition).Body[0].(*ir.Return).Value.(*ir.MeasureExpr); !ok {
 					t.Error("lost measurement return")
 				}
 
@@ -256,10 +256,10 @@ func TestCompile(t *testing.T) {
 			},
 		},
 		{
-			name: "recursive function in single statement body",
-			text: `if (true) def f(int n) -> int { return f(n); }`,
+			name: "recursive function",
+			text: `def f(int n) -> int { return f(n); }`,
 			check: func(t *testing.T, circuit *ir.Circuit) {
-				function := circuit.Ops[0].(*ir.If).Then[0].(*ir.FunctionDefinition)
+				function := circuit.Ops[0].(*ir.FunctionDefinition)
 				if call := function.Body[0].(*ir.Return).Value.(*ir.CallExpr); call.Name != "f" || len(call.Args) != 1 {
 					t.Errorf("lost recursive call: %#v", call)
 				}
@@ -529,6 +529,61 @@ func TestCompile_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "indexedGateOperand",
+			text: `gate g a { U(0, 0, 0) a[0]; }`,
+			want: "cannot index gate operand",
+		},
+		{
+			name: "indexedGateOperandInCall",
+			text: `def f(qubit q) -> float { return 0; } gate g a { U(f(a[0]), 0, 0) a; }`,
+			want: "cannot index gate operand",
+		},
+		{
+			name: "indexedGateOperandInLoop",
+			text: `gate g a { for int i in [0:1] { U((a)[i], 0, 0) a; } }`,
+			want: "cannot index gate operand",
+		},
+		{
+			name: "physicalQubitInGate",
+			text: `reset $0; gate g a { U(pi, 0, pi) $0; } g $1;`,
+			want: "physical qubit",
+		},
+		{
+			name: "physicalQubitInSubroutine",
+			text: `def f() -> float { U(pi, 0, pi) $0; return 0; } gate g a { U(f(), 0, 0) a; }`,
+			want: "physical qubit",
+		},
+		{
+			name: "physicalQubitInExpression",
+			text: `def f(qubit a) { reset a; } def g() { f($0); }`,
+			want: "physical qubit",
+		},
+		{
+			name: "aliasPhysicalQubit",
+			text: `let a = $0;`,
+			want: "alias must refer",
+		},
+		{
+			name: "aliasIncludesPhysicalQubit",
+			text: `qubit q; let a = q ++ $1;`,
+			want: "alias must refer",
+		},
+		{
+			name: "callBeforeDefinition",
+			text: `f(); def f() {}`,
+			want: "undefined function",
+		},
+		{
+			name: "forwardReference",
+			text: `def f() -> int { return g(); } def g() -> int { return 1; }`,
+			want: "undefined function",
+		},
+		{
+			name: "mutualRecursion",
+			text: `def f() { g(); } def g() { f(); }`,
+			want: "undefined function",
+		},
+		{
 			name: "missingBracket",
 			text: `qubit[ q;`,
 			want: "mismatched",
@@ -599,6 +654,41 @@ func TestCompile_invalid(t *testing.T) {
 			want: "redeclared",
 		},
 		{
+			name: "captureQubitInGateParameter",
+			text: `qubit aux; def f() -> float { U(pi,0,pi) aux; return 0; } gate g a { U(f(),0,0) a; }`,
+			want: "undefined quantum operand",
+		},
+		{
+			name: "captureMutable",
+			text: `int n; def f() -> int { return n; }`,
+			want: "undefined value",
+		},
+		{
+			name: "localArray",
+			text: `def f() { array[int, 2] a; }`,
+			want: "global scope",
+		},
+		{
+			name: "localQreg",
+			text: `def f() { qreg q[2]; }`,
+			want: "global scope",
+		},
+		{
+			name: "localQubit",
+			text: `{ qubit q; }`,
+			want: "global scope",
+		},
+		{
+			name: "localGate",
+			text: `{ gate g a {} }`,
+			want: "global scope",
+		},
+		{
+			name: "localDef",
+			text: `if (true) def f() {}`,
+			want: "global scope",
+		},
+		{
 			name: "resetInGate",
 			text: `gate g a { reset a; }`,
 			want: "non-unitary",
@@ -645,7 +735,7 @@ func TestCompile_invalid(t *testing.T) {
 		},
 		{
 			name: "nop outOfScope",
-			text: `{ qubit q; } nop q;`,
+			text: `qubit a; { let q = a; } nop q;`,
 			want: "undefined quantum operand",
 		},
 		{

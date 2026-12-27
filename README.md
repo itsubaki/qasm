@@ -45,7 +45,7 @@ Usage of qasm:
   -top int
         top results (default -1)
   -validate
-        Validate the input without executing it
+        Check syntax only, without resolving names or executing the input
   -verbose
         Enable verbose output
 ```

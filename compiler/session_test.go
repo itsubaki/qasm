@@ -52,7 +52,7 @@ func TestSession_Compile(t *testing.T) {
 		`OPENQASM 3.0; include "stdgates.inc"; const int n = 2;`,
 		`qubit[n] q; gate bell a,b { h a; cx a,b; }`,
 		`bell q[0], q[1];`,
-		`def f(int a) -> int { return g(a); } def g(int a) -> int { return a+1; }`,
+		`def g(int a) -> int { return a+1; } def f(int a) -> int { return g(a); }`,
 		`int result = f(n);`,
 	}
 

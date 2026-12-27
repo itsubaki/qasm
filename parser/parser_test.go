@@ -28,6 +28,10 @@ func TestParse(t *testing.T) {
 		text string
 	}{
 		{
+			name: "undefinedGate",
+			text: `qubit q; not_a_gate q;`,
+		},
+		{
 			name: "versioned declaration",
 			text: `OPENQASM 3.0; qubit q;`,
 		},

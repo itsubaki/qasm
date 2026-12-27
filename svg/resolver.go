@@ -57,12 +57,6 @@ func newResolver(circuit *ir.Circuit) *resolver {
 }
 
 func (r *resolver) resolve(ops []ir.Op) error {
-	for _, op := range ops {
-		if function, ok := op.(*ir.FunctionDefinition); ok {
-			r.functions[function.Name] = function
-		}
-	}
-
 	for i, op := range ops {
 		if r.ended {
 			break
@@ -84,6 +78,7 @@ func (r *resolver) operation(op ir.Op) error {
 		r.gates[op.Name] = len(op.Qubits)
 		return nil
 	case *ir.FunctionDefinition:
+		r.functions[op.Name] = op
 		return nil
 	case *ir.GateCall:
 		return r.gateCall(op)
@@ -397,6 +392,17 @@ func (r *resolver) indices(expr ir.Expr, size int) ([]int64, bool, error) {
 			}
 		}
 
+		if expr.Start == nil && step < 0 {
+			start = int64(size - 1)
+		} else if start < 0 {
+			start += int64(size)
+		}
+		if expr.Stop == nil && step < 0 {
+			stop = 0
+		} else if stop < 0 {
+			stop += int64(size)
+		}
+
 		if step == 0 || start < 0 || start >= int64(size) || stop < 0 || stop >= int64(size) {
 			return nil, false, fmt.Errorf("invalid register range")
 		}
@@ -628,6 +634,10 @@ func (r *resolver) measure(expr *ir.MeasureExpr, target ir.Expr) error {
 		return fmt.Errorf("measurement target must be a bit register")
 	}
 
+	if reg.array != bits.array {
+		return fmt.Errorf("measurement size mismatch: scalar and register")
+	}
+
 	return r.measurement(reg.qubits, bits.clbits)
 }
 
@@ -652,7 +662,12 @@ func (r *resolver) call(expr *ir.CallExpr) error {
 			return err
 		}
 
-		qubits = append(qubits, reg.qubits...)
+		for _, id := range reg.qubits {
+			if slices.Contains(qubits, id) {
+				return fmt.Errorf("duplicate qubit %d in call to %q", id, expr.Name)
+			}
+			qubits = append(qubits, id)
+		}
 	}
 
 	if len(qubits) == 0 {
@@ -694,7 +709,7 @@ func (r *resolver) cast(number any, typ ir.Type) (any, error) {
 		width = int(size)
 	}
 
-	return value.Cast(number, typ.Kind, width)
+	return value.CastOperand(number, typ.Kind, width)
 }
 
 func (r *resolver) number(expr ir.Expr) (any, error) {

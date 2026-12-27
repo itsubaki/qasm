@@ -30,6 +30,13 @@ func TestCast(t *testing.T) {
 		want  any
 	}{
 		{
+			name:  "boolToSingleBitRegister",
+			input: false,
+			kind:  "bit",
+			width: 1,
+			want:  []bool{false},
+		},
+		{
 			name:  "scalarBit",
 			input: nil,
 			kind:  "bit",

@@ -649,6 +649,12 @@ func TestValue_Pow(t *testing.T) {
 		want any
 	}{
 		{
+			name: "uint(3) ** uint(2)",
+			a:    uint(3),
+			b:    uint(2),
+			want: uint(9),
+		},
+		{
 			name: "int(3) ** int(2)",
 			a:    int(3),
 			b:    int(2),

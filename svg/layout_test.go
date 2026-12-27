@@ -117,6 +117,15 @@ func TestNewLayout_broadcast(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "negativeRange",
+			decl: "qubit[4] q; let last = q[-2:-1];",
+			call: "ctrl @ x q[0:1], last;",
+			qubits: [][]ir.Qubit{
+				{0, 2},
+				{1, 3},
+			},
+		},
+		{
 			name: "registers",
 			decl: "qubit[2] c; qubit[2] target;",
 			call: "ctrl @ x c, target;",
@@ -425,7 +434,7 @@ func TestNewLayout_resolved(t *testing.T) {
 }
 
 func TestNewLayout_scopeAndEnd(t *testing.T) {
-	text := `include "stdgates.inc"; qubit q; { qubit q; x q; } h q; end; x q;`
+	text := `include "stdgates.inc"; qubit q; qubit r; { let q = r; x q; } h q; end; x q;`
 	want := [][]ir.Qubit{{1}, {0}}
 
 	circuit, err := compiler.Compile(text)
@@ -465,6 +474,21 @@ func TestNewLayout_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "overlappingQubitArguments",
+			text: `def f(qubit[2] a, qubit b) { nop a, b; } qubit[2] q; let last = q[1]; f(q, last);`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "measureScalarIntoRegister",
+			text: `qubit q; bit[1] b = measure q;`,
+			want: "measurement size mismatch",
+		},
+		{
+			name: "measureRegisterIntoScalar",
+			text: `qubit[1] q; bit b; b = measure q;`,
+			want: "measurement size mismatch",
+		},
 		{
 			name: "zeroSize",
 			text: `qubit[0] q;`,
