@@ -14,7 +14,7 @@ import (
 	"github.com/itsubaki/q/math/matrix"
 	"github.com/itsubaki/q/math/vector"
 	"github.com/itsubaki/qasm/angle"
-	"github.com/itsubaki/qasm/internal/eval"
+	"github.com/itsubaki/qasm/eval"
 	"github.com/itsubaki/qasm/ir"
 )
 

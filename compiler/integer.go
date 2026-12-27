@@ -4,7 +4,7 @@ import (
 	"math"
 	"strconv"
 
-	"github.com/itsubaki/qasm/internal/eval"
+	"github.com/itsubaki/qasm/eval"
 	"github.com/itsubaki/qasm/ir"
 )
 

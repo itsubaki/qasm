@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/itsubaki/qasm/angle"
-	"github.com/itsubaki/qasm/internal/eval"
+	"github.com/itsubaki/qasm/eval"
 	"github.com/itsubaki/qasm/ir"
 )
 

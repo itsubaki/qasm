@@ -3,7 +3,7 @@ package eval_test
 import (
 	"testing"
 
-	"github.com/itsubaki/qasm/internal/eval"
+	"github.com/itsubaki/qasm/eval"
 )
 
 func TestBinary_unsignedShiftPreservesWidth(t *testing.T) {
