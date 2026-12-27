@@ -132,6 +132,7 @@ func rotationBody(name string, args []affine, symbols map[string]callSymbol, vis
 		for _, name := range def.Params {
 			shadowed = shadowed || name == call.Name
 		}
+
 		shadowed = shadowed || def.Qubits[0] == call.Name
 		if !shadowed && call.Name == "gphase" {
 			if len(call.Operands) != 0 || len(call.Params) != 1 {
@@ -223,6 +224,7 @@ func affineExpression(expr ir.Expr, values map[string]affine) (affine, bool) {
 			if left.coefficient != 0 || right.coefficient != 0 {
 				return affine{}, false
 			}
+
 			out.offset = left.offset + right.offset
 			if expr.Operator == "-" {
 				out.offset = left.offset - right.offset
@@ -231,6 +233,7 @@ func affineExpression(expr ir.Expr, values map[string]affine) (affine, bool) {
 			if right.coefficient != 0 {
 				left, right = right, left
 			}
+
 			if right.coefficient != 0 || left.coefficient != 0 && math.Abs(right.offset) != 1 && math.Abs(right.offset) != 0.5 {
 				return affine{}, false
 			}
@@ -240,6 +243,7 @@ func affineExpression(expr ir.Expr, values map[string]affine) (affine, bool) {
 			if right.coefficient != 0 || right.offset == 0 {
 				return affine{}, false
 			}
+
 			if left.coefficient != 0 && math.Abs(right.offset) != 1 && math.Abs(right.offset) != 2 {
 				return affine{}, false
 			}
