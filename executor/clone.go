@@ -53,6 +53,7 @@ func (c *cloner) result(r *Result) *Result {
 	next.Variables = make(map[string]any)
 	next.HardwareQubits = maps.Clone(r.HardwareQubits)
 	next.QubitOrder = slices.Clone(r.QubitOrder)
+	next.localQubits = slices.Clone(r.localQubits)
 	return &next
 }
 

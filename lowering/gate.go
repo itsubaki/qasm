@@ -3,6 +3,7 @@ package lowering
 import (
 	"fmt"
 
+	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -18,7 +19,7 @@ func (l *lowerer) gateCall(op *ir.GateCall) error {
 			return err
 		}
 
-		param, err := number(v)
+		param, err := eval.Number(v)
 		if err != nil {
 			return err
 		}
@@ -41,7 +42,7 @@ func (l *lowerer) gateCall(op *ir.GateCall) error {
 		}
 
 		if mod.Kind == ir.Pow {
-			power, err := number(v)
+			power, err := eval.Number(v)
 			if err != nil {
 				return err
 			}
@@ -50,7 +51,7 @@ func (l *lowerer) gateCall(op *ir.GateCall) error {
 			continue
 		}
 
-		n, err := integer(v)
+		n, err := eval.Integer(v)
 		if err != nil {
 			return err
 		}

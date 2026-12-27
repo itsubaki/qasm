@@ -23,6 +23,7 @@ func New(bits uint, radian float64) *Angle {
 }
 
 func encoded(bits, kr uint) *Angle {
+	kr &= (uint(1) << bits) - 1
 	return &Angle{
 		Bits:      bits,
 		BitString: fmt.Sprintf("%0*b", bits, kr),
@@ -38,8 +39,19 @@ func (v *Angle) Compare(w *Angle) int {
 
 // Neg returns the additive inverse modulo one turn at the same precision.
 func (v *Angle) Neg() *Angle {
-	mask := (uint(1) << v.Bits) - 1
-	return encoded(v.Bits, -v.K&mask)
+	return encoded(v.Bits, -v.K)
+}
+
+// Add returns the sum modulo one turn at the wider precision.
+func (v *Angle) Add(w *Angle) *Angle {
+	bits := max(v.Bits, w.Bits)
+	return encoded(bits, v.K<<(bits-v.Bits)+w.K<<(bits-w.Bits))
+}
+
+// Sub returns the difference modulo one turn at the wider precision.
+func (v *Angle) Sub(w *Angle) *Angle {
+	bits := max(v.Bits, w.Bits)
+	return encoded(bits, v.K<<(bits-v.Bits)-w.K<<(bits-w.Bits))
 }
 
 func (v *Angle) Radian() float64 {

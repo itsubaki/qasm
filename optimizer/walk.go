@@ -62,8 +62,20 @@ func (r *rewriter) ops(ops []ir.Op, env *scope) []ir.Op {
 	}
 
 	out := make([]ir.Op, len(ops))
+
+	// Functions can be called before any declaration in this scope runs.
+	// Rewrite them while local names still mask outer constants, then
+	// process the other operations in execution order.
 	for i, op := range ops {
-		out[i] = r.op(op, env)
+		if _, ok := op.(*ir.FunctionDefinition); ok {
+			out[i] = r.op(op, env)
+		}
+	}
+
+	for i, op := range ops {
+		if _, ok := op.(*ir.FunctionDefinition); !ok {
+			out[i] = r.op(op, env)
+		}
 	}
 
 	if r.sequence != nil {

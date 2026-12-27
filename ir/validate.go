@@ -437,6 +437,9 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool
 			expressions(item.Values)
 			body(item.Body)
 		}
+		if len(node.Cases) == 0 || hasDefault && len(node.Cases) == 1 {
+			return fmt.Errorf("switch requires at least one case")
+		}
 	case *Return:
 		if node.Value != nil {
 			children = append(children, node.Value)

@@ -14,8 +14,8 @@ import (
 	"github.com/itsubaki/q/math/matrix"
 	"github.com/itsubaki/q/math/vector"
 	"github.com/itsubaki/qasm/angle"
+	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/value"
 )
 
 var (
@@ -54,6 +54,9 @@ type Result struct {
 	QubitArrays []string
 	// Names lists global symbols, including definitions and built-in constants.
 	Names []string
+
+	// Local registers leave scope but their simulator slots remain allocated.
+	localQubits [][]q.Qubit
 }
 
 type binding struct {
@@ -755,38 +758,7 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 			return nil, err
 		}
 
-		operand := read(val)
-		if phase, ok := operand.(*angle.Angle); ok {
-			switch expr.Operator {
-			case "+":
-				return phase, nil
-			case "-":
-				return phase.Neg(), nil
-			}
-
-			operand = phase.Radian()
-		}
-
-		v := value.New(operand)
-		var result *value.Value
-		switch expr.Operator {
-		case "+":
-			result, err = v.Positive()
-		case "-":
-			result, err = v.Negative()
-		case "!":
-			result, err = v.BoolNot()
-		case "~":
-			result, err = v.BitNot()
-		default:
-			return nil, fmt.Errorf("unsupported unary operator %q", expr.Operator)
-		}
-
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
+		return eval.Unary(read(val), expr.Operator)
 	case *ir.BinaryExpr:
 		left, err := e.expr(expr.Left)
 		if err != nil {
@@ -1195,7 +1167,7 @@ func (e *executor) resolveType(typ ir.Type) (ir.Type, error) {
 }
 
 func (e *executor) cast(val any, typ ir.Type) (any, error) {
-	val = read(val)
+	val = eval.Unwrap(read(val))
 	if typ.Kind == "array" {
 		var values []any
 		switch val := val.(type) {
@@ -1400,7 +1372,7 @@ func (e *executor) cast(val any, typ ir.Type) (any, error) {
 						return nil, fmt.Errorf("bit to angle width mismatch: got=%d, want=%d", len(bits), size)
 					}
 
-					encoded, err := bitInteger(bits)
+					encoded, err := eval.BitInteger(bits)
 					if err != nil {
 						return nil, err
 					}
@@ -1434,45 +1406,7 @@ func (e *executor) cast(val any, typ ir.Type) (any, error) {
 			width = size
 		}
 
-		if width < 1 || width > 64 {
-			return nil, fmt.Errorf("unsupported integer width %d", width)
-		}
-
-		var bits uint64
-		switch val := val.(type) {
-		case int64:
-			bits = uint64(val)
-		case uint:
-			bits = uint64(val)
-		case []bool:
-			for _, bit := range val {
-				bits <<= 1
-				if bit {
-					bits++
-				}
-			}
-		default:
-			if n < math.MinInt64 || n >= math.Exp2(64) {
-				return nil, fmt.Errorf("integer out of range")
-			}
-
-			if n < 0 {
-				bits = uint64(int64(n))
-			} else {
-				bits = uint64(n)
-			}
-		}
-
-		bits &= math.MaxUint64 >> (64 - width)
-		if typ.Kind == "uint" {
-			return uint(bits), nil
-		}
-
-		if width < 64 && bits&(1<<(width-1)) != 0 {
-			bits |= math.MaxUint64 << width
-		}
-
-		return int64(bits), nil
+		return eval.CastInteger(val, width, typ.Kind == "uint")
 	default:
 		return nil, fmt.Errorf("unsupported runtime type %q", typ.Kind)
 	}
@@ -1517,6 +1451,8 @@ func (e *executor) declaration(op *ir.Declaration) error {
 
 		if e.env.outer == nil {
 			e.state.result.QubitOrder = append(e.state.result.QubitOrder, op.Name)
+		} else if len(qubits) > 0 {
+			e.state.result.localQubits = append(e.state.result.localQubits, qubits)
 		}
 
 		return nil
@@ -2261,322 +2197,23 @@ func snapshot(value any) any {
 		return items
 	}
 
-	return read(value)
+	return eval.Unwrap(read(value))
 }
 
 func number(val any) (float64, error) {
-	switch val := read(val).(type) {
-	case *angle.Angle:
-		return val.Radian(), nil
-	case float64:
-		if math.IsNaN(val) || math.IsInf(val, 0) {
-			return 0, fmt.Errorf("non-finite number")
-		}
-
-		return val, nil
-	case int:
-		return float64(val), nil
-	case int64:
-		return float64(val), nil
-	case uint:
-		return float64(val), nil
-	case bool:
-		if val {
-			return 1, nil
-		}
-
-		return 0, nil
-	case []bool:
-		var n float64
-		for _, bit := range val {
-			n *= 2
-			if bit {
-				n++
-			}
-		}
-
-		return n, nil
-	default:
-		return 0, fmt.Errorf("expected a number, got %T", val)
-	}
+	return eval.Number(read(val))
 }
 
 func integer(val any) (int64, error) {
-	switch val := read(val).(type) {
-	case int64:
-		return val, nil
-	case int:
-		return int64(val), nil
-	case uint:
-		if val > math.MaxInt64 {
-			return 0, fmt.Errorf("integer out of range")
-		}
-
-		return int64(val), nil
-	default:
-		return 0, fmt.Errorf("expected an integer, got %T", val)
-	}
+	return eval.Integer(read(val))
 }
 
 func boolean(val any) (bool, error) {
-	if val, ok := read(val).(bool); ok {
-		return val, nil
-	}
-
-	if bits, ok := read(val).([]bool); ok {
-		return slices.Contains(bits, true), nil
-	}
-
-	n, err := number(val)
-	return n != 0, err
+	return eval.Boolean(read(val))
 }
 
 func binary(left, right any, operator string) (any, error) {
-	left, right = read(left), read(right)
-	if phase, ok := left.(*angle.Angle); ok {
-		if other, ok := right.(*angle.Angle); ok {
-			switch operator {
-			case "==", "!=", "<", "<=", ">", ">=":
-				return binary(int64(phase.Compare(other)), int64(0), operator)
-			}
-		}
-
-		left = phase.Radian()
-	}
-
-	if phase, ok := right.(*angle.Angle); ok {
-		right = phase.Radian()
-	}
-
-	if operator == "&&" || operator == "||" {
-		a, err := boolean(left)
-		if err != nil {
-			return nil, err
-		}
-
-		b, err := boolean(right)
-		if err != nil {
-			return nil, err
-		}
-
-		if operator == "&&" {
-			return a && b, nil
-		}
-
-		return a || b, nil
-	}
-
-	if operator == "==" || operator == "!=" {
-		if _, ok := left.([]bool); ok {
-			if bits, ok := right.([]bool); ok {
-				return reflect.DeepEqual(left, bits) == (operator == "=="), nil
-			}
-
-			n, err := bitInteger(left.([]bool))
-			if err != nil {
-				return nil, err
-			}
-
-			left = n
-		}
-
-		if _, ok := right.([]bool); ok {
-			n, err := bitInteger(right.([]bool))
-			if err != nil {
-				return nil, err
-			}
-
-			right = n
-		}
-	}
-
-	if operator == "==" || operator == "!=" {
-		if x, ok := left.(bool); ok {
-			if _, ok := right.(bool); !ok {
-				left = int64(0)
-				if x {
-					left = int64(1)
-				}
-			}
-		}
-
-		if x, ok := right.(bool); ok {
-			if _, ok := left.(bool); !ok {
-				right = int64(0)
-				if x {
-					right = int64(1)
-				}
-			}
-		}
-	}
-
-	if _, ok := left.(uint); ok {
-		if n, ok := right.(int64); ok && n >= 0 {
-			right = uint(n)
-		}
-	}
-
-	if _, ok := right.(uint); ok {
-		if n, ok := left.(int64); ok && n >= 0 {
-			left = uint(n)
-		}
-	}
-
-	a, b := value.New(left), value.New(right)
-	switch operator {
-	case "+":
-		result, err := a.Add(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "-":
-		result, err := a.Sub(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "*":
-		result, err := a.Mul(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "/", "%":
-		if n, err := number(right); err == nil && n == 0 {
-			return nil, fmt.Errorf("division by zero")
-		}
-
-		if operator == "/" {
-			result, err := a.Div(b)
-			if err != nil {
-				return nil, err
-			}
-
-			return result.Value(), nil
-		}
-
-		result, err := a.Mod(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "**":
-		switch x := left.(type) {
-		case int64:
-			if y, ok := right.(int64); ok && y >= 0 {
-				return value.Pow(x, y), nil
-			}
-		case uint:
-			if y, ok := right.(uint); ok {
-				return value.Pow(x, y), nil
-			}
-		}
-
-		x, err := number(left)
-		if err != nil {
-			return nil, err
-		}
-
-		y, err := number(right)
-		if err != nil {
-			return nil, err
-		}
-
-		power := math.Pow(x, y)
-		if math.IsNaN(power) || math.IsInf(power, 0) {
-			return nil, fmt.Errorf("invalid power")
-		}
-
-		if _, ok := left.(int64); ok && y >= 0 && math.Trunc(y) == y && power < math.MaxInt64 && power >= math.MinInt64 {
-			return int64(power), nil
-		}
-
-		return power, nil
-	case "==":
-		result, err := a.Eq(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "!=":
-		result, err := a.NotEq(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "<":
-		result, err := a.LessThan(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "<=":
-		result, err := a.LessThanOrEqual(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case ">":
-		result, err := a.GreaterThan(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case ">=":
-		result, err := a.GreaterThanOrEqual(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "&":
-		result, err := a.BitAnd(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "|":
-		result, err := a.BitOr(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "^":
-		result, err := a.BitXor(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case "<<":
-		result, err := a.ShiftLeft(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	case ">>":
-		result, err := a.ShiftRight(b)
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
-	default:
-		return nil, fmt.Errorf("unsupported binary operator %q", operator)
-	}
+	return eval.Binary(read(left), read(right), operator)
 }
 
 func classical(val any, multiple bool) register {
@@ -2596,20 +2233,4 @@ func classical(val any, multiple bool) register {
 		clbits: clbits,
 		array:  multiple,
 	}
-}
-
-func bitInteger(bits []bool) (uint, error) {
-	if len(bits) > 64 {
-		return 0, fmt.Errorf("bit register exceeds 64-bit numeric capacity")
-	}
-
-	var n uint
-	for _, bit := range bits {
-		n <<= 1
-		if bit {
-			n++
-		}
-	}
-
-	return n, nil
 }

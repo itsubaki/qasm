@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -14,7 +15,7 @@ func (l *lowerer) size(expr ir.Expr) (int, error) {
 		return 0, err
 	}
 
-	n, err := integer(v)
+	n, err := eval.Integer(v)
 	if err != nil {
 		return 0, err
 	}
@@ -348,7 +349,7 @@ func (l *lowerer) rangeBounds(expr *ir.RangeExpr, length int, indexed bool) (int
 		if err != nil {
 			return 0, 0, 0, err
 		}
-		n, err := integer(v)
+		n, err := eval.Integer(v)
 		if err != nil {
 			return 0, 0, 0, err
 		}
@@ -371,7 +372,7 @@ func (l *lowerer) rangeBounds(expr *ir.RangeExpr, length int, indexed bool) (int
 func (l *lowerer) indices(expr ir.Expr, length int) ([]int, bool, error) {
 	var indices []int
 	add := func(v any) error {
-		n, err := integer(v)
+		n, err := eval.Integer(v)
 		if err != nil {
 			return err
 		}

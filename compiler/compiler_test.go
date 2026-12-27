@@ -529,6 +529,36 @@ func TestCompile_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "switch without cases",
+			text: `switch (1) {}`,
+			want: "at least one case",
+		},
+		{
+			name: "switch with only default",
+			text: `switch (1) { default {} }`,
+			want: "at least one case",
+		},
+		{
+			name: "duplicate switch label",
+			text: `switch (1) { case 1, 0x1 {} }`,
+			want: "duplicate switch case",
+		},
+		{
+			name: "duplicate labels across cases",
+			text: `switch (1) { case -1 {} case -1 {} }`,
+			want: "duplicate switch case",
+		},
+		{
+			name: "duplicate constant label",
+			text: `const int n = 2; switch (1) { case n + 1 {} case 3 {} }`,
+			want: "duplicate switch case",
+		},
+		{
+			name: "duplicate sized label",
+			text: `const uint[4] n = 1; switch (1) { case ~n {} case 14 {} }`,
+			want: "duplicate switch case",
+		},
+		{
 			name: "missingBracket",
 			text: `qubit[ q;`,
 			want: "mismatched",

@@ -443,6 +443,11 @@ func TestResult_Index(t *testing.T) {
 		want [][]int
 	}{
 		{
+			name: "local registers including repeated allocations",
+			text: `qubit q; for int i in [0:1] { qubit[2] aux; let alias = aux; }`,
+			want: [][]int{{0}, {1, 2}, {3, 4}},
+		},
+		{
 			name: "declaration order excluding aliases",
 			text: `qubit[2] z; qubit a; let alias = z[0]; qubit[1] m;`,
 			want: [][]int{

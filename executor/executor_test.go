@@ -2542,11 +2542,11 @@ func TestExecute_variables(t *testing.T) {
 			want: "map[a:20 b:-1]",
 		},
 		{
-			name: "emptySwitch",
+			name: "unmatchedSwitch",
 			text: `
 				int a = 20;
 				int b = 0;
-				switch (a) { }
+				switch (a) { case 1 { b = 1; } }
 			`,
 			want: "map[a:20 b:0]",
 		},
@@ -3196,7 +3196,7 @@ func TestExecute_returnStopsExecution(t *testing.T) {
 		},
 		{
 			name: "switch default",
-			body: `switch (1) { default { return 1; touched = 1; } }`,
+			body: `switch (1) { case 0 {} default { return 1; touched = 1; } }`,
 		},
 		{
 			name: "nested function",
@@ -3741,7 +3741,7 @@ func TestExecute_endPropagation(t *testing.T) {
 		},
 		{
 			name: "switch expression",
-			text: `switch (stop()) { default { touch(q); } }`,
+			text: `switch (stop()) { case 1 {} default { touch(q); } }`,
 		},
 		{
 			name: "switch case",
@@ -5007,6 +5007,28 @@ func TestExecute_numericPrecision(t *testing.T) {
 		source string
 	}{
 		{
+			name: "angle arithmetic wraps before comparison",
+			source: `angle[4] a = pi/2; angle[4] zero = 0;
+				if (a + (-a) == zero && zero - a == -a) { x q; }`,
+		},
+		{
+			name: "angle arithmetic preserves low bits",
+			source: `angle[64] a = angle[64](bit[64](9007199254740992));
+				angle[64] unit = angle[64](bit[64](1));
+				if (bit[64](a + unit) == bit[64](9007199254740993) &&
+				    bit[64](a - unit) == bit[64](9007199254740991)) { x q; }`,
+		},
+		{
+			name: "hoisted function sees current binding",
+			source: `const int n = 1;
+				if (true) {
+					int first = get();
+					const int n = 2;
+					def get() -> int { return n; }
+					if (first == 1 && get() == 2) { x q; }
+				}`,
+		},
+		{
 			name: "adjacent angles",
 			source: `angle[64] a = angle[64](bit[64](9007199254740992));
 				angle[64] b = angle[64](bit[64](9007199254740993));
@@ -5021,6 +5043,21 @@ func TestExecute_numericPrecision(t *testing.T) {
 			name: "negate smallest angle",
 			source: `angle[64] a = angle[64](bit[64](1)); angle[64] b = -a;
 				if (bit[64](b) == bit[64](-1) && bit[64](-b) == bit[64](1)) { x q; }`,
+		},
+		{
+			name: "unsigned shifts discard high bits",
+			source: `uint[4] a = 8; uint[4] n = 1;
+				if (((a << n) >> 1) == 0 && (a << 4) == 0) { x q; }`,
+		},
+		{
+			name: "unsigned complement in expressions",
+			source: `uint[4] a = 1;
+				if (~a == 14 && (~a >> 1) == 7 && ~(a | uint[4](2)) == 12) { x q; }`,
+		},
+		{
+			name: "unsigned subroutine return and cast",
+			source: `def narrow(uint[4] a) -> uint[4] { return a; }
+				if (~narrow(1) == 14 && ~uint[3](1) == 6) { x q; }`,
 		},
 		{
 			name:   "unsigned power",

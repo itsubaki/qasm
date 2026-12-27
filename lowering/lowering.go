@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/itsubaki/qasm/angle"
+	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -368,7 +369,7 @@ func (l *lowerer) operation(op ir.Op) error {
 		}
 
 		if op.Operator != "=" {
-			updated, err := binary(left, v, strings.TrimSuffix(op.Operator, "="))
+			updated, err := eval.Binary(left, v, strings.TrimSuffix(op.Operator, "="))
 			if err != nil {
 				return err
 			}
@@ -445,7 +446,7 @@ func (l *lowerer) operation(op ir.Op) error {
 					return err
 				}
 
-				equal, err := binary(v, other, "==")
+				equal, err := eval.Binary(v, other, "==")
 				if err != nil {
 					return err
 				}
@@ -549,6 +550,7 @@ func (l *lowerer) forLoop(op *ir.For) error {
 }
 
 func (l *lowerer) cast(val any, typ ir.Type) (any, error) {
+	val = eval.Unwrap(val)
 	switch typ.Kind {
 	case "array", "complex", "duration", "stretch":
 		return nil, fmt.Errorf("type %q: %w", typ.Kind, ErrNotStatic)
@@ -590,7 +592,7 @@ func (l *lowerer) cast(val any, typ ir.Type) (any, error) {
 				return bits[0], nil
 			}
 
-			return boolean(val)
+			return eval.Boolean(val)
 		}
 
 		size, err := l.size(typ.Size)
@@ -620,7 +622,7 @@ func (l *lowerer) cast(val any, typ ir.Type) (any, error) {
 		if unsigned, ok := val.(uint); ok {
 			n = uint64(unsigned)
 		} else {
-			signed, err := integer(val)
+			signed, err := eval.Integer(val)
 			if err != nil {
 				return nil, err
 			}
@@ -639,7 +641,7 @@ func (l *lowerer) cast(val any, typ ir.Type) (any, error) {
 			return false, nil
 		}
 
-		return boolean(val)
+		return eval.Boolean(val)
 	}
 
 	if val == nil {
@@ -650,7 +652,7 @@ func (l *lowerer) cast(val any, typ ir.Type) (any, error) {
 		return nil, fmt.Errorf("unsupported runtime type %q", typ.Kind)
 	}
 
-	n, err := number(val)
+	n, err := eval.Number(val)
 	if err != nil {
 		return nil, err
 	}
@@ -677,7 +679,7 @@ func (l *lowerer) cast(val any, typ ir.Type) (any, error) {
 						return nil, fmt.Errorf("bit to angle width mismatch: got=%d, want=%d", len(bits), size)
 					}
 
-					encoded, err := bitInteger(bits)
+					encoded, err := eval.BitInteger(bits)
 					if err != nil {
 						return nil, err
 					}
@@ -711,45 +713,7 @@ func (l *lowerer) cast(val any, typ ir.Type) (any, error) {
 			width = size
 		}
 
-		if width < 1 || width > 64 {
-			return nil, fmt.Errorf("unsupported integer width %d", width)
-		}
-
-		var bits uint64
-		switch val := val.(type) {
-		case int64:
-			bits = uint64(val)
-		case uint:
-			bits = uint64(val)
-		case []bool:
-			for _, bit := range val {
-				bits <<= 1
-				if bit {
-					bits++
-				}
-			}
-		default:
-			if n < math.MinInt64 || n >= math.Exp2(64) {
-				return nil, fmt.Errorf("integer out of range")
-			}
-
-			if n < 0 {
-				bits = uint64(int64(n))
-			} else {
-				bits = uint64(n)
-			}
-		}
-
-		bits &= math.MaxUint64 >> (64 - width)
-		if typ.Kind == "uint" {
-			return uint(bits), nil
-		}
-
-		if width < 64 && bits&(1<<(width-1)) != 0 {
-			bits |= math.MaxUint64 << width
-		}
-
-		return int64(bits), nil
+		return eval.CastInteger(val, width, typ.Kind == "uint")
 	default:
 		return nil, fmt.Errorf("unsupported runtime type %q", typ.Kind)
 	}

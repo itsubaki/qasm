@@ -90,13 +90,7 @@ func main() {
 
 		fmt.Print(formatted)
 	case validate:
-		text, err := read(filepath)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-
-		if _, err := parser.Parse(text); err != nil {
+		if _, err := compile(filepath); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

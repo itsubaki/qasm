@@ -40,9 +40,10 @@ var functions = map[string]int{
 }
 
 type symbol struct {
-	kind   string
-	params int
-	qubits int
+	integer any
+	kind    string
+	params  int
+	qubits  int
 }
 
 type scope struct {
@@ -681,7 +682,12 @@ func (c *compiler) declaration(op *ir.Declaration, initializer parser.IDeclarati
 		kind = op.Type.Kind
 	}
 
-	if err := c.env.declare(op.Name, symbol{kind: kind}); err != nil {
+	sym := symbol{kind: kind}
+	if op.Constant {
+		sym.integer = c.constantInteger(op.Value, op.Type)
+	}
+
+	if err := c.env.declare(op.Name, sym); err != nil {
 		return nil, err
 	}
 
@@ -779,11 +785,22 @@ func (c *compiler) switchStatement(ctx *parser.SwitchStatementContext) (ir.Op, e
 		return nil, err
 	}
 
+	seen := make(map[any]bool)
 	var cases []ir.SwitchCase
 	for _, item := range ctx.AllSwitchCaseItem() {
 		values, err := c.expressions(item.ExpressionList())
 		if err != nil {
 			return nil, err
+		}
+
+		for _, label := range values {
+			if n := c.caseLabel(label); n != nil {
+				if seen[n] {
+					return nil, fmt.Errorf("duplicate switch case %d", n)
+				}
+
+				seen[n] = true
+			}
 		}
 
 		body, err := c.enclosed().statements(item.Scope().AllStatementOrScope())

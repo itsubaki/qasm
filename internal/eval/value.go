@@ -1,4 +1,5 @@
-package lowering
+// Package eval implements classical operations shared by compilation, lowering and execution.
+package eval
 
 import (
 	"fmt"
@@ -10,8 +11,8 @@ import (
 	"github.com/itsubaki/qasm/value"
 )
 
-func number(val any) (float64, error) {
-	switch val := val.(type) {
+func Number(val any) (float64, error) {
+	switch val := Unwrap(val).(type) {
 	case *angle.Angle:
 		return val.Radian(), nil
 	case float64:
@@ -47,8 +48,8 @@ func number(val any) (float64, error) {
 	}
 }
 
-func integer(val any) (int64, error) {
-	switch val := val.(type) {
+func Integer(val any) (int64, error) {
+	switch val := Unwrap(val).(type) {
 	case int64:
 		return val, nil
 	case int:
@@ -64,7 +65,7 @@ func integer(val any) (int64, error) {
 	}
 }
 
-func boolean(val any) (bool, error) {
+func Boolean(val any) (bool, error) {
 	if val, ok := val.(bool); ok {
 		return val, nil
 	}
@@ -73,16 +74,64 @@ func boolean(val any) (bool, error) {
 		return slices.Contains(bits, true), nil
 	}
 
-	n, err := number(val)
+	n, err := Number(val)
 	return n != 0, err
 }
 
-func binary(left, right any, operator string) (any, error) {
+func Unary(operand any, operator string) (any, error) {
+	if phase, ok := operand.(*angle.Angle); ok {
+		switch operator {
+		case "+":
+			return phase, nil
+		case "-":
+			return phase.Neg(), nil
+		}
+
+		operand = phase.Radian()
+	}
+
+	v := value.New(Unwrap(operand))
+	var result *value.Value
+	var err error
+	switch operator {
+	case "+":
+		result, err = v.Positive()
+	case "-":
+		result, err = v.Negative()
+	case "!":
+		result, err = v.BoolNot()
+	case "~":
+		result, err = v.BitNot()
+	default:
+		return nil, fmt.Errorf("unsupported unary operator %q", operator)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return unsignedResult(result.Value(), operand, nil, operator), nil
+}
+
+func Binary(left, right any, operator string) (any, error) {
+	result, err := binaryValues(Unwrap(left), Unwrap(right), operator)
+	if err != nil {
+		return nil, err
+	}
+
+	return unsignedResult(result, left, right, operator), nil
+}
+
+func binaryValues(left, right any, operator string) (any, error) {
 	if phase, ok := left.(*angle.Angle); ok {
 		if other, ok := right.(*angle.Angle); ok {
 			switch operator {
+			case "+":
+				return phase.Add(other), nil
+			case "-":
+				return phase.Sub(other), nil
 			case "==", "!=", "<", "<=", ">", ">=":
-				return binary(int64(phase.Compare(other)), int64(0), operator)
+				return Binary(int64(phase.Compare(other)), int64(0), operator)
 			}
 		}
 
@@ -94,12 +143,12 @@ func binary(left, right any, operator string) (any, error) {
 	}
 
 	if operator == "&&" || operator == "||" {
-		a, err := boolean(left)
+		a, err := Boolean(left)
 		if err != nil {
 			return nil, err
 		}
 
-		b, err := boolean(right)
+		b, err := Boolean(right)
 		if err != nil {
 			return nil, err
 		}
@@ -117,7 +166,7 @@ func binary(left, right any, operator string) (any, error) {
 				return reflect.DeepEqual(left, bits) == (operator == "=="), nil
 			}
 
-			n, err := bitInteger(left.([]bool))
+			n, err := BitInteger(left.([]bool))
 			if err != nil {
 				return nil, err
 			}
@@ -126,7 +175,7 @@ func binary(left, right any, operator string) (any, error) {
 		}
 
 		if _, ok := right.([]bool); ok {
-			n, err := bitInteger(right.([]bool))
+			n, err := BitInteger(right.([]bool))
 			if err != nil {
 				return nil, err
 			}
@@ -191,7 +240,7 @@ func binary(left, right any, operator string) (any, error) {
 
 		return result.Value(), nil
 	case "/", "%":
-		if n, err := number(right); err == nil && n == 0 {
+		if n, err := Number(right); err == nil && n == 0 {
 			return nil, fmt.Errorf("division by zero")
 		}
 
@@ -222,12 +271,12 @@ func binary(left, right any, operator string) (any, error) {
 			}
 		}
 
-		x, err := number(left)
+		x, err := Number(left)
 		if err != nil {
 			return nil, err
 		}
 
-		y, err := number(right)
+		y, err := Number(right)
 		if err != nil {
 			return nil, err
 		}
@@ -324,7 +373,7 @@ func binary(left, right any, operator string) (any, error) {
 	}
 }
 
-func bitInteger(bits []bool) (uint, error) {
+func BitInteger(bits []bool) (uint, error) {
 	if len(bits) > 64 {
 		return 0, fmt.Errorf("bit register exceeds 64-bit numeric capacity")
 	}

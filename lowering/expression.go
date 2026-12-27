@@ -6,9 +6,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/itsubaki/qasm/angle"
+	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/value"
 )
 
 func (l *lowerer) expr(expr ir.Expr) (any, error) {
@@ -87,25 +86,7 @@ func (l *lowerer) expr(expr ir.Expr) (any, error) {
 			return nil, err
 		}
 
-		if phase, ok := v.(*angle.Angle); ok {
-			switch expr.Operator {
-			case "+":
-				return phase, nil
-			case "-":
-				return phase.Neg(), nil
-			}
-
-			v = phase.Radian()
-		}
-
-		operand := value.New(v)
-		operations := map[string]func() (*value.Value, error){"+": operand.Positive, "-": operand.Negative, "!": operand.BoolNot, "~": operand.BitNot}
-		result, err := operations[expr.Operator]()
-		if err != nil {
-			return nil, err
-		}
-
-		return result.Value(), nil
+		return eval.Unary(v, expr.Operator)
 	case *ir.BinaryExpr:
 		left, err := l.expr(expr.Left)
 		if err != nil {
@@ -113,7 +94,7 @@ func (l *lowerer) expr(expr ir.Expr) (any, error) {
 		}
 
 		if expr.Operator == "&&" || expr.Operator == "||" {
-			condition, err := boolean(left)
+			condition, err := eval.Boolean(left)
 			if err != nil {
 				return nil, err
 			}
@@ -128,7 +109,7 @@ func (l *lowerer) expr(expr ir.Expr) (any, error) {
 			return nil, err
 		}
 
-		return binary(left, right, expr.Operator)
+		return eval.Binary(left, right, expr.Operator)
 	case *ir.CastExpr:
 		v, err := l.expr(expr.Value)
 		if err != nil {
@@ -165,7 +146,7 @@ func (l *lowerer) condition(expr ir.Expr) (bool, error) {
 		return false, err
 	}
 
-	return boolean(v)
+	return eval.Boolean(v)
 }
 
 type returned struct{ value any }
@@ -282,15 +263,15 @@ func (l *lowerer) call(expr *ir.CallExpr) (any, error) {
 		_, leftFloat := args[0].(float64)
 		_, rightFloat := args[1].(float64)
 		if !leftFloat && !rightFloat {
-			return binary(args[0], args[1], "%")
+			return eval.Binary(args[0], args[1], "%")
 		}
 
-		a, err := number(args[0])
+		a, err := eval.Number(args[0])
 		if err != nil {
 			return nil, err
 		}
 
-		b, err := number(args[1])
+		b, err := eval.Number(args[1])
 		if err != nil {
 			return nil, err
 		}
@@ -317,7 +298,7 @@ func (l *lowerer) call(expr *ir.CallExpr) (any, error) {
 		return nil, fmt.Errorf("unknown function or invalid arity: %q", expr.Name)
 	}
 
-	n, err := number(args[0])
+	n, err := eval.Number(args[0])
 	if err != nil {
 		return nil, err
 	}
