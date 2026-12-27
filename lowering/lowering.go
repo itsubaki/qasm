@@ -389,7 +389,7 @@ func (l *lowerer) operation(op ir.Op) error {
 			return l.measure(measure, nil)
 		}
 
-		_, err := l.expr(op.Expression)
+		_, err := l.expression(op.Expression, false)
 		return err
 	case *ir.Block:
 		return l.enclosed().run(op.Body)

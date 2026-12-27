@@ -11,6 +11,10 @@ import (
 )
 
 func (l *lowerer) expr(expr ir.Expr) (any, error) {
+	return l.expression(expr, true)
+}
+
+func (l *lowerer) expression(expr ir.Expr, valueRequired bool) (any, error) {
 	if err := l.budget.use(1); err != nil {
 		return nil, err
 	}
@@ -118,7 +122,7 @@ func (l *lowerer) expr(expr ir.Expr) (any, error) {
 
 		return l.cast(v, expr.Type)
 	case *ir.CallExpr:
-		return l.call(expr)
+		return l.call(expr, valueRequired)
 	case *ir.SetExpr:
 		return l.values(expr.Values)
 	default:
@@ -153,11 +157,15 @@ type returned struct{ value any }
 
 func (*returned) Error() string { return "return" }
 
-func (l *lowerer) call(expr *ir.CallExpr) (any, error) {
+func (l *lowerer) call(expr *ir.CallExpr, valueRequired bool) (any, error) {
 	if b, ok := l.env.get(expr.Name); ok {
 		def, ok := b.value.(*definition)
 		if !ok || def.function == nil {
 			return nil, fmt.Errorf("%q is not a function", expr.Name)
+		}
+
+		if valueRequired && def.function.ReturnType == nil {
+			return nil, fmt.Errorf("void function %q does not return a value", expr.Name)
 		}
 
 		if l.depth >= 256 {

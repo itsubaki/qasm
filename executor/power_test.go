@@ -277,6 +277,7 @@ func TestPow_principalPhase(t *testing.T) {
 	}{
 		{math.Pi - 5e-13, 1i},
 		{math.Pi, 1i},
+		{-3 * math.Pi, 1i},
 		{-math.Pi, 1i},
 		{math.Pi + 5e-13, -1i},
 	} {

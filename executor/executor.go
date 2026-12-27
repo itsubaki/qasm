@@ -503,7 +503,7 @@ func (e *executor) operation(op ir.Op) error {
 	case *ir.Assignment:
 		return e.assignment(op)
 	case *ir.ExpressionStatement:
-		_, err := e.expr(op.Expression)
+		_, err := e.expression(op.Expression, false)
 		return err
 	case *ir.Block:
 		return e.enclosed().run(op.Body)
@@ -710,6 +710,10 @@ func (e *executor) measure(qubits []q.Qubit) []bool {
 }
 
 func (e *executor) expr(expr ir.Expr) (any, error) {
+	return e.expression(expr, true)
+}
+
+func (e *executor) expression(expr ir.Expr, valueRequired bool) (any, error) {
 	switch expr := expr.(type) {
 	case *ir.Literal:
 		switch expr.Kind {
@@ -826,7 +830,7 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 			array:  true,
 		}, nil
 	case *ir.CallExpr:
-		return e.call(expr)
+		return e.call(expr, valueRequired)
 	case *ir.CastExpr:
 		val, err := e.expr(expr.Value)
 		if err != nil {
@@ -1625,11 +1629,15 @@ func (e *executor) store(target *binding, val any) error {
 	return nil
 }
 
-func (e *executor) call(expr *ir.CallExpr) (any, error) {
+func (e *executor) call(expr *ir.CallExpr, valueRequired bool) (any, error) {
 	if sym, ok := e.env.get(expr.Name); ok {
 		def, ok := sym.value.(*definition)
 		if !ok || def.function == nil {
 			return nil, fmt.Errorf("%q is not a function", expr.Name)
+		}
+
+		if valueRequired && def.function.ReturnType == nil {
+			return nil, fmt.Errorf("void function %q does not return a value", expr.Name)
 		}
 
 		if e.calls >= 256 {

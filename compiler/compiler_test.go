@@ -579,6 +579,26 @@ func TestCompile_invalid(t *testing.T) {
 			want: "out of range",
 		},
 		{
+			name: "void initializer",
+			text: `def f() {} int n = f();`,
+			want: "void function",
+		},
+		{
+			name: "void assignment",
+			text: `def f() {} int n; n = (f());`,
+			want: "void function",
+		},
+		{
+			name: "void cast",
+			text: `def f() {} uint[4] n = uint[4](f());`,
+			want: "void function",
+		},
+		{
+			name: "void argument",
+			text: `def f() {} def g(int v) {} g(f());`,
+			want: "void function",
+		},
+		{
 			name: "missingBracket",
 			text: `qubit[ q;`,
 			want: "mismatched",

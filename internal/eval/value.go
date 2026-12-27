@@ -170,6 +170,8 @@ func binaryValues(left, right any, operator string) (any, error) {
 				return phase.Add(other), nil
 			case "-":
 				return phase.Sub(other), nil
+			case "*":
+				return nil, fmt.Errorf("cannot multiply two angles")
 			case "/":
 				if other.K == 0 {
 					return nil, fmt.Errorf("division by zero")
@@ -195,13 +197,15 @@ func binaryValues(left, right any, operator string) (any, error) {
 	}
 
 	if phase, ok := right.(*angle.Angle); ok {
-		if n, ok := angleFactor(left); ok {
-			switch operator {
-			case "*":
-				return phase.Mul(n), nil
-			case "/":
+		if operator == "/" {
+			switch left.(type) {
+			case int, int64, uint:
 				return nil, fmt.Errorf("cannot divide an integer by an angle")
 			}
+		}
+
+		if n, ok := angleFactor(left); ok && operator == "*" {
+			return phase.Mul(n), nil
 		}
 
 		right = phase.Radian()

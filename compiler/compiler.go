@@ -45,6 +45,7 @@ type symbol struct {
 	kind     string
 	params   int
 	qubits   int
+	void     bool
 }
 
 type scope struct {
@@ -474,7 +475,7 @@ func (c *compiler) statement(ctx parser.IStatementOrScopeContext) ([]ir.Op, erro
 
 			return []ir.Op{&ir.Barrier{Operands: operands}}, nil
 		case *parser.ExpressionStatementContext:
-			expr, err := c.expr(ctx.Expression())
+			expr, err := c.expression(ctx.Expression(), false)
 			if err != nil {
 				return nil, err
 			}
@@ -1128,10 +1129,15 @@ func (c *compiler) declareFunction(ctx *parser.DefStatementContext) error {
 	return c.env.declare(ctx.Identifier().GetText(), symbol{
 		kind:   "function",
 		params: params,
+		void:   ctx.ReturnSignature() == nil,
 	})
 }
 
 func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
+	return c.expression(tree, true)
+}
+
+func (c *compiler) expression(tree antlr.ParseTree, valueRequired bool) (ir.Expr, error) {
 	switch ctx := tree.(type) {
 	case *parser.LiteralExpressionContext:
 		if ctx.Identifier() != nil {
@@ -1207,7 +1213,7 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 			return nil, fmt.Errorf("literal %q: %w", ctx.GetText(), ErrNotSupported)
 		}
 	case *parser.ParenthesisExpressionContext:
-		return c.expr(ctx.Expression())
+		return c.expression(ctx.Expression(), valueRequired)
 	case *parser.UnaryExpressionContext:
 		value, err := c.expr(ctx.Expression())
 		if err != nil {
@@ -1271,6 +1277,10 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 		sym, ok := c.env.get(name)
 		if !ok || sym.kind != "function" {
 			return nil, fmt.Errorf("undefined function %q", name)
+		}
+
+		if valueRequired && sym.void {
+			return nil, fmt.Errorf("void function %q does not return a value", name)
 		}
 
 		args, err := c.expressions(ctx.ExpressionList())

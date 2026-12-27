@@ -1828,6 +1828,16 @@ func TestExecute_invalid(t *testing.T) {
 			want: "division by zero",
 		},
 		{
+			name: "negative integer divided by angle",
+			text: `angle[4] a = pi; int[4] n = -1; float r = n / a;`,
+			want: "cannot divide an integer by an angle",
+		},
+		{
+			name: "angle times angle",
+			text: `angle[4] a = pi; angle[4] b = pi; float r = a * b;`,
+			want: "cannot multiply two angles",
+		},
+		{
 			name: "integer divided by angle",
 			text: `angle[4] a = pi; uint[4] n = 2; n / a;`,
 			want: "cannot divide an integer by an angle",
@@ -2213,6 +2223,33 @@ func TestExecute_invalid(t *testing.T) {
 		if _, err := executor.Execute(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: Execute after compiling %q: error=%v, want containing %q", c.name, c.text, err, c.want)
 		}
+	}
+}
+
+func TestExecute_voidCall(t *testing.T) {
+	circuit, err := compiler.Compile(`def f() {} int n; (f());`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := executor.Execute(circuit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lowering.Lower(circuit); err != nil {
+		t.Fatal(err)
+	}
+
+	// A caller can construct IR without going through the compiler.
+	circuit.Ops[2] = &ir.Assignment{
+		Target:   &ir.Identifier{Name: "n"},
+		Operator: "=",
+		Value:    circuit.Ops[2].(*ir.ExpressionStatement).Expression,
+	}
+	if _, err := executor.Execute(circuit); err == nil || !strings.Contains(err.Error(), "void function") {
+		t.Errorf("Execute: got %v, want void function error", err)
+	}
+	if _, err := lowering.Lower(circuit); err == nil || !strings.Contains(err.Error(), "void function") {
+		t.Errorf("Lower: got %v, want void function error", err)
 	}
 }
 
@@ -5031,6 +5068,10 @@ func TestExecute_numericPrecision(t *testing.T) {
 		name   string
 		source string
 	}{
+		{
+			name:   "square root at negative odd multiple of pi",
+			source: `h q; pow(0.5) @ p(-3*pi) q; s q; h q;`,
+		},
 		{
 			name:   "square root just above pi",
 			source: `h q; pow(0.5) @ p(pi+5e-13) q; sdg q; h q;`,
