@@ -79,6 +79,13 @@ func boolean(val any) (bool, error) {
 
 func binary(left, right any, operator string) (any, error) {
 	if phase, ok := left.(*angle.Angle); ok {
+		if other, ok := right.(*angle.Angle); ok {
+			switch operator {
+			case "==", "!=", "<", "<=", ">", ">=":
+				return binary(int64(phase.Compare(other)), int64(0), operator)
+			}
+		}
+
 		left = phase.Radian()
 	}
 

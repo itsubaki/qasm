@@ -1,6 +1,7 @@
 package angle
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 )
@@ -18,12 +19,27 @@ func New(bits uint, radian float64) *Angle {
 		rounded = 0
 	}
 
-	kr := uint(rounded)
+	return encoded(bits, uint(rounded))
+}
+
+func encoded(bits, kr uint) *Angle {
 	return &Angle{
 		Bits:      bits,
 		BitString: fmt.Sprintf("%0*b", bits, kr),
 		K:         kr,
 	}
+}
+
+// Compare orders angles by their exact fractions of a turn.
+func (v *Angle) Compare(w *Angle) int {
+	bits := max(v.Bits, w.Bits)
+	return cmp.Compare(v.K<<(bits-v.Bits), w.K<<(bits-w.Bits))
+}
+
+// Neg returns the additive inverse modulo one turn at the same precision.
+func (v *Angle) Neg() *Angle {
+	mask := (uint(1) << v.Bits) - 1
+	return encoded(v.Bits, -v.K&mask)
 }
 
 func (v *Angle) Radian() float64 {

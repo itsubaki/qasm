@@ -757,8 +757,11 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 
 		operand := read(val)
 		if phase, ok := operand.(*angle.Angle); ok {
-			if expr.Operator == "+" {
+			switch expr.Operator {
+			case "+":
 				return phase, nil
+			case "-":
+				return phase.Neg(), nil
 			}
 
 			operand = phase.Radian()
@@ -1070,6 +1073,11 @@ func (e *executor) index(val any, exprs ...ir.Expr) (*binding, error) {
 
 	switch val := val.(type) {
 	case register:
+		// Evaluate indices first so an end statement in an index still propagates.
+		if !val.array {
+			return nil, fmt.Errorf("invalid register index")
+		}
+
 		var qubits []q.Qubit
 		var clbits []*bool
 		kind := "bit"
@@ -1637,7 +1645,7 @@ func (e *executor) store(target *binding, val any) error {
 		switch val := read(val).(type) {
 		case *array:
 			for _, item := range val.items {
-				src = append(src, snapshot(item.value))
+				src = append(src, item.value)
 			}
 		case []any:
 			src = val
@@ -2326,6 +2334,13 @@ func boolean(val any) (bool, error) {
 func binary(left, right any, operator string) (any, error) {
 	left, right = read(left), read(right)
 	if phase, ok := left.(*angle.Angle); ok {
+		if other, ok := right.(*angle.Angle); ok {
+			switch operator {
+			case "==", "!=", "<", "<=", ">", ">=":
+				return binary(int64(phase.Compare(other)), int64(0), operator)
+			}
+		}
+
 		left = phase.Radian()
 	}
 

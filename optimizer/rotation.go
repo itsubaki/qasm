@@ -215,20 +215,32 @@ func affineExpression(expr ir.Expr, values map[string]affine) (affine, bool) {
 			return affine{}, false
 		}
 
+		// Algebraic cancellation can hide rounding in intermediate values.
+		// Only allow sign changes and halving of a parameter.
 		var out affine
 		switch expr.Operator {
-		case "+":
-			out = affine{coefficient: left.coefficient + right.coefficient, offset: left.offset + right.offset}
-		case "-":
-			out = affine{coefficient: left.coefficient - right.coefficient, offset: left.offset - right.offset}
+		case "+", "-":
+			if left.coefficient != 0 || right.coefficient != 0 {
+				return affine{}, false
+			}
+			out.offset = left.offset + right.offset
+			if expr.Operator == "-" {
+				out.offset = left.offset - right.offset
+			}
 		case "*":
-			if left.coefficient != 0 && right.coefficient != 0 {
+			if right.coefficient != 0 {
+				left, right = right, left
+			}
+			if right.coefficient != 0 || left.coefficient != 0 && math.Abs(right.offset) != 1 && math.Abs(right.offset) != 0.5 {
 				return affine{}, false
 			}
 
-			out = affine{coefficient: left.coefficient*right.offset + right.coefficient*left.offset, offset: left.offset * right.offset}
+			out = affine{coefficient: left.coefficient * right.offset, offset: left.offset * right.offset}
 		case "/":
 			if right.coefficient != 0 || right.offset == 0 {
+				return affine{}, false
+			}
+			if left.coefficient != 0 && math.Abs(right.offset) != 1 && math.Abs(right.offset) != 2 {
 				return affine{}, false
 			}
 

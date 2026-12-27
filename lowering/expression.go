@@ -88,8 +88,11 @@ func (l *lowerer) expr(expr ir.Expr) (any, error) {
 		}
 
 		if phase, ok := v.(*angle.Angle); ok {
-			if expr.Operator == "+" {
+			switch expr.Operator {
+			case "+":
 				return phase, nil
+			case "-":
+				return phase.Neg(), nil
 			}
 
 			v = phase.Radian()

@@ -1808,6 +1808,16 @@ func TestExecute_invalid(t *testing.T) {
 			want: "unexpected bool + bool",
 		},
 		{
+			name: "scalar qubit index",
+			text: `qubit q; U(0,0,0) q[0];`,
+			want: "invalid register index",
+		},
+		{
+			name: "scalar bit index",
+			text: `bit b; b[0] = true;`,
+			want: "invalid register index",
+		},
+		{
 			name: "index",
 			text: `qubit q; U(0,0,0) q[1];`,
 			want: "out of range",
@@ -4997,6 +5007,22 @@ func TestExecute_numericPrecision(t *testing.T) {
 		source string
 	}{
 		{
+			name: "adjacent angles",
+			source: `angle[64] a = angle[64](bit[64](9007199254740992));
+				angle[64] b = angle[64](bit[64](9007199254740993));
+				if (a < b && b > a && !(a >= b) && !(b <= a) && a != b && !(a == b)) { x q; }`,
+		},
+		{
+			name: "angles with different widths",
+			source: `angle[1] a = angle[1]("1"); angle[64] b = pi;
+				if (a == b && a <= b && a >= b) { x q; }`,
+		},
+		{
+			name: "negate smallest angle",
+			source: `angle[64] a = angle[64](bit[64](1)); angle[64] b = -a;
+				if (bit[64](b) == bit[64](-1) && bit[64](-b) == bit[64](1)) { x q; }`,
+		},
+		{
 			name:   "unsigned power",
 			source: `uint[64] n = 3; uint[64] r = n ** 34; if (r == 16677181699666569) { x q; }`,
 		},
@@ -5041,5 +5067,28 @@ func TestExecute_numericPrecision(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestExecute_angleArrayAssignment(t *testing.T) {
+	circuit, err := compiler.Compile(`
+		angle[64] a = angle[64](bit[64](9007199254740993));
+		array[angle[64], 2] src = {a, 0};
+		array[angle[64], 2] dst;
+		dst = src;
+		dst[0:1] = dst[1:-1:0];
+		bool ok = bit[64](dst[1]) == bit[64](a) && bit[64](dst[0]) == bit[64](0);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := executor.Execute(circuit)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if result.Variables["ok"] != true {
+		t.Fatal("array assignment changed angle bits")
 	}
 }

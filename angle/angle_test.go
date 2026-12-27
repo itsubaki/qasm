@@ -111,3 +111,38 @@ func TestNew(t *testing.T) {
 		}
 	}
 }
+
+func TestAngle_Neg(t *testing.T) {
+	for _, c := range []struct {
+		bits, k, want uint
+	}{
+		{1, 0, 0},
+		{1, 1, 1},
+		{4, 1, 15},
+		{4, 15, 1},
+		{64, 1, math.MaxUint64},
+	} {
+		a := &angle.Angle{Bits: c.bits, K: c.k}
+		got := a.Neg()
+		if got.Bits != c.bits || got.K != c.want || got.BitString != fmt.Sprintf("%0*b", c.bits, c.want) {
+			t.Errorf("Neg(%d, %d) = %v, want %d", c.bits, c.k, got, c.want)
+		}
+	}
+}
+
+func TestAngle_Compare(t *testing.T) {
+	half := angle.New(1, math.Pi)
+	for _, c := range []struct {
+		k    uint
+		want int
+	}{
+		{1<<63 - 1, -1},
+		{1 << 63, 0},
+		{1<<63 + 1, 1},
+	} {
+		a := &angle.Angle{Bits: 64, K: c.k}
+		if a.Compare(half) != c.want || half.Compare(a) != -c.want {
+			t.Errorf("Compare(%d, half turn) = %d, want %d", c.k, a.Compare(half), c.want)
+		}
+	}
+}
