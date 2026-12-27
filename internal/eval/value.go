@@ -85,6 +85,8 @@ func Unary(operand any, operator string) (any, error) {
 			return phase, nil
 		case "-":
 			return phase.Neg(), nil
+		case "~":
+			return angle.FromBits(phase.Bits, ^phase.K), nil
 		}
 
 		operand = phase.Radian()
@@ -136,8 +138,34 @@ func angleFactor(v any) (uint, bool) {
 
 func binaryValues(left, right any, operator string) (any, error) {
 	if phase, ok := left.(*angle.Angle); ok {
+		if operator == "<<" || operator == ">>" {
+			n, ok := angleFactor(right)
+			if !ok {
+				return nil, fmt.Errorf("angle shift requires a nonnegative integer count")
+			}
+
+			if operator == "<<" {
+				return angle.FromBits(phase.Bits, phase.K<<n), nil
+			}
+
+			return angle.FromBits(phase.Bits, phase.K>>n), nil
+		}
+
 		if other, ok := right.(*angle.Angle); ok {
 			switch operator {
+			case "&", "|", "^":
+				if phase.Bits != other.Bits {
+					return nil, fmt.Errorf("bitwise angles have different widths: %d and %d", phase.Bits, other.Bits)
+				}
+
+				switch operator {
+				case "&":
+					return angle.FromBits(phase.Bits, phase.K&other.K), nil
+				case "|":
+					return angle.FromBits(phase.Bits, phase.K|other.K), nil
+				default:
+					return angle.FromBits(phase.Bits, phase.K^other.K), nil
+				}
 			case "+":
 				return phase.Add(other), nil
 			case "-":

@@ -78,7 +78,9 @@ func Pow(u *matrix.Matrix, exponent float64) (*matrix.Matrix, error) {
 	for i := range u.Rows {
 		value := diagonal.At(i, i)
 		phase := cmplx.Phase(value)
-		if real(value) < 0 && math.Abs(imag(value)) < 1e-12 {
+		// Map only the excluded endpoint into (-pi, pi]. A tolerance here
+		// would move nearby eigenvalues to the other side of the branch cut.
+		if phase == -math.Pi {
 			phase = math.Pi
 		}
 

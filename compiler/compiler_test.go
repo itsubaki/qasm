@@ -569,6 +569,16 @@ func TestCompile_invalid(t *testing.T) {
 			want: "duplicate switch case",
 		},
 		{
+			name: "above maximum unsigned integer",
+			text: `uint[64] n = 18446744073709551616;`,
+			want: "out of range",
+		},
+		{
+			name: "below minimum signed integer",
+			text: `int[64] n = -9223372036854775809;`,
+			want: "out of range",
+		},
+		{
 			name: "missingBracket",
 			text: `qubit[ q;`,
 			want: "mismatched",

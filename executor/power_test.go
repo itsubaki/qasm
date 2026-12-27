@@ -3,6 +3,7 @@ package executor_test
 import (
 	"fmt"
 	"math"
+	"math/cmplx"
 	"testing"
 
 	"github.com/itsubaki/q/math/epsilon"
@@ -267,4 +268,26 @@ func FuzzPow(f *testing.F) {
 			t.Errorf("p=%v, theta=%v, phi=%v, lambda=%v", p, theta, phi, lambda)
 		}
 	})
+}
+
+func TestPow_principalPhase(t *testing.T) {
+	for _, c := range []struct {
+		phase float64
+		want  complex128
+	}{
+		{math.Pi - 5e-13, 1i},
+		{math.Pi, 1i},
+		{-math.Pi, 1i},
+		{math.Pi + 5e-13, -1i},
+	} {
+		u := matrix.Identity(2).Mul(cmplx.Exp(complex(0, c.phase)))
+		root, err := executor.Pow(u, 0.5)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := root.At(0, 0); cmplx.Abs(got-c.want) > 1e-12 {
+			t.Errorf("phase %.17g: got %v, want approximately %v", c.phase, got, c.want)
+		}
+	}
 }

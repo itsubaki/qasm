@@ -235,7 +235,7 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool
 	switch node := node.(type) {
 	case *Literal:
 		switch value := node.Value.(type) {
-		case bool, int64:
+		case bool, int64, uint:
 			if node.Kind != "" {
 				return fmt.Errorf("unexpected literal kind %q", node.Kind)
 			}

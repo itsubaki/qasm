@@ -1383,13 +1383,7 @@ func (e *executor) cast(val any, typ ir.Type) (any, error) {
 						return nil, err
 					}
 
-					// Preserve all encoded bits, including those beyond float64's
-					// precision, through assignments and subroutine arguments.
-					return &angle.Angle{
-						Bits:      uint(size),
-						K:         encoded,
-						BitString: fmt.Sprintf("%0*b", size, encoded),
-					}, nil
+					return angle.FromBits(uint(size), encoded), nil
 				}
 
 				if phase, ok := val.(*angle.Angle); ok {

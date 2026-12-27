@@ -14,15 +14,16 @@ type Angle struct {
 
 func New(bits uint, radian float64) *Angle {
 	k := math.Ldexp(Mod2Pi(radian)/(2*math.Pi), int(bits))
-	rounded := math.Round(k)
+	rounded := math.RoundToEven(k)
 	if rounded == math.Ldexp(1, int(bits)) {
 		rounded = 0
 	}
 
-	return encoded(bits, uint(rounded))
+	return FromBits(bits, uint(rounded))
 }
 
-func encoded(bits, kr uint) *Angle {
+// FromBits interprets the low bits of kr as a binary fraction of one turn.
+func FromBits(bits, kr uint) *Angle {
 	kr &= (uint(1) << bits) - 1
 	return &Angle{
 		Bits:      bits,
@@ -39,19 +40,19 @@ func (v *Angle) Compare(w *Angle) int {
 
 // Neg returns the additive inverse modulo one turn at the same precision.
 func (v *Angle) Neg() *Angle {
-	return encoded(v.Bits, -v.K)
+	return FromBits(v.Bits, -v.K)
 }
 
 // Add returns the sum modulo one turn at the wider precision.
 func (v *Angle) Add(w *Angle) *Angle {
 	bits := max(v.Bits, w.Bits)
-	return encoded(bits, v.K<<(bits-v.Bits)+w.K<<(bits-w.Bits))
+	return FromBits(bits, v.K<<(bits-v.Bits)+w.K<<(bits-w.Bits))
 }
 
 // Sub returns the difference modulo one turn at the wider precision.
 func (v *Angle) Sub(w *Angle) *Angle {
 	bits := max(v.Bits, w.Bits)
-	return encoded(bits, v.K<<(bits-v.Bits)-w.K<<(bits-w.Bits))
+	return FromBits(bits, v.K<<(bits-v.Bits)-w.K<<(bits-w.Bits))
 }
 
 // Resize converts the encoded fraction of a turn without passing through
@@ -62,7 +63,7 @@ func (v *Angle) Resize(bits uint) *Angle {
 	}
 
 	if bits > v.Bits {
-		return encoded(bits, v.K<<(bits-v.Bits))
+		return FromBits(bits, v.K<<(bits-v.Bits))
 	}
 
 	shift := v.Bits - bits
@@ -73,12 +74,12 @@ func (v *Angle) Resize(bits uint) *Angle {
 		k++
 	}
 
-	return encoded(bits, k)
+	return FromBits(bits, k)
 }
 
 // Mul scales the angle modulo one turn at its original precision.
 func (v *Angle) Mul(n uint) *Angle {
-	return encoded(v.Bits, v.K*n)
+	return FromBits(v.Bits, v.K*n)
 }
 
 // Div divides the encoded angle, discarding any remainder.
@@ -87,7 +88,7 @@ func (v *Angle) Div(n uint) (*Angle, error) {
 		return nil, fmt.Errorf("division by zero")
 	}
 
-	return encoded(v.Bits, v.K/n), nil
+	return FromBits(v.Bits, v.K/n), nil
 }
 
 func (v *Angle) Radian() float64 {

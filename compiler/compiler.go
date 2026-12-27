@@ -1149,41 +1149,13 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 		text := strings.ReplaceAll(ctx.GetText(), "_", "")
 		switch {
 		case ctx.DecimalIntegerLiteral() != nil:
-			value, err := strconv.ParseInt(text, 10, 64)
-			if err != nil {
-				return nil, err
-			}
-
-			return &ir.Literal{
-				Value: value,
-			}, nil
+			return integerLiteral(text, 10)
 		case ctx.BinaryIntegerLiteral() != nil:
-			value, err := strconv.ParseInt(text[2:], 2, 64)
-			if err != nil {
-				return nil, err
-			}
-
-			return &ir.Literal{
-				Value: value,
-			}, nil
+			return integerLiteral(text[2:], 2)
 		case ctx.OctalIntegerLiteral() != nil:
-			value, err := strconv.ParseInt(text[2:], 8, 64)
-			if err != nil {
-				return nil, err
-			}
-
-			return &ir.Literal{
-				Value: value,
-			}, nil
+			return integerLiteral(text[2:], 8)
 		case ctx.HexIntegerLiteral() != nil:
-			value, err := strconv.ParseInt(text[2:], 16, 64)
-			if err != nil {
-				return nil, err
-			}
-
-			return &ir.Literal{
-				Value: value,
-			}, nil
+			return integerLiteral(text[2:], 16)
 		case ctx.FloatLiteral() != nil:
 			value, err := strconv.ParseFloat(text, 64)
 			if err != nil {
@@ -1240,6 +1212,17 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 		value, err := c.expr(ctx.Expression())
 		if err != nil {
 			return nil, err
+		}
+
+		// The magnitude of MinInt64 cannot be represented as a positive int64.
+		if literal, ok := value.(*ir.Literal); ok && ctx.GetOp().GetText() == "-" {
+			if n, ok := literal.Value.(uint); ok {
+				if n != 1<<63 {
+					return nil, fmt.Errorf("negative integer literal out of range")
+				}
+
+				return &ir.Literal{Value: int64(math.MinInt64)}, nil
+			}
 		}
 
 		return &ir.UnaryExpr{

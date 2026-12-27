@@ -99,6 +99,11 @@ func TestEmit_roundTrip(t *testing.T) {
 		source string
 	}{
 		{
+			name: "64-bit integer boundaries",
+			source: `OPENQASM 3.0; int[64] low = -9223372036854775808;
+				uint[64] high = 0xffff_ffff_ffff_ffff;`,
+		},
+		{
 			name:   "standard gates and controls",
 			source: `OPENQASM 3.1; include "stdgates.inc"; qubit[2] q; h q; ctrl @ x q[0], q[1];`,
 		},

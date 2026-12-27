@@ -1,9 +1,27 @@
 package compiler
 
 import (
+	"math"
+	"strconv"
+
 	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/ir"
 )
+
+// Keep the usual signed type for small literals and retain all 64 bits
+// for magnitudes above MaxInt64.
+func integerLiteral(text string, base int) (*ir.Literal, error) {
+	n, err := strconv.ParseUint(text, base, 64)
+	if err != nil {
+		return nil, err
+	}
+
+	if n <= math.MaxInt64 {
+		return &ir.Literal{Value: int64(n)}, nil
+	}
+
+	return &ir.Literal{Value: uint(n)}, nil
+}
 
 // caseLabel normalizes equal signed and unsigned values to the same map key.
 func (c *compiler) caseLabel(expr ir.Expr) any {

@@ -1808,6 +1808,16 @@ func TestExecute_invalid(t *testing.T) {
 			want: "unexpected bool + bool",
 		},
 		{
+			name: "negative angle shift",
+			text: `angle[4] a = pi; a <<= -1;`,
+			want: "nonnegative integer count",
+		},
+		{
+			name: "bitwise angle width mismatch",
+			text: `angle[4] a = pi; angle[3] b = pi; a |= b;`,
+			want: "different widths",
+		},
+		{
 			name: "angle divided by zero angle",
 			text: `angle[4] a = pi; angle[4] zero; uint[4] n = a / zero;`,
 			want: "division by zero",
@@ -5021,6 +5031,37 @@ func TestExecute_numericPrecision(t *testing.T) {
 		name   string
 		source string
 	}{
+		{
+			name:   "square root just above pi",
+			source: `h q; pow(0.5) @ p(pi+5e-13) q; sdg q; h q;`,
+		},
+		{
+			name: "angle ties to even",
+			source: `angle[4] a = pi/16; angle[4] b = 3*pi/16;
+				if (bit[4](a) == "0000" && bit[4](b) == "0010") { x q; }`,
+		},
+		{
+			name: "angle bitwise operators",
+			source: `angle[4] a = angle[4]("0011"); angle[4] b = angle[4]("1010"); uint[4] n = 1;
+				if (bit[4](~a) == "1100" && bit[4](a & b) == "0010" &&
+				    bit[4](a | b) == "1011" && bit[4](a ^ b) == "1001" &&
+				    bit[4](b << n) == "0100" && bit[4](a >> n) == "0001") { x q; }`,
+		},
+		{
+			name: "angle compound bitwise assignments",
+			source: `angle[4] a = angle[4]("0011"); angle[4] b = angle[4]("1010");
+				a <<= 1; a ^= b; a >>= 1; a |= b; a &= b;
+				if (bit[4](a) == "1010") { x q; }`,
+		},
+		{
+			name:   "signed minimum",
+			source: `int[64] n = -9223372036854775808; if (n == -9223372036854775807 - 1) { x q; }`,
+		},
+		{
+			name: "unsigned maximum",
+			source: `uint[64] n = 0xffff_ffff_ffff_ffff;
+				if (n == 18446744073709551615 && n == uint[64](-1) && (n >> 63) == 1) { x q; }`,
+		},
 		{
 			name: "angle scaling uses encoded bits",
 			source: `angle[4] a = angle[4]("0011"); uint[4] n = 2;

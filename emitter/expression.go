@@ -46,11 +46,6 @@ func expression(value ir.Expr) string {
 
 			return number(n)
 		case int64:
-			// The compiler parses the magnitude before applying unary minus.
-			if n == math.MinInt64 {
-				return "(-9223372036854775807 - 1)"
-			}
-
 			if n < 0 {
 				return fmt.Sprintf("(%d)", n)
 			}
