@@ -20,11 +20,19 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		want want
 	}{
 		{
+			name: "bitConstantWidth",
+			decl: `const bit[2] a = "11"; const uint[2] n = uint[2](a);`,
+			want: want{
+				Qubits: 3,
+				Wires:  8,
+			},
+		},
+		{
 			name: "staticShortCircuit",
 			decl: `const int n = int(true || (1 / 0 == 0));`,
 			want: want{
 				Qubits: 1,
-				Wires: 2,
+				Wires:  2,
 			},
 		},
 		{
@@ -32,7 +40,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 			decl: `const angle[4] a = angle[4]("10_00"); const int n = a;`,
 			want: want{
 				Qubits: 3,
-				Wires: 6,
+				Wires:  6,
 			},
 		},
 		{
@@ -40,7 +48,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 			decl: `const int n = int(bool(3));`,
 			want: want{
 				Qubits: 1,
-				Wires: 2,
+				Wires:  2,
 			},
 		},
 		{
@@ -48,7 +56,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 			decl: `const int n = int(bit[3](3));`,
 			want: want{
 				Qubits: 3,
-				Wires: 6,
+				Wires:  6,
 			},
 		},
 		{
@@ -56,7 +64,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 			decl: `const uint[4] a = 2; const int n = a + 1;`,
 			want: want{
 				Qubits: 3,
-				Wires: 6,
+				Wires:  6,
 			},
 		},
 		{
@@ -64,7 +72,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 			decl: `const int n = 2 ** (-1) * 4;`,
 			want: want{
 				Qubits: 2,
-				Wires: 4,
+				Wires:  4,
 			},
 		},
 		{

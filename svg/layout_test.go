@@ -475,6 +475,91 @@ func TestNewLayout_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "qubitArgumentWidth",
+			text: `def f(qubit[2] a) {} qubit[3] q; f(q);`,
+			want: "qubit array size mismatch",
+		},
+		{
+			name: "scalarArgumentAsRegister",
+			text: `def f(qubit[1] a) {} qubit q; f(q);`,
+			want: "qubit array size mismatch",
+		},
+		{
+			name: "registerArgumentAsScalar",
+			text: `def f(qubit a) {} qubit[1] q; f(q);`,
+			want: "expected scalar qubit",
+		},
+		{
+			name: "initializerQubitWidth",
+			text: `def f(qubit[2] a) -> int { return 1; } qubit[3] q; int n = f(q);`,
+			want: "qubit array size mismatch",
+		},
+		{
+			name: "initializerDuplicate",
+			text: `def f(qubit a, qubit b) -> int { return 1; } qubit q; int n = 1 + f(q, q);`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "bitInitializerDuplicate",
+			text: `def f(qubit a, qubit b) -> bit { return true; } qubit q; bit b = f(q, q);`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "castFunctionResult",
+			text: `def f(qubit a) -> uint[8] { return 1; } qubit q; bit[4] b = bit[4](f(q));`,
+			want: "width mismatch",
+		},
+		{
+			name: "parameterSizedRegisterMismatch",
+			text: `def f(int n, qubit[n] a) {} qubit[2] q; f(3, q);`,
+			want: "qubit array size mismatch",
+		},
+		{
+			name: "castUninitializedInteger",
+			text: `uint[8] a; bit[4] b = bit[4](a);`,
+			want: "width mismatch",
+		},
+		{
+			name: "castInputInteger",
+			text: `input uint[8] a; bit[4] b = bit[4](a);`,
+			want: "width mismatch",
+		},
+		{
+			name: "castMeasuredRegister",
+			text: `qubit[2] q; bit[2] a = measure q; uint[4] n = uint[4](a);`,
+			want: "width mismatch",
+		},
+		{
+			name: "castBitsToInteger",
+			text: `bit[4] b = "1100"; uint[8] n = uint[8](b);`,
+			want: "width mismatch",
+		},
+		{
+			name: "castIntegerToBits",
+			text: `uint[8] a = 3; bit[4] b = bit[4](a);`,
+			want: "width mismatch",
+		},
+		{
+			name: "castInInitializer",
+			text: `int n = int[8]("1100");`,
+			want: "width mismatch",
+		},
+		{
+			name: "duplicateMeasurementTarget",
+			text: `qubit[2] q; bit[2] b; b[{0,0}] = measure q;`,
+			want: "duplicate measurement target",
+		},
+		{
+			name: "overlappingConcat",
+			text: `qubit[2] q; let a = q ++ q[0];`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "emptyBitRange",
+			text: `bit[2] b; qubit q; measure q -> b[1:0];`,
+			want: "empty index set",
+		},
+		{
 			name: "overlappingQubitArguments",
 			text: `def f(qubit[2] a, qubit b) { nop a, b; } qubit[2] q; let last = q[1]; f(q, last);`,
 			want: "duplicate qubit",

@@ -12,6 +12,7 @@ type Layout struct {
 	Layers       []Layer   `json:"layers"`
 	GlobalPhases []string  `json:"globalPhases,omitempty"`
 	numQubits    int
+	params       map[*ir.Gate]string
 }
 
 func (l *Layout) wireIDs(op ir.Op) []int {
@@ -111,6 +112,7 @@ func NewLayout(circuit *ir.Circuit) (*Layout, error) {
 		Layers:       []Layer{},
 		GlobalPhases: r.phases,
 		numQubits:    len(r.qubits),
+		params:       r.params,
 	}
 
 	for _, cur := range r.ops {

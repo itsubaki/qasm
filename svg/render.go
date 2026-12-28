@@ -32,6 +32,24 @@ var DefaultConfig = Config{
 	Theme:      Paper,
 }
 
+func (l *Layout) gateLabel(g *ir.Gate) string {
+	name := gateName(g)
+	if params := l.params[g]; params != "" {
+		return name + "(" + params + ")"
+	}
+
+	if len(g.Params) == 0 {
+		return name
+	}
+
+	params := make([]string, len(g.Params))
+	for i, v := range g.Params {
+		params[i] = fmt.Sprint(v)
+	}
+
+	return name + "(" + strings.Join(params, ",") + ")"
+}
+
 func Render(layout *Layout, config Config) (string, error) {
 	var phaseLabel string
 	if len(layout.GlobalPhases) > 0 {
@@ -39,8 +57,28 @@ func Render(layout *Layout, config Config) (string, error) {
 		config.WireStartY += config.FontSize + 16
 	}
 
-	// the size of the SVG canvas
-	width := config.WireStartX + len(layout.Layers)*config.WireGap + config.WireGap/2
+	// Grow only columns that need extra space for their labels.
+	width := config.WireStartX + config.WireGap/2
+	widths := make([]int, len(layout.Layers))
+	for i, layer := range layout.Layers {
+		widths[i] = config.OpWidth
+		for _, op := range layer.Ops {
+			var label string
+			switch op := op.(type) {
+			case *ir.Gate:
+				label = layout.gateLabel(op)
+			case *subroutine:
+				label = op.Name
+			default:
+				continue
+			}
+
+			widths[i] = max(widths[i], utf8.RuneCountInString(label)*(config.FontSize*2+2)/3+12)
+		}
+
+		width += config.WireGap + widths[i] - config.OpWidth
+	}
+
 	if phaseLabel != "" {
 		width = max(width, utf8.RuneCountInString(phaseLabel)*(config.FontSize*2+2)/3+32)
 	}
@@ -97,7 +135,8 @@ func Render(layout *Layout, config Config) (string, error) {
 
 	// ops
 	x := config.WireStartX + config.WireGap/2
-	for _, layer := range layout.Layers {
+	for i, layer := range layout.Layers {
+		opWidth := widths[i]
 		for _, op := range layer.Ops {
 			switch o := op.(type) {
 			case *ir.Gate:
@@ -127,9 +166,9 @@ func Render(layout *Layout, config Config) (string, error) {
 						ty := config.WireStartY + int(t)*config.WireGap
 
 						fmt.Fprintf(&b, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="2" />`,
-							x+config.OpWidth/2,
+							x+opWidth/2,
 							cy,
-							x+config.OpWidth/2,
+							x+opWidth/2,
 							ty,
 							config.Theme.GateStroke,
 						)
@@ -138,7 +177,7 @@ func Render(layout *Layout, config Config) (string, error) {
 
 				for _, c := range positive {
 					fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="6" fill="%s" />`,
-						x+config.OpWidth/2,
+						x+opWidth/2,
 						config.WireStartY+int(c)*config.WireGap,
 						config.Theme.GateStroke,
 					)
@@ -146,7 +185,7 @@ func Render(layout *Layout, config Config) (string, error) {
 
 				for _, c := range negative {
 					fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="6" fill="%s" stroke="%s" stroke-width="2" />`,
-						x+config.OpWidth/2,
+						x+opWidth/2,
 						config.WireStartY+int(c)*config.WireGap,
 						config.Theme.Background,
 						config.Theme.GateStroke,
@@ -160,7 +199,7 @@ func Render(layout *Layout, config Config) (string, error) {
 					fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" rx="%d" fill="%s" stroke="%s" stroke-width="2"/>`,
 						x,
 						y-config.OpHeight/2,
-						config.OpWidth,
+						opWidth,
 						config.OpHeight,
 						config.OpRX,
 						config.Theme.GateFill,
@@ -168,10 +207,10 @@ func Render(layout *Layout, config Config) (string, error) {
 					)
 
 					fmt.Fprintf(&b, `<text x="%d" y="%d" text-anchor="middle" fill="%s" class="gate-label">%s</text>`,
-						x+config.OpWidth/2,
+						x+opWidth/2,
 						y+config.OpHeight/2-13,
 						config.Theme.Text,
-						html.EscapeString(gateName(o)),
+						html.EscapeString(layout.gateLabel(o)),
 					)
 				}
 			case *subroutine:
@@ -189,7 +228,7 @@ func Render(layout *Layout, config Config) (string, error) {
 				fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" rx="%d" fill="%s" stroke="%s" stroke-width="2" />`,
 					x,
 					centerY-height/2,
-					config.OpWidth,
+					opWidth,
 					height,
 					config.OpRX,
 					config.Theme.SubFill,
@@ -197,7 +236,7 @@ func Render(layout *Layout, config Config) (string, error) {
 				)
 
 				fmt.Fprintf(&b, `<text x="%d" y="%d" text-anchor="middle" fill="%s" class="gate-label">%s</text>`,
-					x+config.OpWidth/2,
+					x+opWidth/2,
 					centerY+config.OpHeight/2-13,
 					config.Theme.Text,
 					html.EscapeString(o.Name),
@@ -210,19 +249,19 @@ func Render(layout *Layout, config Config) (string, error) {
 						ty := config.WireStartY + (layout.numQubits+int(t))*config.WireGap
 
 						fmt.Fprintf(&b, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="2" />`,
-							x+config.OpWidth/2,
+							x+opWidth/2,
 							cy+config.OpHeight/2,
-							x+config.OpWidth/2,
+							x+opWidth/2,
 							ty-4,
 							config.Theme.MeasureStroke,
 						)
 
 						fmt.Fprintf(&b, `<polygon points="%d,%d %d,%d %d,%d" fill="%s" />`,
-							x+config.OpWidth/2,
+							x+opWidth/2,
 							ty,
-							x+config.OpWidth/2-4,
+							x+opWidth/2-4,
 							ty-6,
-							x+config.OpWidth/2+4,
+							x+opWidth/2+4,
 							ty-6,
 							config.Theme.MeasureStroke,
 						)
@@ -235,7 +274,7 @@ func Render(layout *Layout, config Config) (string, error) {
 					fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" rx="%d" fill="%s" stroke="%s" stroke-width="2" />`,
 						x,
 						y-config.OpHeight/2,
-						config.OpWidth,
+						opWidth,
 						config.OpHeight,
 						config.OpRX,
 						config.Theme.MeasureFill,
@@ -270,9 +309,9 @@ func Render(layout *Layout, config Config) (string, error) {
 						y2 := config.WireStartY + int(prev)*config.WireGap
 
 						fmt.Fprintf(&b, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="2" stroke-dasharray="4 2" />`,
-							x+config.OpWidth/2,
+							x+opWidth/2,
 							y1-config.OpHeight/2,
-							x+config.OpWidth/2,
+							x+opWidth/2,
 							y2+config.OpHeight/2,
 							config.Theme.BarrierStroke,
 						)
@@ -290,7 +329,7 @@ func Render(layout *Layout, config Config) (string, error) {
 		}
 
 		// next layer
-		x += config.WireGap
+		x += config.WireGap + opWidth - config.OpWidth
 	}
 
 	b.WriteString(`</svg>`)
