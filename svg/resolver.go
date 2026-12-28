@@ -155,7 +155,10 @@ func (r *resolver) operation(op ir.Op) error {
 		registers, values, functions, gates := r.registers, r.values, r.functions, r.gates
 		defer func() { r.registers, r.values, r.functions, r.gates = registers, values, functions, gates }()
 
-		r.registers, r.values, r.functions, r.gates = maps.Clone(registers), maps.Clone(values), maps.Clone(functions), maps.Clone(gates)
+		r.registers = maps.Clone(r.registers)
+		r.values = maps.Clone(r.values)
+		r.functions = maps.Clone(r.functions)
+		r.gates = maps.Clone(r.gates)
 		return r.resolve(op.Body)
 	case *ir.End:
 		r.ended = true
@@ -397,6 +400,7 @@ func (r *resolver) indices(expr ir.Expr, size int) ([]int64, bool, error) {
 		} else if start < 0 {
 			start += int64(size)
 		}
+
 		if expr.Stop == nil && step < 0 {
 			stop = 0
 		} else if stop < 0 {
@@ -666,6 +670,7 @@ func (r *resolver) call(expr *ir.CallExpr) error {
 			if slices.Contains(qubits, id) {
 				return fmt.Errorf("duplicate qubit %d in call to %q", id, expr.Name)
 			}
+
 			qubits = append(qubits, id)
 		}
 	}
@@ -703,9 +708,11 @@ func (r *resolver) cast(number any, typ ir.Type) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		if size < 0 || size > math.MaxInt {
 			return nil, fmt.Errorf("invalid size %d", size)
 		}
+
 		width = int(size)
 	}
 

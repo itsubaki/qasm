@@ -11,10 +11,12 @@ func Parse(text string) (parser.IProgramContext, error) {
 	errs := &listener.ErrorListener{}
 
 	lexer := parser.Newqasm3Lexer(antlr.NewInputStream(text))
-	setErrorListener(lexer, errs)
+	lexer.RemoveErrorListeners()
+	lexer.AddErrorListener(errs)
 
 	p := parser.Newqasm3Parser(antlr.NewCommonTokenStream(lexer, antlr.TokenDefaultChannel))
-	setErrorListener(p, errs)
+	p.RemoveErrorListeners()
+	p.AddErrorListener(errs)
 
 	program := p.Program()
 	if len(errs.Errors) > 0 {
@@ -29,10 +31,12 @@ func StringTree(text string) (string, error) {
 	errs := &listener.ErrorListener{}
 
 	lexer := parser.Newqasm3Lexer(antlr.NewInputStream(text))
-	setErrorListener(lexer, errs)
+	lexer.RemoveErrorListeners()
+	lexer.AddErrorListener(errs)
 
 	p := parser.Newqasm3Parser(antlr.NewCommonTokenStream(lexer, antlr.TokenDefaultChannel))
-	setErrorListener(p, errs)
+	p.RemoveErrorListeners()
+	p.AddErrorListener(errs)
 
 	program := p.Program()
 	if len(errs.Errors) > 0 {

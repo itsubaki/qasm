@@ -11,7 +11,8 @@ import (
 func Lex(text string) ([]antlr.Token, error) {
 	errs := &listener.ErrorListener{}
 	lexer := parser.Newqasm3Lexer(antlr.NewInputStream(text))
-	setErrorListener(lexer, errs)
+	lexer.RemoveErrorListeners()
+	lexer.AddErrorListener(errs)
 
 	tokens := lexer.GetAllTokens()
 	if len(errs.Errors) > 0 {
@@ -19,9 +20,4 @@ func Lex(text string) ([]antlr.Token, error) {
 	}
 
 	return tokens, nil
-}
-
-func setErrorListener(r antlr.Recognizer, errs *listener.ErrorListener) {
-	r.RemoveErrorListeners()
-	r.AddErrorListener(errs)
 }
