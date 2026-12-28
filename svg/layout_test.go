@@ -117,6 +117,74 @@ func TestNewLayout_broadcast(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "arrayParameterWidthAndLength",
+			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
+				def f(qubit[2] b, readonly array[int[dim(b[1])],dim(b[0])] a) {}
+				qubit[2] q;`,
+			call: `array[int[2],2] a; f(q,a);`,
+			qubits: [][]ir.Qubit{
+				{1},
+				{0},
+				{0, 1},
+			},
+		},
+		{
+			name: "arrayParameterRank",
+			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
+				def f(qubit b, readonly array[int,#dim=dim(b)] a) {}
+				qubit[2] q;`,
+			call: `array[int,1,1] a; f(q[1],a);`,
+			qubits: [][]ir.Qubit{
+				{1},
+				{1},
+			},
+		},
+		{
+			name: "discardedReturnWidth",
+			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
+				def f(qubit b) -> int[dim(b)] { return 0; }
+				qubit[2] q;`,
+			call: `f(q[1]);`,
+			qubits: [][]ir.Qubit{
+				{1},
+				{1},
+			},
+		},
+		{
+			name: "usedReturnWidth",
+			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
+				def f(qubit b) -> int[dim(b)] { return 0; }
+				qubit[2] q;`,
+			call: `int n = f(q[1]);`,
+			qubits: [][]ir.Qubit{
+				{1},
+				{1},
+			},
+		},
+		{
+			name: "scalarParameterWidth",
+			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
+				def f(qubit b, int[dim(b)] n) {}
+				qubit[2] q;`,
+			call: `f(q[1],dim(q[0]));`,
+			qubits: [][]ir.Qubit{
+				{0},
+				{1},
+				{1},
+			},
+		},
+		{
+			name: "qubitParameterSize",
+			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
+				def f(qubit b, qubit[dim(b)] a) {}
+				qubit[2] q;`,
+			call: `qubit aux; f(aux,q);`,
+			qubits: [][]ir.Qubit{
+				{2},
+				{2, 0, 1},
+			},
+		},
+		{
 			name: "arrayIndex",
 			decl: `array[int,2] a={0,1}; qubit[2] q;`,
 			call: `x q[a[1]];`,

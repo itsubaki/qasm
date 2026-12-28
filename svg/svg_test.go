@@ -223,6 +223,16 @@ func TestSVG_controlledGates(t *testing.T) {
 			},
 		},
 		{
+			name: "customCUControlPhase",
+			text: `gate CU(a,b,d,g) c,t { p(0) c; ctrl @ U(a,b,d) c,t; }
+				CU(0,0,0,pi) q[0],q[1];`,
+			want: want{
+				Controls: nil,
+				Label:    "CU(0,0,0,pi)",
+				Targets:  2,
+			},
+		},
+		{
 			name: "cu",
 			text: `cu(pi,0,0,pi) q[2], q[1];`,
 			want: want{
@@ -681,6 +691,38 @@ func TestSVG_elements(t *testing.T) {
 			want: want{
 				Contains: []string{">x</text>"},
 				Excludes: ">X</text>",
+			},
+		},
+		{
+			name: "controlledPhaseBothSpellings",
+			text: `gate p(t) a { U(pi,0,pi) a; } gate P(t) a { U(0,0,0) a; }
+				qubit q; p(pi) q; P(pi) q; ctrl @ gphase(pi) q;`,
+			want: want{
+				Contains: []string{">p(pi)</text>", ">P(pi)</text>", ">P [gphase](pi)</text>"},
+			},
+		},
+		{
+			name: "controlledPhaseWithCustomDefinitions",
+			text: `gate p(t) a { U(pi,0,pi) a; } gate x a { U(0,0,0) a; }
+				qubit q; negctrl @ gphase(pi) q;`,
+			want: want{
+				Contains: []string{">P(pi)</text>", ">X</text>"},
+			},
+		},
+		{
+			name: "controlledPhaseLowercaseCollision",
+			text: `gate p(t) a { U(pi,0,pi) a; } gate x a { U(0,0,0) a; }
+				qubit q; p(pi) q; x q;`,
+			want: want{
+				Contains: []string{">x</text>", ">p(pi)</text>"},
+			},
+		},
+		{
+			name: "gateAndSubroutineCollision",
+			text: `include "stdgates.inc"; def X(qubit b) { U(0,0,0) b; }
+				qubit q; x q; X(q);`,
+			want: want{
+				Contains: []string{">x</text>", ">X</text>"},
 			},
 		},
 		{

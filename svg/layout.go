@@ -10,6 +10,7 @@ import (
 
 type gateDisplay struct {
 	standardTarget bool
+	phaseTarget    bool
 	params         string
 	swap           bool
 }
@@ -20,6 +21,7 @@ type Layout struct {
 	GlobalPhases []string  `json:"globalPhases,omitempty"`
 	numQubits    int
 	names        map[string]bool
+	keepCase     map[string]bool
 	display      map[*ir.Gate]gateDisplay
 }
 
@@ -65,17 +67,24 @@ func (l *Layout) Ops() []ir.Op {
 }
 
 func (l *Layout) gateLabel(g *ir.Gate) string {
-	// Keep conventional gate labels unless an explicit uppercase name
-	// in this circuit would make two different gates look identical.
 	display := l.display[g]
 	name := g.Name
-	if display.standardTarget && l.names[name] {
+
+	// Reserve P and X for the expansion of controlled gphase. If both
+	// spellings are taken, identify the generated operation explicitly.
+	if display.phaseTarget && l.names[name] {
+		if lower := strings.ToLower(name); l.names[lower] {
+			name += " [gphase]"
+		} else {
+			name = lower
+		}
+	} else if display.standardTarget && (l.names[name] || l.keepCase[name]) {
 		name = strings.ToLower(name)
 	}
 	switch name {
 	case "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx", "rx", "ry", "rz",
 		"p", "phase", "swap", "id", "u1", "u2", "u3":
-		if upper := strings.ToUpper(name); !l.names[upper] {
+		if upper := strings.ToUpper(name); !l.names[upper] && !l.keepCase[upper] {
 			name = upper
 		}
 	}
@@ -155,6 +164,7 @@ func NewLayout(circuit *ir.Circuit) (*Layout, error) {
 		numQubits:    len(r.qubits),
 		display:      r.display,
 		names:        r.names,
+		keepCase:     r.keepCase,
 	}
 
 	for _, cur := range r.ops {

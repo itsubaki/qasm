@@ -18,26 +18,49 @@ type arrayValue struct {
 	origin *arrayValue // Slices share the original mutable argument.
 }
 
-// Array element widths and dimensions can call quantum functions. Evaluate
-// them before the initializer, even when the resulting size is not static.
-func (r *resolver) arrayDeclaration(op *ir.Declaration) (runtimeValue, error) {
-	typ := op.Type
-	element := runtimeValue{
-		kind:  typ.Element.Kind,
-		width: value.Unsized,
+// Evaluate widths even when the result depends on a quantum call.
+func (r *resolver) scalarType(typ ir.Type) (runtimeValue, error) {
+	dst := runtimeValue{kind: typ.Kind, width: value.Unsized}
+	if typ.Size == nil {
+		return dst, nil
 	}
 
-	if typ.Element.Size != nil {
-		width, err := r.arraySize(typ.Element.Size)
-		if err != nil {
-			return runtimeValue{}, err
-		}
+	width, err := r.arraySize(typ.Size)
+	if err != nil {
+		return runtimeValue{}, err
+	}
 
-		element.width = width
-		element.dynamicWidth = width == value.Unsized
-		if err := element.validateWidth(); err != nil {
-			return runtimeValue{}, err
+	dst.width = width
+	dst.dynamicWidth = width == value.Unsized
+	return dst, dst.validateWidth()
+}
+
+// Array references already carry their shape, but their declared type
+// can itself contain quantum calls.
+func (r *resolver) arrayParameter(typ ir.Type) error {
+	if _, err := r.scalarType(*typ.Element); err != nil {
+		return err
+	}
+
+	for _, dim := range typ.Dimensions {
+		if _, err := r.arraySize(dim); err != nil {
+			return err
 		}
+	}
+
+	if typ.Rank != nil {
+		_, err := r.arraySize(typ.Rank)
+		return err
+	}
+
+	return nil
+}
+
+func (r *resolver) arrayDeclaration(op *ir.Declaration) (runtimeValue, error) {
+	typ := op.Type
+	element, err := r.scalarType(*typ.Element)
+	if err != nil {
+		return runtimeValue{}, err
 	}
 
 	a := &arrayValue{}
