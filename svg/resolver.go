@@ -99,6 +99,7 @@ func (r *resolver) operation(op ir.Op) error {
 		if (op.Name == "p" || op.Name == "x") && !isPhasePrimitive(op) {
 			r.keepCase[strings.ToUpper(op.Name)] = true
 		}
+
 		r.gates[op.Name] = r.gateInfo(op)
 		return nil
 	case *ir.FunctionDefinition:
@@ -108,6 +109,7 @@ func (r *resolver) operation(op ir.Op) error {
 			values:             r.values,
 			registers:          r.registers,
 		}
+
 		return nil
 	case *ir.GateCall:
 		r.names[op.Name] = true
