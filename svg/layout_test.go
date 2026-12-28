@@ -117,6 +117,83 @@ func TestNewLayout_broadcast(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "arrayTypeAndInitializerOrder",
+			decl: "def f(qubit a) -> int { U(pi,0,pi) a; return 1; } qubit[3] q;",
+			call: "array[int[f(q[1])],f(q[0])] a = {f(q[2])};",
+			qubits: [][]ir.Qubit{
+				{1},
+				{0},
+				{2},
+			},
+		},
+		{
+			name: "dynamicBitArrayElementWidth",
+			decl: "def f(qubit a) -> int { U(pi,0,pi) a; return 2; } qubit q;",
+			call: "array[bit[f(q)],1] a; bit[2] b = a[0]; bit[2] c = b & a[0];",
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "arrayDimensionBeforeMeasurement",
+			decl: "def f(qubit a) -> int { U(pi,0,pi) a; return 1; } qubit q;",
+			call: "array[int,f(q)] a; bit c = measure q;",
+			qubits: [][]ir.Qubit{
+				{0},
+				{0},
+			},
+		},
+		{
+			name: "standaloneBuiltin",
+			decl: "def f(qubit a) -> float { U(pi,0,pi) a; return 1; } qubit q;",
+			call: "sin(f(q)); cos(0);",
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "measuredBitsToFloat",
+			decl: "qubit[2] q; bit[2] b=measure q;",
+			call: "U(float[64](b),0,0) q[0];",
+			qubits: [][]ir.Qubit{
+				{0},
+				{1},
+				{0},
+			},
+		},
+		{
+			name: "bitVectorToFloat",
+			decl: "bit[4] b; float[32] theta=b; qubit q;",
+			call: "rx(theta) q;",
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "singleBitConversions",
+			decl: "bit[2] b; bit[1] a = b[0]; bit c = a; bit[1] d = c; qubit q;",
+			call: "rx(d) q;",
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "runtimeShiftCount",
+			decl: "bit[2] b; uint[2] n = uint[2](b); bit[2] v = b << n; qubit q;",
+			call: "rx(v) q;",
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "arrayElementParameter",
+			decl: "array[int,2] a = {0,1}; qubit q;",
+			call: "rx(a[1]) q;",
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
 			name: "measurementShadowsQubit",
 			decl: "qubit q;",
 			call: "{ bit q = measure q; }",
@@ -518,6 +595,126 @@ func TestNewLayout_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "uninitializedFloat",
+			text: `float[16] theta;`,
+			want: "unsupported float width 16",
+		},
+		{
+			name: "uninitializedInteger",
+			text: `int[65] n;`,
+			want: "unsupported integer width 65",
+		},
+		{
+			name: "uninitializedAngle",
+			text: `angle[65] a;`,
+			want: "unsupported angle width 65",
+		},
+		{
+			name: "dynamicFloatWidth",
+			text: `bit[2] b; float[16] theta = float[16](b[0]);`,
+			want: "unsupported float width 16",
+		},
+		{
+			name: "bitVectorToScalar",
+			text: `bit[2] b; bit flag = b;`,
+			want: "expected scalar bit",
+		},
+		{
+			name: "scalarToBitVector",
+			text: `bit b; bit[2] v = b;`,
+			want: "width 1",
+		},
+		{
+			name: "measuredBitToVector",
+			text: `qubit q; bit b=measure q; bit[3] v=bit[3](b);`,
+			want: "width 1",
+		},
+		{
+			name: "bitVectorAndIndexedBit",
+			text: `bit[4] b; bit[4] c = b & b[0];`,
+			want: "bit vector",
+		},
+		{
+			name: "scalarOrBitVector",
+			text: `bit flag; bit[4] b; bit[4] c = flag | b;`,
+			want: "bit vector",
+		},
+		{
+			name: "bitVectorXorArithmetic",
+			text: `bit[4] b; bit[4] c = b ^ (uint(b)+1);`,
+			want: "bit vector",
+		},
+		{
+			name: "shiftByVector",
+			text: `bit[2] b; bit[2] v = b << b;`,
+			want: "shift count",
+		},
+		{
+			name: "shiftByIndexedBit",
+			text: `bit[2] b; bit[2] v = b >> b[0];`,
+			want: "shift count",
+		},
+		{
+			name: "qubitParameter",
+			text: `qubit q; U(q,0,0) q;`,
+			want: "expected a number",
+		},
+		{
+			name: "indexedQubitParameter",
+			text: `qubit[2] q; U(q[1],0,0) q[0];`,
+			want: "expected a number",
+		},
+		{
+			name: "hardwareParameter",
+			text: `qubit q; U($0,0,0) q;`,
+			want: "expected a number",
+		},
+		{
+			name: "arrayParameter",
+			text: `qubit q; array[int,2] a; rx(a) q;`,
+			want: "expected a number",
+		},
+		{
+			name: "arraySliceParameter",
+			text: `qubit q; array[int,2] a; rx(a[0:1]) q;`,
+			want: "expected a number",
+		},
+		{
+			name: "arrayRowParameter",
+			text: `array[int,2,2] a; gphase(a[0]);`,
+			want: "expected a number",
+		},
+		{
+			name: "nonFiniteParameter",
+			text: `qubit q; rx(1e308*2) q;`,
+			want: "non-finite number",
+		},
+		{
+			name: "invalidArrayElementWidth",
+			text: `array[float[16],2] a;`,
+			want: "unsupported float width 16",
+		},
+		{
+			name: "bitVectorAndNegatedBit",
+			text: `bit[2] b; bit[2] c = b & !b[0];`,
+			want: "bit vector",
+		},
+		{
+			name: "shiftByComparison",
+			text: `bit[2] b; bit[2] c = b << (b[0] == true);`,
+			want: "shift count",
+		},
+		{
+			name: "shiftByBuiltinFloat",
+			text: `bit[2] b; bit[2] c = b >> sqrt(b);`,
+			want: "shift count",
+		},
+		{
+			name: "arrayInBuiltinParameter",
+			text: `qubit q; array[float,2] a; U(sin(a),0,0) q;`,
+			want: "expected a number",
+		},
 		{
 			name: "duplicateInGateParam",
 			text: `def f(qubit a, qubit b) -> float { return 0; } qubit q; U(f(q,q),0,0) q;`,
