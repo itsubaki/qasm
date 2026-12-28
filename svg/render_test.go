@@ -98,3 +98,234 @@ func TestRender_parameterLabels(t *testing.T) {
 		t.Errorf("Render changed the original CX gate: %+v", got)
 	}
 }
+
+func TestRender_nilLayout(t *testing.T) {
+	diagram, err := svg.Render(nil, svg.DefaultConfig)
+	if err == nil || diagram != "" {
+		t.Errorf("Render(nil) = (%q, %v), want empty diagram and error", diagram, err)
+	}
+}
+
+func TestRender_manualLayer(t *testing.T) {
+	type want struct {
+		Arrows   int
+		Meters   int
+		Elements []string
+	}
+
+	cases := []struct {
+		name string
+		ops  []ir.Op
+		want want
+	}{
+		{
+			name: "reversedMeasurement",
+			ops: []ir.Op{
+				&ir.Measurement{
+					Qubits: []ir.Qubit{0, 1},
+					Clbits: []ir.Clbit{1, 0},
+				},
+			},
+			want: want{
+				Arrows: 2,
+				Meters: 2,
+				Elements: []string{
+					`<line x1="126" y1="60" x2="126" y2="206"`,
+					`<line x1="182" y1="116" x2="182" y2="150"`,
+					`<polygon points="126,210 122,204 130,204"`,
+					`<polygon points="182,154 178,148 186,148"`,
+				},
+			},
+		},
+		{
+			name: "discardedMeasurement",
+			ops: []ir.Op{
+				&ir.Measurement{
+					Qubits: []ir.Qubit{0, 1},
+				},
+			},
+			want: want{
+				Arrows: 0,
+				Meters: 2,
+			},
+		},
+		{
+			name: "allQubitBarrier",
+			ops: []ir.Op{
+				&ir.Barrier{},
+			},
+			want: want{
+				Arrows: 0,
+				Meters: 0,
+				Elements: []string{
+					`<line x1="126" y1="24" x2="126" y2="116"`,
+					`stroke-dasharray="4 2"`,
+				},
+			},
+		},
+	}
+
+	for _, c := range cases {
+		layout, err := svg.NewLayout(&ir.Circuit{
+			Qubits: []ir.Wire{
+				{Name: "a"},
+				{Name: "b"},
+			},
+			Clbits: []ir.Wire{
+				{Name: "c"},
+				{Name: "d"},
+			},
+		})
+		if err != nil {
+			t.Errorf("%s: NewLayout: %v", c.name, err)
+			continue
+		}
+
+		layout.NewLayer(c.ops)
+		diagram, err := svg.Render(layout, svg.DefaultConfig)
+		if err != nil {
+			t.Errorf("%s: Render: %v", c.name, err)
+			continue
+		}
+
+		if got := strings.Count(diagram, "<polygon"); got != c.want.Arrows {
+			t.Errorf("%s: Render arrows = %d, want %d", c.name, got, c.want.Arrows)
+		}
+
+		if got := strings.Count(diagram, "<path"); got != c.want.Meters {
+			t.Errorf("%s: Render meters = %d, want %d", c.name, got, c.want.Meters)
+		}
+
+		for _, element := range c.want.Elements {
+			if !strings.Contains(diagram, element) {
+				t.Errorf("%s: Render missing %q", c.name, element)
+			}
+		}
+	}
+}
+
+func TestRender_measurementSizeMismatch(t *testing.T) {
+	layout, err := svg.NewLayout(&ir.Circuit{
+		Qubits: []ir.Wire{
+			{Name: "a"},
+			{Name: "b"},
+		},
+		Clbits: []ir.Wire{
+			{Name: "c"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewLayout: %v", err)
+	}
+
+	layout.NewLayer([]ir.Op{
+		&ir.Measurement{
+			Qubits: []ir.Qubit{0, 1},
+			Clbits: []ir.Clbit{0},
+		},
+	})
+
+	diagram, err := svg.Render(layout, svg.DefaultConfig)
+	if err == nil || diagram != "" {
+		t.Errorf("Render with mismatched measurement = (%q, %v), want empty diagram and error", diagram, err)
+	}
+}
+
+func TestRender_measurementSize(t *testing.T) {
+	cases := []struct {
+		width  int
+		height int
+	}{
+		{
+			width:  36,
+			height: 36,
+		},
+		{
+			width:  20,
+			height: 36,
+		},
+		{
+			width:  54,
+			height: 16,
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile("qubit q; measure q;")
+		if err != nil {
+			t.Fatalf("Compile: %v", err)
+		}
+
+		layout, err := svg.NewLayout(circuit)
+		if err != nil {
+			t.Fatalf("NewLayout: %v", err)
+		}
+
+		config := svg.DefaultConfig
+		config.OpWidth, config.OpHeight = c.width, c.height
+		diagram, err := svg.Render(layout, config)
+		if err != nil {
+			t.Errorf("Render(%dx%d): %v", c.width, c.height, err)
+			continue
+		}
+
+		var root struct {
+			Path struct {
+				D string `xml:"d,attr"`
+			} `xml:"path"`
+		}
+		if err := xml.Unmarshal([]byte(diagram), &root); err != nil {
+			t.Fatalf("Render: invalid XML: %v", err)
+		}
+
+		var x1, y1, rx, ry, x2, y2 int
+		if _, err := fmt.Sscanf(root.Path.D, "M %d %d A %d %d 0 0 1 %d %d", &x1, &y1, &rx, &ry, &x2, &y2); err != nil {
+			t.Errorf("Render(%dx%d): invalid arc %q: %v", c.width, c.height, root.Path.D, err)
+			continue
+		}
+
+		x := config.WireStartX + config.WireGap/2
+		if x1 <= x || x2 >= x+c.width || x1+x2 != 2*(x+c.width/2) || y1 != y2 || ry >= c.height/2 || rx <= 0 || ry <= 0 {
+			t.Errorf("Render(%dx%d): expected centered arc inside box, got %q", c.width, c.height, root.Path.D)
+		}
+	}
+}
+
+func TestRender_xmlEscaping(t *testing.T) {
+	config := svg.DefaultConfig
+	config.Theme.Background = `url("A&B")`
+	config.Theme.WireLabel = "url('c<d')"
+	layout := &svg.Layout{
+		Wires: []ir.Wire{
+			{Name: "a\x01b & <q>"},
+		},
+	}
+
+	diagram, err := svg.Render(layout, config)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+
+	var root struct {
+		Background struct {
+			Fill string `xml:"fill,attr"`
+		} `xml:"rect"`
+		Label struct {
+			Fill string `xml:"fill,attr"`
+			Text string `xml:",chardata"`
+		} `xml:"text"`
+	}
+	if err := xml.Unmarshal([]byte(diagram), &root); err != nil {
+		t.Fatalf("Render: invalid XML: %v", err)
+	}
+
+	if got := root.Background.Fill; got != config.Theme.Background {
+		t.Errorf("Render background = %q, want %q", got, config.Theme.Background)
+	}
+	if got := root.Label.Fill; got != config.Theme.WireLabel {
+		t.Errorf("Render wire label fill = %q, want %q", got, config.Theme.WireLabel)
+	}
+	if got, want := root.Label.Text, "a\uFFFDb & <q>"; got != want {
+		t.Errorf("Render wire label = %q, want %q", got, want)
+	}
+}

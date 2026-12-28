@@ -77,11 +77,13 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 		if !b.canBeInteger() {
 			return runtimeValue{}, fmt.Errorf("unexpected shift count type: %s", b.kind)
 		}
+
 		if isStatic(right) {
 			if _, err := value.ShiftCount(right); err != nil {
 				return runtimeValue{}, err
 			}
 		}
+
 		if a.kind == "float" {
 			return runtimeValue{}, fmt.Errorf("unexpected shift operand: %s", a.kind)
 		}
@@ -90,6 +92,7 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 		if a.canBeInteger() && a.kind != "" && !a.dynamicWidth && a.width == value.Unsized && b.width > 0 {
 			a.width = 64
 		}
+
 		return a, nil
 	}
 
@@ -107,11 +110,14 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 			if !a.dynamicWidth && !b.dynamicWidth && a.width != b.width {
 				return runtimeValue{}, fmt.Errorf("bitwise operands have different sizes: %d and %d", a.width, b.width)
 			}
+
 			if a.dynamicWidth {
 				return b, nil
 			}
+
 			return a, nil
 		}
+
 		if a.kind == "bool" && b.kind == "bool" {
 			return boolean, nil
 		}
@@ -122,6 +128,7 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 			}
 			return boolean, nil
 		}
+
 		if !a.isBitVector() && !b.isBitVector() && a.kind != "bool" && b.kind != "bool" {
 			return boolean, nil
 		}
@@ -130,6 +137,7 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 		if !isStatic(right) || !a.canBeInteger() || !b.canBeInteger() {
 			return unknown, nil
 		}
+
 		if n, err := value.Integer(right); err == nil && n < 0 {
 			return floating, nil
 		}
@@ -141,19 +149,24 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 		if a.kind == "bool" || b.kind == "bool" || a.isBitVector() || b.isBitVector() {
 			break
 		}
+
 		if (op == "+" || op == "-") && a.kind == "angle" && b.kind == "angle" {
 			if a.dynamicWidth || b.dynamicWidth {
 				return runtimeValue{kind: "angle", width: value.Unsized, dynamicWidth: true}, nil
 			}
+
 			a.width = max(a.width, b.width)
 			return a, nil
 		}
+
 		if op == "*" && a.kind == "angle" && b.canBeInteger() {
 			return a, nil
 		}
+
 		if op == "*" && b.kind == "angle" && a.canBeInteger() {
 			return b, nil
 		}
+
 		if !a.canBeInteger() || !b.canBeInteger() {
 			return floating, nil
 		}
@@ -177,6 +190,7 @@ func integerResult(a, b runtimeValue) runtimeValue {
 		if a.width == value.Unsized {
 			a.width = 64
 		}
+
 		if b.width == value.Unsized {
 			b.width = 64
 		}
@@ -185,5 +199,6 @@ func integerResult(a, b runtimeValue) runtimeValue {
 	if b.width > a.width || b.width == a.width && b.kind == "uint" {
 		return b
 	}
+
 	return a
 }

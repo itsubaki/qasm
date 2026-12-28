@@ -581,3 +581,49 @@ func TestNewLayout_nilCircuit(t *testing.T) {
 		t.Errorf("error=%v, want containing %q", err, want)
 	}
 }
+
+func TestNewLayout_compositeGate(t *testing.T) {
+	cases := []struct {
+		name   string
+		qubits []ir.Qubit
+	}{
+		{
+			name:   "cx",
+			qubits: []ir.Qubit{0, 1},
+		},
+		{
+			name:   "cx",
+			qubits: []ir.Qubit{0},
+		},
+		{
+			name:   "gphase",
+			qubits: []ir.Qubit{0},
+		},
+	}
+
+	for _, c := range cases {
+		circuit := &ir.Circuit{
+			Qubits: []ir.Wire{
+				{Name: "a"},
+				{Name: "b"},
+			},
+			Ops: []ir.Op{
+				&ir.Gate{
+					Name:   c.name,
+					Qubits: c.qubits,
+					Body:   []ir.Op{},
+				},
+			},
+		}
+
+		layout, err := svg.NewLayout(circuit)
+		if err != nil {
+			t.Errorf("NewLayout(%s %v): %v", c.name, c.qubits, err)
+			continue
+		}
+
+		if got := layout.Ops(); !reflect.DeepEqual(got, circuit.Ops) {
+			t.Errorf("NewLayout(%s %v): expected unchanged composite gate, got %v", c.name, c.qubits, got)
+		}
+	}
+}

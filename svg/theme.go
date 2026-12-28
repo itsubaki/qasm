@@ -14,6 +14,22 @@ type Theme struct {
 	BarrierStroke string
 }
 
+func (t Theme) escaped() Theme {
+	return Theme{
+		Background:    escapeXML(t.Background),
+		Wire:          escapeXML(t.Wire),
+		WireLabel:     escapeXML(t.WireLabel),
+		Text:          escapeXML(t.Text),
+		GateFill:      escapeXML(t.GateFill),
+		GateStroke:    escapeXML(t.GateStroke),
+		MeasureFill:   escapeXML(t.MeasureFill),
+		MeasureStroke: escapeXML(t.MeasureStroke),
+		SubFill:       escapeXML(t.SubFill),
+		SubStroke:     escapeXML(t.SubStroke),
+		BarrierStroke: escapeXML(t.BarrierStroke),
+	}
+}
+
 var Paper = Theme{
 	Background:    "#ffffff",
 	Wire:          "#000000",

@@ -1,8 +1,8 @@
 package svg
 
 import (
+	"encoding/xml"
 	"fmt"
-	"html"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,7 +68,20 @@ func argumentLabel(b *strings.Builder, x, y, index, fontSize int, color string) 
 	fmt.Fprintf(b, `<text x="%d" y="%d" dominant-baseline="central" fill="%s" font-family="monospace" font-size="%d" class="argument-label">%d</text>`, x+5, y, color, fontSize, index)
 }
 
+// EscapeText also replaces characters that cannot appear in XML 1.0.
+func escapeXML(text string) string {
+	var b strings.Builder
+	// Writing to a strings.Builder never fails.
+	_ = xml.EscapeText(&b, []byte(text))
+	return b.String()
+}
+
 func Render(layout *Layout, config Config) (string, error) {
+	if layout == nil {
+		return "", fmt.Errorf("nil layout")
+	}
+
+	config.Theme = config.Theme.escaped()
 	var phaseLabel string
 	if len(layout.GlobalPhases) > 0 {
 		phaseLabel = "Global phase: " + strings.Join(layout.GlobalPhases, "; ")
@@ -86,10 +99,21 @@ func Render(layout *Layout, config Config) (string, error) {
 	widths := make([]int, len(layout.Layers))
 	for i, layer := range layout.Layers {
 		widths[i] = config.OpWidth
+		var arrows int
 		for _, op := range layer.Ops {
 			var label string
 			var qubits []ir.Qubit
 			switch op := op.(type) {
+			case *ir.Measurement:
+				if op == nil || len(op.Qubits) == 0 {
+					return "", fmt.Errorf("measurement has no qubits")
+				}
+				if len(op.Clbits) != 0 && len(op.Clbits) != len(op.Qubits) {
+					return "", fmt.Errorf("measurement size mismatch: qubits=%d, bits=%d", len(op.Qubits), len(op.Clbits))
+				}
+
+				arrows += len(op.Clbits)
+				continue
 			case *ir.Gate:
 				targets, err := op.Targets()
 				if err != nil {
@@ -108,7 +132,9 @@ func Render(layout *Layout, config Config) (string, error) {
 			widths[i] = max(widths[i], layout.argumentWidth(op, qubits, config.FontSize)+textWidth(label, config.FontSize)+12)
 		}
 
-		width += config.WireGap + widths[i] - config.OpWidth
+		// A manual layer can contain several measurement destinations.
+		// Give each pair a separate column so arrows never overlap.
+		width += max(1, arrows)*config.WireGap + widths[i] - config.OpWidth
 	}
 
 	if phaseLabel != "" {
@@ -142,7 +168,7 @@ func Render(layout *Layout, config Config) (string, error) {
 		fmt.Fprintf(&b, `<text x="16" y="%d" fill="%s" class="wire-label">%s</text>`,
 			config.FontSize+12,
 			config.Theme.Text,
-			html.EscapeString(phaseLabel),
+			escapeXML(phaseLabel),
 		)
 	}
 
@@ -161,7 +187,7 @@ func Render(layout *Layout, config Config) (string, error) {
 			config.WireStartX-8,
 			y+5,
 			config.Theme.WireLabel,
-			html.EscapeString(w.Label()),
+			escapeXML(w.Label()),
 		)
 	}
 
@@ -169,6 +195,7 @@ func Render(layout *Layout, config Config) (string, error) {
 	x := config.WireStartX + config.WireGap/2
 	for i, layer := range layout.Layers {
 		opWidth := widths[i]
+		var arrows int
 		for _, op := range layer.Ops {
 			switch o := op.(type) {
 			case *ir.Gate:
@@ -219,7 +246,7 @@ func Render(layout *Layout, config Config) (string, error) {
 						x+(opWidth+padding)/2,
 						y+config.OpHeight/2-13,
 						config.Theme.Text,
-						html.EscapeString(layout.gateLabel(o)),
+						escapeXML(layout.gateLabel(o)),
 					)
 				}
 			case *subroutine:
@@ -256,68 +283,61 @@ func Render(layout *Layout, config Config) (string, error) {
 					x+(opWidth+padding)/2,
 					centerY+config.OpHeight/2-13,
 					config.Theme.Text,
-					html.EscapeString(o.Name),
+					escapeXML(o.Name),
 				)
 			case *ir.Measurement:
-				// wires
-				for _, w := range o.Qubits {
-					for _, t := range o.Clbits {
-						cy := config.WireStartY + int(w)*config.WireGap
-						ty := config.WireStartY + (layout.numQubits+int(t))*config.WireGap
+				radius := min(10, (opWidth-4)/2, (config.OpHeight-4)/2)
+				if radius < 1 {
+					return "", fmt.Errorf("measurement box too small: %dx%d", opWidth, config.OpHeight)
+				}
+
+				for index, w := range o.Qubits {
+					left := x
+					if len(o.Clbits) > 0 {
+						left += arrows * config.WireGap
+					}
+
+					center := left + opWidth/2
+					y := config.WireStartY + int(w)*config.WireGap
+					if len(o.Clbits) > 0 {
+						ty := config.WireStartY + (layout.numQubits+int(o.Clbits[index]))*config.WireGap
 
 						fmt.Fprintf(&b, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="2" />`,
-							x+opWidth/2,
-							cy+config.OpHeight/2,
-							x+opWidth/2,
-							ty-4,
-							config.Theme.MeasureStroke,
-						)
+							center, y+config.OpHeight/2, center, ty-4, config.Theme.MeasureStroke)
 
 						fmt.Fprintf(&b, `<polygon points="%d,%d %d,%d %d,%d" fill="%s" />`,
-							x+opWidth/2,
-							ty,
-							x+opWidth/2-4,
-							ty-6,
-							x+opWidth/2+4,
-							ty-6,
-							config.Theme.MeasureStroke,
-						)
+							center, ty, center-4, ty-6, center+4, ty-6, config.Theme.MeasureStroke)
+						arrows++
 					}
-				}
 
-				// operation box
-				for _, w := range o.Qubits {
-					y := config.WireStartY + int(w)*config.WireGap
 					fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" rx="%d" fill="%s" stroke="%s" stroke-width="2" />`,
-						x,
-						y-config.OpHeight/2,
-						opWidth,
-						config.OpHeight,
-						config.OpRX,
-						config.Theme.MeasureFill,
-						config.Theme.MeasureStroke,
-					)
+						left, y-config.OpHeight/2, opWidth, config.OpHeight, config.OpRX,
+						config.Theme.MeasureFill, config.Theme.MeasureStroke)
 
-					fmt.Fprintf(&b, `<path d="M %d %d A 10 10 0 0 1 %d %d" fill="none" stroke="%s" stroke-width="2" />`,
-						x+10,
-						y,
-						x+30,
-						y,
-						config.Theme.MeasureStroke,
-					)
+					fmt.Fprintf(&b, `<path d="M %d %d A %d %d 0 0 1 %d %d" fill="none" stroke="%s" stroke-width="2" />`,
+						center-radius, y, radius, radius, center+radius, y, config.Theme.MeasureStroke)
 
 					fmt.Fprintf(&b, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="2" />`,
-						x+20,
-						y,
-						x+26,
-						y-10,
-						config.Theme.MeasureStroke,
-					)
+						center, y, center+radius*3/5, y-radius, config.Theme.MeasureStroke)
 				}
 			case *ir.Barrier:
-				wires := make([]ir.Qubit, len(o.Qubits))
-				copy(wires, o.Qubits)
-				slices.Sort(wires)
+				if o == nil {
+					return "", fmt.Errorf("nil barrier")
+				}
+
+				wires := slices.Clone(o.Qubits)
+				if len(wires) == 0 {
+					if layout.numQubits == 0 {
+						continue
+					}
+
+					wires = make([]ir.Qubit, layout.numQubits)
+					for id := range wires {
+						wires[id] = ir.Qubit(id)
+					}
+				} else {
+					slices.Sort(wires)
+				}
 
 				start, prev := wires[0], wires[0]
 				for i := 1; i <= len(wires); i++ {
@@ -346,7 +366,7 @@ func Render(layout *Layout, config Config) (string, error) {
 		}
 
 		// next layer
-		x += config.WireGap + opWidth - config.OpWidth
+		x += max(1, arrows)*config.WireGap + opWidth - config.OpWidth
 	}
 
 	b.WriteString(`</svg>`)

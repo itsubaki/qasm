@@ -749,7 +749,7 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 
 func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	var display gateDisplay
-	if info := standardGate(op.Name); source == nil && len(op.Body) == 0 && info.controls > 0 {
+	if info := standardGate(op.Name); source == nil && op.Body == nil && info.controls > 0 {
 		display.standardTarget = true
 		targets, err := op.Targets()
 		if err != nil {
@@ -783,7 +783,7 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 		seen[qubit] = true
 	}
 
-	if op.Name != "gphase" {
+	if op.Name != "gphase" || op.Body != nil {
 		if source != nil {
 			info := r.gates[source.Name]
 			display.standardTarget = info.controls > 0
