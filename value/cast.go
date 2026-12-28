@@ -44,6 +44,7 @@ func angleToRadians(v any) any {
 	if a, ok := v.(*angle.Angle); ok {
 		return a.Radian()
 	}
+
 	return v
 }
 
@@ -132,11 +133,39 @@ func CastOperand(val any, kind string, width int) (any, error) {
 	return sizedInteger{value: v, width: width}, nil
 }
 
+// OperandType returns the kind and explicit width of an evaluated operand.
+// It returns an empty kind for unsupported values.
+func OperandType(v any) (string, int) {
+	width := Unsized
+	if n, ok := v.(sizedInteger); ok {
+		width = n.width
+		v = n.value
+	}
+
+	switch v := v.(type) {
+	case int, int64:
+		return "int", width
+	case uint:
+		return "uint", width
+	case float64:
+		return "float", Unsized
+	case *angle.Angle:
+		return "angle", int(v.Bits)
+	case bool:
+		return "bool", Unsized
+	case []bool:
+		return "bit", len(v)
+	default:
+		return "", Unsized
+	}
+}
+
 // Unwrap removes the integer width metadata from an evaluated operand.
 func Unwrap(v any) any {
 	if n, ok := v.(sizedInteger); ok {
 		return n.value
 	}
+
 	return v
 }
 
@@ -247,6 +276,7 @@ func castBit(val any, width int) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		n = uint64(signed)
 	}
 

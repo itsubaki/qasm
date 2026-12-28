@@ -274,6 +274,7 @@ func repl(in io.Reader, out io.Writer, signals <-chan os.Signal, includeStdgates
 					_, _ = fmt.Fprintln(out, err)
 					return
 				}
+
 				continue
 			case ":print", ":p":
 				result := session.Result()
@@ -332,8 +333,10 @@ func print(out io.Writer, result *executor.Result, top int) {
 func Verbose(out io.Writer, result *executor.Result, ops []ir.Op) {
 	constants := make(map[string]any)
 	variables := maps.Clone(result.Variables)
-	bits, bitArrays := make(map[string]bool), make(map[string][]bool)
-	qubits, qubitArrays := make(map[string]q.Qubit), make(map[string][]q.Qubit)
+	bits := make(map[string]bool)
+	bitArrays := make(map[string][]bool)
+	qubits := make(map[string]q.Qubit)
+	qubitArrays := make(map[string][]q.Qubit)
 
 	for name, value := range result.Qubits {
 		if slices.Contains(result.QubitArrays, name) || len(value) != 1 {

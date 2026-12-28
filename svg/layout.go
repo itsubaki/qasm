@@ -3,15 +3,26 @@ package svg
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/itsubaki/qasm/ir"
 )
+
+type gateDisplay struct {
+	standardTarget bool
+	phaseTarget    bool
+	params         string
+	swap           bool
+}
 
 type Layout struct {
 	Wires        []ir.Wire `json:"wires"`
 	Layers       []Layer   `json:"layers"`
 	GlobalPhases []string  `json:"globalPhases,omitempty"`
 	numQubits    int
+	names        map[string]bool
+	keepCase     map[string]bool
+	display      map[*ir.Gate]gateDisplay
 }
 
 func (l *Layout) wireIDs(op ir.Op) []int {
@@ -53,6 +64,46 @@ func (l *Layout) Ops() []ir.Op {
 	}
 
 	return ops
+}
+
+func (l *Layout) gateLabel(g *ir.Gate) string {
+	display := l.display[g]
+	name := g.Name
+
+	// Reserve P and X for the expansion of controlled gphase. If both
+	// spellings are taken, identify the generated operation explicitly.
+	if display.phaseTarget && l.names[name] {
+		if lower := strings.ToLower(name); l.names[lower] {
+			name += " [gphase]"
+		} else {
+			name = lower
+		}
+	} else if display.standardTarget && (l.names[name] || l.keepCase[name]) {
+		name = strings.ToLower(name)
+	}
+	switch name {
+	case "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx", "rx", "ry", "rz",
+		"p", "phase", "swap", "id", "u1", "u2", "u3":
+		if upper := strings.ToUpper(name); !l.names[upper] && !l.keepCase[upper] {
+			name = upper
+		}
+	}
+
+	name = gateName(g, name)
+	if params := display.params; params != "" {
+		return name + "(" + params + ")"
+	}
+
+	if len(g.Params) == 0 {
+		return name
+	}
+
+	params := make([]string, len(g.Params))
+	for i, v := range g.Params {
+		params[i] = fmt.Sprint(v)
+	}
+
+	return name + "(" + strings.Join(params, ",") + ")"
 }
 
 type Layer struct {
@@ -111,6 +162,9 @@ func NewLayout(circuit *ir.Circuit) (*Layout, error) {
 		Layers:       []Layer{},
 		GlobalPhases: r.phases,
 		numQubits:    len(r.qubits),
+		display:      r.display,
+		names:        r.names,
+		keepCase:     r.keepCase,
 	}
 
 	for _, cur := range r.ops {
@@ -126,7 +180,8 @@ func NewLayout(circuit *ir.Circuit) (*Layout, error) {
 				return nil, fmt.Errorf("gate %q has no target", op.Name)
 			}
 
-			separated = len(controls) > 0
+			// Each multi-wire gate needs its own vertical connector.
+			separated = len(op.Qubits) > 1
 		case *subroutine, *ir.Barrier:
 			separated = true
 		case *ir.Measurement:

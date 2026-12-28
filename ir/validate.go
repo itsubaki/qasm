@@ -351,6 +351,7 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool
 
 		expressions(node.Params)
 		expressions(node.Operands)
+
 		for _, mod := range node.Modifiers {
 			switch mod.Kind {
 			case Inv:

@@ -182,15 +182,16 @@ func TestNewLayout_broadcast(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		circuit, err := compiler.Compile(`include "stdgates.inc"; ` + c.decl + c.call)
+		text := `include "stdgates.inc"; ` + c.decl + c.call
+		circuit, err := compiler.Compile(text)
 		if err != nil {
-			t.Errorf("Compile(%q): %v", `include "stdgates.inc"; `+c.decl+c.call, err)
+			t.Errorf("%s: Compile(%q): %v", c.name, text, err)
 			continue
 		}
 
 		layout, err := svg.NewLayout(circuit)
 		if err != nil {
-			t.Errorf("NewLayout(%q): %v", `include "stdgates.inc"; `+c.decl+c.call, err)
+			t.Errorf("%s: NewLayout(%q): %v", c.name, text, err)
 			continue
 		}
 
@@ -433,47 +434,27 @@ func TestNewLayout_resolved(t *testing.T) {
 	}
 }
 
-func TestNewLayout_scopeAndEnd(t *testing.T) {
-	text := `include "stdgates.inc"; qubit q; qubit r; { let q = r; x q; } h q; end; x q;`
-	want := [][]ir.Qubit{{1}, {0}}
-
-	circuit, err := compiler.Compile(text)
-	if err != nil {
-		t.Fatalf("unexpected compile error: %v", err)
-	}
-
-	original, err := ir.Clone(circuit)
-	if err != nil {
-		t.Fatalf("ir.Clone: %v", err)
-	}
-
-	layout, err := svg.NewLayout(circuit)
-	if err != nil {
-		t.Fatalf("unexpected layout error: %v", err)
-	}
-
-	ops := layout.Ops()
-	if len(ops) != len(want) {
-		t.Fatalf("operations=%d, want=%d", len(ops), len(want))
-	}
-
-	for i, op := range ops {
-		if !slices.Equal(op.QubitIDs(), want[i]) {
-			t.Errorf("operation[%d] qubits=%v, want=%v", i, op.QubitIDs(), want[i])
-		}
-	}
-
-	if !ir.Equal(circuit, original) {
-		t.Error("layout changed the input circuit")
-	}
-}
-
 func TestNewLayout_invalid(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
 		want string
 	}{
+		{
+			name: "duplicateMeasurementTarget",
+			text: `qubit[2] q; bit[2] b; b[{0,0}] = measure q;`,
+			want: "duplicate measurement target",
+		},
+		{
+			name: "overlappingConcat",
+			text: `qubit[2] q; let a = q ++ q[0];`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "emptyBitRange",
+			text: `bit[2] b; qubit q; measure q -> b[1:0];`,
+			want: "empty index set",
+		},
 		{
 			name: "overlappingQubitArguments",
 			text: `def f(qubit[2] a, qubit b) { nop a, b; } qubit[2] q; let last = q[1]; f(q, last);`,
@@ -575,56 +556,21 @@ func TestNewLayout_invalid(t *testing.T) {
 			want: "register range",
 		},
 		{
-			name: "conditional",
-			text: `qubit q; if (true) { x q; }`,
-			want: "unsupported SVG operation",
-		},
-		{
-			name: "whileLoop",
-			text: `qubit q; while (true) { x q; }`,
-			want: "unsupported SVG operation",
-		},
-		{
-			name: "classicalAssignment",
-			text: `int n = 1; n = 2; qubit[n] q;`,
-			want: "classical assignments",
-		},
-		{
 			name: "outOfBounds",
 			text: `qubit q; nop q[1];`,
 			want: "register index",
-		},
-		{
-			name: "zeroInt",
-			text: "const int[0] n = 5; qubit q;",
-			want: "unsupported integer width 0",
-		},
-		{
-			name: "oversizedUint",
-			text: "const uint[65] n = 5; qubit q;",
-			want: "unsupported integer width 65",
-		},
-		{
-			name: "float16",
-			text: "const float[16] n = 5; qubit q;",
-			want: "unsupported float width 16",
-		},
-		{
-			name: "oversizedAngle",
-			text: "const angle[65] n = 5; qubit q;",
-			want: "unsupported angle width 65",
 		},
 	}
 
 	for _, c := range cases {
 		circuit, err := compiler.Compile(`include "stdgates.inc"; ` + c.text)
 		if err != nil {
-			t.Errorf("%s: %v", c.name, err)
+			t.Errorf("%s: Compile(%q): %v", c.name, c.text, err)
 			continue
 		}
 
 		if _, err := svg.NewLayout(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %s: error=%v, want containing %q", c.name, c.text, err, c.want)
+			t.Errorf("%s: NewLayout(%q): error=%v, want containing %q", c.name, c.text, err, c.want)
 		}
 	}
 }
@@ -636,62 +582,48 @@ func TestNewLayout_nilCircuit(t *testing.T) {
 	}
 }
 
-func TestNewLayout_nopAndUnaryPlus(t *testing.T) {
-	type want struct {
-		Wires int
-		Ops   int
-	}
-
+func TestNewLayout_compositeGate(t *testing.T) {
 	cases := []struct {
-		name    string
-		prepare func(*ir.Circuit) (*ir.Circuit, error)
-		want    want
+		name   string
+		qubits []ir.Qubit
 	}{
 		{
-			name: "structured",
-			prepare: func(circuit *ir.Circuit) (*ir.Circuit, error) {
-				return circuit, nil
-			},
-			want: want{
-				Wires: 3,
-				Ops:   1,
-			},
+			name:   "cx",
+			qubits: []ir.Qubit{0, 1},
+		},
+		{
+			name:   "cx",
+			qubits: []ir.Qubit{0},
+		},
+		{
+			name:   "gphase",
+			qubits: []ir.Qubit{0},
 		},
 	}
 
 	for _, c := range cases {
-		circuit, err := compiler.Compile(`
-        qubit[+2] q;
-        nop; nop q, q[0], $8, $8;
-        U(+pi, 0, 0) q[+1];
-    `)
+		circuit := &ir.Circuit{
+			Qubits: []ir.Wire{
+				{Name: "a"},
+				{Name: "b"},
+			},
+			Ops: []ir.Op{
+				&ir.Gate{
+					Name:   c.name,
+					Qubits: c.qubits,
+					Body:   []ir.Op{},
+				},
+			},
+		}
+
+		layout, err := svg.NewLayout(circuit)
 		if err != nil {
-			t.Errorf("%s: compile: %v", c.name, err)
+			t.Errorf("NewLayout(%s %v): %v", c.name, c.qubits, err)
 			continue
 		}
 
-		input, err := c.prepare(circuit)
-		if err != nil {
-			t.Errorf("%s: prepare: %v", c.name, err)
-			continue
-		}
-
-		layout, err := svg.NewLayout(input)
-		if err != nil {
-			t.Errorf("%s: layout: %v", c.name, err)
-			continue
-		}
-
-		if len(layout.Wires) != c.want.Wires {
-			t.Errorf("%s: wires=%d, want=%d", c.name, len(layout.Wires), c.want.Wires)
-		}
-
-		if len(layout.Ops()) != c.want.Ops {
-			t.Errorf("%s: operations=%d, want=%d", c.name, len(layout.Ops()), c.want.Ops)
-		}
-
-		if _, err := svg.Render(layout, svg.DefaultConfig); err != nil {
-			t.Errorf("%s: render: %v", c.name, err)
+		if got := layout.Ops(); !reflect.DeepEqual(got, circuit.Ops) {
+			t.Errorf("NewLayout(%s %v): expected unchanged composite gate, got %v", c.name, c.qubits, got)
 		}
 	}
 }

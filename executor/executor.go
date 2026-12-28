@@ -1634,71 +1634,7 @@ func (e *executor) call(expr *ir.CallExpr) (any, error) {
 		return nil, err
 	}
 
-	if expr.Name == "mod" {
-		if len(args) != 2 {
-			return nil, fmt.Errorf("mod expects two arguments")
-		}
-
-		isFloat := func(v any) bool {
-			switch v.(type) {
-			case float64, *angle.Angle:
-				return true
-			}
-			return false
-		}
-
-		if isFloat(args[0]) || isFloat(args[1]) {
-			left, err := number(args[0])
-			if err != nil {
-				return nil, err
-			}
-
-			right, err := number(args[1])
-			if err != nil {
-				return nil, err
-			}
-
-			result := math.Mod(left, right)
-			if math.IsNaN(result) {
-				return nil, fmt.Errorf("mod produced a non-finite result")
-			}
-
-			return result, nil
-		}
-
-		return value.Binary("%", args[0], args[1])
-	}
-
-	functions := map[string]func(float64) float64{
-		"sin":     math.Sin,
-		"cos":     math.Cos,
-		"tan":     math.Tan,
-		"arcsin":  math.Asin,
-		"arccos":  math.Acos,
-		"arctan":  math.Atan,
-		"ceiling": math.Ceil,
-		"floor":   math.Floor,
-		"sqrt":    math.Sqrt,
-		"exp":     math.Exp,
-		"log":     math.Log,
-	}
-
-	function, ok := functions[expr.Name]
-	if !ok || len(args) != 1 {
-		return nil, fmt.Errorf("unknown function or invalid arity: %q", expr.Name)
-	}
-
-	n, err := number(args[0])
-	if err != nil {
-		return nil, err
-	}
-
-	result := function(n)
-	if math.IsNaN(result) || math.IsInf(result, 0) {
-		return nil, fmt.Errorf("%s produced a non-finite result", expr.Name)
-	}
-
-	return result, nil
+	return value.Builtin(expr.Name, args...)
 }
 
 func (e *executor) arrayArgument(arr *array, typ ir.Type) error {
@@ -1983,6 +1919,7 @@ func (e *executor) decorate(plan *unitary, mods []ir.Modifier, qubits []q.Qubit)
 		Qubits:    ids,
 		Modifiers: mods,
 	}
+
 	controls, err := gate.Controls()
 	if err != nil {
 		return nil, err
@@ -2048,9 +1985,11 @@ func (e *executor) power(plan *unitary, exponent float64) (*unitary, error) {
 	dim := 1 << len(qubits)
 	m := matrix.Zero(dim, dim)
 	qsim := q.New()
+
 	for col := range dim {
 		amplitude := make([]complex128, dim)
 		amplitude[col] = 1
+
 		qsim.Qubit().Set(vector.New(amplitude...))
 		if err := local.apply(qsim, nil, e.tick); err != nil {
 			return nil, err

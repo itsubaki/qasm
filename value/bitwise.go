@@ -101,23 +101,30 @@ func (v *Value) ShiftRight(w *Value) (*Value, error) {
 	return v.bitshift(w, false)
 }
 
-func (v *Value) bitshift(w *Value, left bool) (*Value, error) {
-	var count uint64
-	switch n := w.v.(type) {
+// ShiftCount validates the integer count of a left or right shift.
+func ShiftCount(v any) (uint64, error) {
+	switch n := Unwrap(v).(type) {
 	case int:
 		if n < 0 {
-			return nil, fmt.Errorf("negative shift count: %d", n)
+			return 0, fmt.Errorf("negative shift count: %d", n)
 		}
-		count = uint64(n)
+		return uint64(n), nil
 	case int64:
 		if n < 0 {
-			return nil, fmt.Errorf("negative shift count: %d", n)
+			return 0, fmt.Errorf("negative shift count: %d", n)
 		}
-		count = uint64(n)
+		return uint64(n), nil
 	case uint:
-		count = uint64(n)
+		return uint64(n), nil
 	default:
-		return nil, fmt.Errorf("unexpected shift count type: %T", w.v)
+		return 0, fmt.Errorf("unexpected shift count type: %T", n)
+	}
+}
+
+func (v *Value) bitshift(w *Value, left bool) (*Value, error) {
+	count, err := ShiftCount(w.v)
+	if err != nil {
+		return nil, err
 	}
 
 	switch val := v.v.(type) {
@@ -125,16 +132,19 @@ func (v *Value) bitshift(w *Value, left bool) (*Value, error) {
 		if left {
 			return New(val << count), nil
 		}
+
 		return New(val >> count), nil
 	case int64:
 		if left {
 			return New(val << count), nil
 		}
+
 		return New(val >> count), nil
 	case uint:
 		if left {
 			return New(val << count), nil
 		}
+
 		return New(val >> count), nil
 	case bool:
 		return New(val && count == 0), nil

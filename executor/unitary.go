@@ -212,7 +212,10 @@ func primitive(name string, params []float64, targets []q.Qubit) (*unitary, erro
 				m = m.Dagger()
 			}
 		case "sx":
-			m = matrix.New([]complex128{(1 + 1i) / 2, (1 - 1i) / 2}, []complex128{(1 - 1i) / 2, (1 + 1i) / 2})
+			m = matrix.New(
+				[]complex128{(1 + 1i) / 2, (1 - 1i) / 2},
+				[]complex128{(1 - 1i) / 2, (1 + 1i) / 2},
+			)
 		case "id", "i":
 			m = matrix.Identity(2)
 		case "p", "phase", "u1":

@@ -89,3 +89,86 @@ func TestCast(t *testing.T) {
 		}
 	}
 }
+
+func TestOperandType(t *testing.T) {
+	type want struct {
+		Kind  string
+		Width int
+	}
+
+	cases := []struct {
+		kind  string
+		width int
+		want  want
+	}{
+		{
+			kind:  "int",
+			width: 3,
+			want: want{
+				Kind:  "int",
+				Width: 3,
+			},
+		},
+		{
+			kind:  "uint",
+			width: value.Unsized,
+			want: want{
+				Kind:  "uint",
+				Width: value.Unsized,
+			},
+		},
+		{
+			kind:  "float",
+			width: 32,
+			want: want{
+				Kind:  "float",
+				Width: value.Unsized,
+			},
+		},
+		{
+			kind:  "angle",
+			width: 4,
+			want: want{
+				Kind:  "angle",
+				Width: 4,
+			},
+		},
+		{
+			kind:  "angle",
+			width: value.Unsized,
+			want: want{
+				Kind:  "float",
+				Width: value.Unsized,
+			},
+		},
+		{
+			kind:  "bit",
+			width: value.Unsized,
+			want: want{
+				Kind:  "bool",
+				Width: value.Unsized,
+			},
+		},
+		{
+			kind:  "bit",
+			width: 1,
+			want: want{
+				Kind:  "bit",
+				Width: 1,
+			},
+		},
+	}
+
+	for _, c := range cases {
+		operand, err := value.CastOperand(nil, c.kind, c.width)
+		if err != nil {
+			t.Errorf("CastOperand(nil, %q, %d): %v", c.kind, c.width, err)
+			continue
+		}
+
+		kind, width := value.OperandType(operand)
+		if kind != c.want.Kind || width != c.want.Width {
+			t.Errorf("OperandType(%s[%d]) = (%q, %d), want (%q, %d)", c.kind, c.width, kind, width, c.want.Kind, c.want.Width)
+		}
+	}
+}
