@@ -307,7 +307,12 @@ func TestSVG_subroutineArguments(t *testing.T) {
 		{
 			name: "forward",
 			text: "f(q[0],q[1]);",
-			want: []int{0, 1},
+			want: nil,
+		},
+		{
+			name: "forwardNonAdjacent",
+			text: "f(q[0],q[2]);",
+			want: nil,
 		},
 		{
 			name: "reverse",
@@ -317,7 +322,7 @@ func TestSVG_subroutineArguments(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		circuit, err := compiler.Compile(`def f(qubit a, qubit b) { U(pi,0,pi) a; } qubit[2] q; ` + c.text)
+		circuit, err := compiler.Compile(`def f(qubit a, qubit b) { U(pi,0,pi) a; } qubit[3] q; ` + c.text)
 		if err != nil {
 			t.Errorf("%s: Compile(%q): %v", c.name, c.text, err)
 			continue
@@ -347,6 +352,10 @@ func TestSVG_subroutineArguments(t *testing.T) {
 				got[label.Text] = label.Y
 			}
 		}
+		if len(got) != len(c.want) {
+			t.Errorf("%s: SVG(%q) argument labels = %d, want %d", c.name, c.text, len(got), len(c.want))
+		}
+
 		for position, wire := range c.want {
 			want := config.WireStartY + wire*config.WireGap
 			if y := got[fmt.Sprint(position)]; y != want {

@@ -52,7 +52,7 @@ func (l *Layout) gateLabel(g *ir.Gate) string {
 }
 
 func (s *subroutine) argumentWidth(fontSize int) int {
-	if len(s.Qubits) < 2 {
+	if slices.IsSorted(s.Qubits) {
 		return 0
 	}
 
@@ -248,8 +248,8 @@ func Render(layout *Layout, config Config) (string, error) {
 					config.Theme.SubStroke,
 				)
 
-				labelX := x + (opWidth+o.argumentWidth(config.FontSize))/2
-				if len(o.Qubits) > 1 {
+				argumentWidth := o.argumentWidth(config.FontSize)
+				if argumentWidth > 0 {
 					for index, wire := range o.Qubits {
 						y := config.WireStartY + int(wire)*config.WireGap
 						fmt.Fprintf(&b, `<text x="%d" y="%d" dominant-baseline="central" fill="%s" font-family="monospace" font-size="%d" class="argument-label">%d</text>`,
@@ -258,7 +258,7 @@ func Render(layout *Layout, config Config) (string, error) {
 				}
 
 				fmt.Fprintf(&b, `<text x="%d" y="%d" text-anchor="middle" fill="%s" class="gate-label">%s</text>`,
-					labelX,
+					x+(opWidth+argumentWidth)/2,
 					centerY+config.OpHeight/2-13,
 					config.Theme.Text,
 					html.EscapeString(o.Name),
