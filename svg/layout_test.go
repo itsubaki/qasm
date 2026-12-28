@@ -45,13 +45,16 @@ func TestNewLayout(t *testing.T) {
 				h q[0];
 				measure ancilla -> flag;
 				measure q -> c;
+				array[bit,2] a;
+				{ measure q[0] -> a[1]; }
+				measure q[1] -> a[0];
 			`
 
 	want := struct {
 		Labels       []string
 		Measurements []ir.Measurement
 	}{
-		Labels: []string{"ancilla", "q[0]", "q[1]", "r[0]", "flag", "c[0]", "c[1]"},
+		Labels: []string{"ancilla", "q[0]", "q[1]", "r[0]", "flag", "c[0]", "c[1]", "a[0]", "a[1]"},
 		Measurements: []ir.Measurement{
 			{
 				Qubits: []ir.Qubit{0},
@@ -64,6 +67,14 @@ func TestNewLayout(t *testing.T) {
 			{
 				Qubits: []ir.Qubit{2},
 				Clbits: []ir.Clbit{2},
+			},
+			{
+				Qubits: []ir.Qubit{1},
+				Clbits: []ir.Clbit{4},
+			},
+			{
+				Qubits: []ir.Qubit{2},
+				Clbits: []ir.Clbit{3},
 			},
 		},
 	}

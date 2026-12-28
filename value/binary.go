@@ -11,10 +11,59 @@ import (
 // Binary evaluates an operator on two values. Callers handle short-circuit
 // evaluation before evaluating the right operand of && or ||.
 func Binary(operator string, left, right any) (any, error) {
+	switch operator {
+	case "<", "<=", ">", ">=":
+		a, aBit := left.(Bit)
+		b, bBit := right.(Bit)
+		if aBit && bBit {
+			return binary(operator, []bool{bool(a)}, []bool{bool(b)})
+		}
+	case "&", "|", "^":
+		if a, ok := left.(Bit); ok {
+			if b, ok := right.([]bool); ok && len(b) == 1 {
+				left = []bool{bool(a)}
+			}
+		}
+		if b, ok := right.(Bit); ok {
+			if a, ok := left.([]bool); ok && len(a) == 1 {
+				right = []bool{bool(b)}
+			}
+		}
+	case "**":
+		for _, operand := range []any{left, right} {
+			switch operand.(type) {
+			case Bit, []bool, *angle.Angle, bool:
+				return nil, fmt.Errorf("invalid exponentiation operand %T", operand)
+			}
+		}
+	}
+
 	_, leftSized := left.(sizedInteger)
 	_, rightSized := right.(sizedInteger)
 	l, lw := integerOperand(left)
 	r, rw := integerOperand(right)
+	if _, ok := r.(*angle.Angle); ok && operator == "/" && lw > 0 {
+		return nil, fmt.Errorf("cannot divide an integer by an angle")
+	}
+	if a, ok := l.(*angle.Angle); ok && operator == "/" {
+		// Divide the encoded integers before any conversion to radians.
+		switch b := r.(type) {
+		case uint:
+			if b == 0 {
+				return nil, fmt.Errorf("division by zero")
+			}
+			return encodedAngle(a.Bits, a.K/b), nil
+		case *angle.Angle:
+			if b.K == 0 {
+				return nil, fmt.Errorf("division by zero")
+			}
+			width := max(a.Bits, b.Bits)
+			x := a.K << (width - a.Bits)
+			y := b.K << (width - b.Bits)
+			return CastOperand(x/y, "uint", int(width))
+		}
+	}
+
 	if operator == "**" {
 		if n, err := Integer(r); err == nil && n < 0 {
 			return power(l, r)
@@ -45,6 +94,15 @@ func Binary(operator string, left, right any) (any, error) {
 	}
 
 	result, err := binary(operator, l, r)
+	if bit, ok := result.(bool); ok {
+		switch operator {
+		case "&", "|", "^", "<<", ">>":
+			if _, ok := left.(Bit); ok {
+				return Bit(bit), nil
+			}
+		}
+	}
+
 	if err != nil || width == 0 || (!leftSized && !rightSized) {
 		return result, err
 	}
@@ -65,6 +123,8 @@ func sizedResult(result any, width int) (any, error) {
 
 func integerOperand(v any) (any, int) {
 	switch n := v.(type) {
+	case Bit:
+		return bool(n), 0
 	case sizedInteger:
 		return n.value, n.width
 	case int, int64, uint:
@@ -84,6 +144,24 @@ func mixedIntegers(u uint, uw int, signed any, nw int) (any, any) {
 }
 
 func binary(operator string, left, right any) (any, error) {
+	switch operator {
+	case "&", "|", "^":
+		a, leftAngle := left.(*angle.Angle)
+		b, rightAngle := right.(*angle.Angle)
+		if leftAngle && rightAngle {
+			if a.Bits != b.Bits {
+				return nil, fmt.Errorf("angle width mismatch: %d and %d", a.Bits, b.Bits)
+			}
+
+			k, err := binary(operator, a.K, b.K)
+			if err != nil {
+				return nil, err
+			}
+
+			return encodedAngle(a.Bits, k.(uint)), nil
+		}
+	}
+
 	if result := binaryAngle(operator, left, right); result != nil {
 		return result, nil
 	}
@@ -312,10 +390,6 @@ func power(left, right any) (any, error) {
 	power := math.Pow(x, y)
 	if math.IsNaN(power) || math.IsInf(power, 0) {
 		return nil, fmt.Errorf("invalid power")
-	}
-
-	if _, ok := left.(int64); ok && y >= 0 && math.Trunc(y) == y && power < math.MaxInt64 && power >= math.MinInt64 {
-		return int64(power), nil
 	}
 
 	return power, nil

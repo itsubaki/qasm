@@ -225,12 +225,15 @@ func (c *compiler) statements(statements []parser.IStatementOrScopeContext) ([]i
 }
 
 func (c *compiler) body(ctx parser.IStatementOrScopeContext) ([]ir.Op, error) {
-	enclosed := c.enclosed()
+	return c.enclosed().bodyInScope(ctx)
+}
+
+func (c *compiler) bodyInScope(ctx parser.IStatementOrScopeContext) ([]ir.Op, error) {
 	if ctx.Scope() != nil {
-		return enclosed.statements(ctx.Scope().AllStatementOrScope())
+		return c.statements(ctx.Scope().AllStatementOrScope())
 	}
 
-	return enclosed.statements([]parser.IStatementOrScopeContext{ctx})
+	return c.statements([]parser.IStatementOrScopeContext{ctx})
 }
 
 func (c *compiler) statement(ctx parser.IStatementOrScopeContext) ([]ir.Op, error) {
@@ -761,13 +764,11 @@ func (c *compiler) forLoop(ctx *parser.ForStatementContext) (ir.Op, error) {
 	enclosed := c.enclosed()
 	enclosed.inLoop = true
 	name := ctx.Identifier().GetText()
-	if err := enclosed.env.declare(name, symbol{
-		kind: "constant",
-	}); err != nil {
+	if err := enclosed.env.declare(name, symbol{kind: "value"}); err != nil {
 		return nil, err
 	}
 
-	body, err := enclosed.body(ctx.GetBody())
+	body, err := enclosed.bodyInScope(ctx.GetBody())
 	if err != nil {
 		return nil, err
 	}

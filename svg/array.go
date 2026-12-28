@@ -13,14 +13,53 @@ import (
 // checked when an initializer or a mutable argument depends on execution.
 type arrayValue struct {
 	shape  []int
+	clbits []ir.Clbit
 	items  []any
 	zero   bool        // Default-initialized arrays need no per-element storage.
 	origin *arrayValue // Slices share the original mutable argument.
 }
 
+func (v runtimeValue) isBitArray() bool {
+	return v.array != nil && len(v.array.shape) == 1 &&
+		v.kind == "bit" && v.width == value.Unsized && !v.dynamicWidth
+}
+
+// A register can supply a one-dimensional array of scalar bits.
+func arrayOperand(v any) any {
+	var a arrayValue
+	switch src := v.(type) {
+	case runtimeValue:
+		if !src.isBitVector() {
+			return v
+		}
+
+		a.shape = []int{src.width}
+	case []bool:
+		a.shape = []int{len(src)}
+
+		a.items = make([]any, len(src))
+		for i, bit := range src {
+			a.items[i] = bit
+		}
+	default:
+		return v
+	}
+
+	a.origin = &a
+	return runtimeValue{
+		kind:  "bit",
+		width: value.Unsized,
+		array: &a,
+	}
+}
+
 // Evaluate widths even when the result depends on a quantum call.
 func (r *resolver) scalarType(typ ir.Type) (runtimeValue, error) {
-	dst := runtimeValue{kind: typ.Kind, width: value.Unsized}
+	dst := runtimeValue{
+		kind:  typ.Kind,
+		width: value.Unsized,
+	}
+
 	if typ.Size == nil {
 		return dst, nil
 	}
@@ -70,13 +109,19 @@ func (r *resolver) arrayParameter(typ ir.Type, src runtimeValue) error {
 		}
 	}
 
-	sized := src.width != value.Unsized || src.dynamicWidth
-	if src.kind != element.kind || sized != (typ.Element.Size != nil) ||
-		(!src.dynamicWidth && !element.dynamicWidth && src.width != element.width) {
+	if !element.matchesElement(src) {
 		return fmt.Errorf("array element type mismatch")
 	}
 
 	return nil
+}
+
+func (element runtimeValue) matchesElement(src runtimeValue) bool {
+	sized := src.width != value.Unsized || src.dynamicWidth
+	if src.kind != element.kind || sized != (element.width != value.Unsized || element.dynamicWidth) {
+		return false
+	}
+	return src.dynamicWidth || element.dynamicWidth || src.width == element.width
 }
 
 func (r *resolver) arrayDeclaration(op *ir.Declaration) (runtimeValue, error) {
@@ -103,6 +148,10 @@ func (r *resolver) arrayDeclaration(op *ir.Declaration) (runtimeValue, error) {
 		v, err := r.eval(op.Value)
 		if err != nil {
 			return runtimeValue{}, err
+		}
+
+		if element.kind == "bit" && typ.Element.Size == nil && len(a.shape) == 1 {
+			v = arrayOperand(v)
 		}
 
 		if src, ok := v.(runtimeValue); ok && src.array != nil {
@@ -157,6 +206,10 @@ func (r *resolver) arraySize(expr ir.Expr) (int, error) {
 func (element runtimeValue) arrayItems(shape []int, v any) ([]any, error) {
 	items, ok := v.([]any)
 	if src, typed := v.(runtimeValue); typed && src.array != nil {
+		if !element.matchesElement(src) {
+			return nil, fmt.Errorf("array element type or width mismatch")
+		}
+
 		if len(src.array.shape) != len(shape) {
 			return nil, fmt.Errorf("array rank mismatch: got=%d, want=%d", len(src.array.shape), len(shape))
 		}

@@ -27,7 +27,7 @@ gate ch c, t { ctrl @ h c, t; }
 gate swap a, b { cx a, b; cx b, a; cx a, b; }
 gate ccx a, b, t { ctrl(2) @ x a, b, t; }
 gate cswap c, a, b { ctrl @ swap c, a, b; }
-gate cu(a, b, d, g) c, t { p(g-a/2) c; ctrl @ U(a, b, d) c, t; }
+gate cu(a, b, d, g) c, t { p(g) c; ctrl @ U(a, b, d) c, t; }
 gate CX c, t { cx c, t; }
 gate phase(a) q { p(a) q; }
 gate cphase(a) c, t { ctrl @ phase(a) c, t; }

@@ -6,8 +6,18 @@ import (
 	"github.com/itsubaki/qasm/value"
 )
 
+func isScalarBit(v any) bool {
+	switch v := v.(type) {
+	case value.Bit:
+		return true
+	case runtimeValue:
+		return v.kind == "bit" && v.array == nil && v.width == value.Unsized && !v.dynamicWidth
+	}
+	return false
+}
+
 // Normalize the types that the executor reads from classical registers.
-// An unsized angle is a floating-point value, and a scalar bit reads as bool.
+// A machine-sized angle retains its encoding, and a scalar bit reads as bool.
 func runtimeOperand(v any) runtimeValue {
 	src, ok := v.(runtimeValue)
 	if !ok {
@@ -15,12 +25,17 @@ func runtimeOperand(v any) runtimeValue {
 		return runtimeValue{kind: kind, width: width}
 	}
 
+	if src.isBitArray() {
+		width := src.array.shape[0]
+		return runtimeValue{kind: "bit", width: width, dynamicWidth: width == value.Unsized}
+	}
+
 	if src.array == nil && src.width == value.Unsized && !src.dynamicWidth {
 		switch src.kind {
 		case "bit":
 			src.kind = "bool"
 		case "angle":
-			src.kind = "float"
+			src.width = value.DefaultAngleWidth
 		}
 	}
 
@@ -33,22 +48,16 @@ func runtimeUnary(op string, src runtimeValue) (runtimeValue, error) {
 	}
 
 	switch op {
-	case "+":
+	case "+", "-":
 		if src.kind != "bool" && !src.isBitVector() {
 			return src, nil
 		}
-	case "-":
-		if src.kind != "bool" && src.kind != "uint" && !src.isBitVector() {
-			return src, nil
-		}
 	case "~":
-		if src.canBeInteger() || src.kind == "bool" || src.isBitVector() {
+		if src.canBeInteger() || src.kind == "angle" || src.kind == "bool" || src.isBitVector() {
 			return src, nil
 		}
 	case "!":
-		if src.kind == "bool" || src.kind == "" {
-			return runtimeValue{kind: "bool", width: value.Unsized}, nil
-		}
+		return runtimeValue{kind: "bool", width: value.Unsized}, nil
 	}
 
 	return runtimeValue{}, fmt.Errorf("unexpected operand %s for %s", src.kind, op)
@@ -102,6 +111,22 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 
 	switch op {
 	case "&", "|", "^":
+		if a.kind == "angle" && b.kind == "angle" {
+			if a.dynamicWidth {
+				return b, nil
+			}
+			if !b.dynamicWidth && a.width != b.width {
+				return runtimeValue{}, fmt.Errorf("angle width mismatch: %d and %d", a.width, b.width)
+			}
+			return a, nil
+		}
+
+		if a.isBitVector() && (a.width == 1 || a.dynamicWidth) && isScalarBit(right) {
+			b = runtimeValue{kind: "bit", width: 1}
+		}
+		if b.isBitVector() && (b.width == 1 || b.dynamicWidth) && isScalarBit(left) {
+			a = runtimeValue{kind: "bit", width: 1}
+		}
 		if a.isBitVector() != b.isBitVector() {
 			return runtimeValue{}, fmt.Errorf("cannot mix bit vector and scalar operands for %s", op)
 		}
@@ -122,6 +147,10 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 			return boolean, nil
 		}
 	case "<", "<=", ">", ">=":
+		if isScalarBit(left) && isScalarBit(right) {
+			return boolean, nil
+		}
+
 		if a.isBitVector() && b.isBitVector() {
 			if !a.dynamicWidth && !b.dynamicWidth && a.width != b.width {
 				return runtimeValue{}, fmt.Errorf("bit comparison requires equal widths")
@@ -133,6 +162,9 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 			return boolean, nil
 		}
 	case "**":
+		if a.kind == "angle" || b.kind == "angle" || a.kind == "bool" || b.kind == "bool" || a.isBitVector() || b.isBitVector() {
+			return runtimeValue{}, fmt.Errorf("invalid exponentiation operands %s and %s", a.kind, b.kind)
+		}
 		// A negative exponent can change an integer result to floating point.
 		if !isStatic(right) || !a.canBeInteger() || !b.canBeInteger() {
 			return unknown, nil
@@ -150,9 +182,20 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 			break
 		}
 
-		if (op == "+" || op == "-") && a.kind == "angle" && b.kind == "angle" {
+		if op == "/" && a.canBeInteger() && b.kind == "angle" {
+			return runtimeValue{}, fmt.Errorf("cannot divide an integer by an angle")
+		}
+		if op == "/" && a.kind == "angle" && b.kind == "uint" {
+			return a, nil
+		}
+
+		if (op == "+" || op == "-" || op == "/") && a.kind == "angle" && b.kind == "angle" {
+			if op == "/" {
+				a.kind = "uint"
+			}
+
 			if a.dynamicWidth || b.dynamicWidth {
-				return runtimeValue{kind: "angle", width: value.Unsized, dynamicWidth: true}, nil
+				return runtimeValue{kind: a.kind, width: value.Unsized, dynamicWidth: true}, nil
 			}
 
 			a.width = max(a.width, b.width)

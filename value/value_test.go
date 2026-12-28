@@ -1462,6 +1462,11 @@ func TestValue_Negative(t *testing.T) {
 		want any
 	}{
 		{
+			name: "unsigned negation",
+			v:    uint(3),
+			want: ^uint(2),
+		},
+		{
 			name: "int(4)",
 			v:    int(4),
 			want: int(-4),

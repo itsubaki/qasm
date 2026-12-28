@@ -16,6 +16,20 @@ func TestUnary(t *testing.T) {
 		want    any
 	}{
 		{
+			op:      "~",
+			operand: value.Bit(false),
+			want:    value.Bit(true),
+		},
+		{
+			op:      "~",
+			operand: angle.New(4, math.Pi/2),
+			want: &angle.Angle{
+				Bits:      4,
+				K:         11,
+				BitString: "1011",
+			},
+		},
+		{
 			op:      "-",
 			operand: angle.New(4, math.Pi/2),
 			want: &angle.Angle{

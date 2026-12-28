@@ -123,14 +123,31 @@ type sizedInteger struct {
 	width int
 }
 
-// CastOperand is like Cast but retains integer widths for subsequent operators.
+// Bit preserves the one-bit encoding of scalar bit operands during evaluation.
+type Bit bool
+
+// DefaultAngleWidth is the precision used for machine-sized angle operands.
+const DefaultAngleWidth = 64
+
+// CastOperand preserves scalar bits, integer widths and angle encodings for subsequent operators.
 func CastOperand(val any, kind string, width int) (any, error) {
-	v, err := Cast(val, kind, width)
-	if err != nil || width == Unsized || (kind != "int" && kind != "uint") {
-		return v, err
+	if kind == "angle" && width == Unsized {
+		width = DefaultAngleWidth
 	}
 
-	return sizedInteger{value: v, width: width}, nil
+	v, err := Cast(val, kind, width)
+	if err != nil {
+		return nil, err
+	}
+
+	switch {
+	case kind == "bit" && width == Unsized:
+		return Bit(v.(bool)), nil
+	case (kind == "int" || kind == "uint") && width != Unsized:
+		return sizedInteger{value: v, width: width}, nil
+	default:
+		return v, nil
+	}
 }
 
 // OperandType returns the kind and explicit width of an evaluated operand.
@@ -151,7 +168,7 @@ func OperandType(v any) (string, int) {
 		return "float", Unsized
 	case *angle.Angle:
 		return "angle", int(v.Bits)
-	case bool:
+	case bool, Bit:
 		return "bool", Unsized
 	case []bool:
 		return "bit", len(v)
@@ -160,8 +177,11 @@ func OperandType(v any) (string, int) {
 	}
 }
 
-// Unwrap removes the integer width metadata from an evaluated operand.
+// Unwrap returns the underlying scalar of a bit or sized integer.
 func Unwrap(v any) any {
+	if bit, ok := v.(Bit); ok {
+		return bool(bit)
+	}
 	if n, ok := v.(sizedInteger); ok {
 		return n.value
 	}
@@ -178,6 +198,13 @@ func Cast(val any, kind string, width int) (any, error) {
 
 	// Check explicit widths before discarding the integer operand's type.
 	switch v := val.(type) {
+	case Bit:
+		if kind == "float" {
+			return nil, fmt.Errorf("cannot convert bit to float")
+		}
+		if kind == "angle" {
+			val = []bool{bool(v)}
+		}
 	case sizedInteger:
 		if kind == "bit" && width != Unsized && v.width != width {
 			return nil, fmt.Errorf("integer to bit width mismatch: got=%d, want=%d", v.width, width)

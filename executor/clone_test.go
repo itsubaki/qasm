@@ -23,6 +23,28 @@ func TestCloneSession(t *testing.T) {
 		want  want
 	}{
 		{
+			name: "capturedConstantAndFunction",
+			first: `
+				const int n = 2;
+				def count(int i) -> int {
+					if (i == 0) { return n; }
+					return count(i-1) + 1;
+				}
+				def total() -> int { return count(3); }
+			`,
+			next: `int observed = total();`,
+			want: want{
+				Variables: map[string]any{
+					"n":        int64(2),
+					"observed": int64(5),
+				},
+				OriginalVariables: map[string]any{
+					"n": int64(2),
+				},
+				OriginalClbits: map[string][]bool{},
+			},
+		},
+		{
 			name: "shared scalar bit",
 			first: `
 				bit b = true;

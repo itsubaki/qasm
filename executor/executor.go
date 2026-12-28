@@ -57,9 +57,10 @@ type Result struct {
 }
 
 type binding struct {
-	value    any
-	typ      ir.Type
-	constant bool
+	value       any
+	typ         ir.Type
+	constant    bool
+	compileTime bool
 }
 
 type definition struct {
@@ -179,11 +180,27 @@ func newScope(outer *scope) *scope {
 	}
 }
 
+// Match the compiler's definition scope for circuits supplied directly as IR.
+// Only constants and definitions already in scope can be captured.
+func (s *scope) definitionScope() *scope {
+	captured := newScope(nil)
+	for name, sym := range s.symbols {
+		if _, callable := sym.value.(*definition); callable || sym.compileTime {
+			captured.symbols[name] = sym
+		}
+	}
+
+	return captured
+}
+
 type executor struct {
-	state   *state
-	env     *scope
-	collect *[]*unitary
-	calls   int
+	gateTargets    []q.Qubit
+	returnType     ir.Type
+	state          *state
+	env            *scope
+	collect        *[]*unitary
+	inGateFunction bool
+	calls          int
 }
 
 func (e *executor) clone() *executor {
@@ -206,11 +223,11 @@ func Execute(circuit *ir.Circuit, options ...Option) (*Result, error) {
 		return nil, err
 	}
 
-	if err := e.run(circuit.Ops); err != nil && !errors.Is(err, errEnd) {
+	if err := e.execute(circuit.Ops); err != nil && !errors.Is(err, errEnd) {
 		return nil, err
 	}
 
-	return e.result(), nil
+	return e.result(e.state.result), nil
 }
 
 func newExecutor(options ...Option) *executor {
@@ -249,16 +266,16 @@ func newExecutor(options ...Option) *executor {
 		"ℇ":     math.E,
 	} {
 		e.env.symbols[name] = &binding{
-			value:    value,
-			constant: true,
+			value:       value,
+			constant:    true,
+			compileTime: true,
 		}
 	}
 
 	return e
 }
 
-func (e *executor) result() *Result {
-	result := e.state.result
+func (e *executor) result(result *Result) *Result {
 	result.Names = slices.Sorted(maps.Keys(e.env.symbols))
 	result.QubitArrays = nil
 
@@ -354,6 +371,7 @@ func (e *executor) resolvedWires(circuit *ir.Circuit) error {
 		if _, ok := e.state.result.Qubits[wire.Name]; !ok {
 			e.state.result.QubitOrder = append(e.state.result.QubitOrder, wire.Name)
 		}
+
 		e.state.result.Qubits[wire.Name] = append(e.state.result.Qubits[wire.Name], qubits[i])
 	}
 
@@ -364,6 +382,218 @@ func (e *executor) resolvedWires(circuit *ir.Circuit) error {
 	}
 
 	return nil
+}
+
+func (e *executor) execute(ops []ir.Op) error {
+	if err := e.enclosed().checkBlock(ops); err != nil {
+		return err
+	}
+
+	return e.run(ops)
+}
+
+func (e *executor) checkWidth(typ ir.Type) error {
+	if typ.Kind != "qubit" && !e.constantExpr(typ.Size) {
+		return fmt.Errorf("%s size requires a constant expression", typ.Kind)
+	}
+
+	if typ.Element != nil {
+		return e.checkWidth(*typ.Element)
+	}
+
+	return nil
+}
+
+// Check static constraints even in skipped branches and uncalled functions.
+// Only constants need values. Other names shadow outer constants without
+// allocating registers, reading inputs or running user code.
+func (e *executor) checkBlock(ops []ir.Op) error {
+	for i, op := range ops {
+		if err := e.checkOp(op); err != nil {
+			return fmt.Errorf("operation[%d]: %w", i, err)
+		}
+	}
+
+	return nil
+}
+
+func (e *executor) checkOp(op ir.Op) error {
+	switch op := op.(type) {
+	case *ir.Declaration:
+		if op.Constant && !op.Input && op.Type.Kind != "qubit" {
+			return e.declaration(op)
+		}
+
+		if err := e.checkWidth(op.Type); err != nil {
+			return err
+		}
+
+		e.env.symbols[op.Name] = &binding{typ: op.Type}
+	case *ir.Alias:
+		e.env.symbols[op.Name] = &binding{}
+	case *ir.GateCall:
+		for _, mod := range op.Modifiers {
+			if (mod.Kind == ir.Ctrl || mod.Kind == ir.NegCtrl) && !e.constantExpr(mod.Argument) {
+				return fmt.Errorf("control count requires a constant expression")
+			}
+		}
+	case *ir.GateDefinition:
+		e.env.symbols[op.Name] = &binding{}
+		child := e.enclosed()
+		for _, name := range op.Params {
+			child.env.symbols[name] = &binding{}
+		}
+
+		for _, name := range op.Qubits {
+			child.env.symbols[name] = &binding{}
+		}
+
+		return child.checkBlock(op.Body)
+	case *ir.FunctionDefinition:
+		e.env.symbols[op.Name] = &binding{value: &definition{
+			function: op,
+		}}
+
+		child := e.enclosed()
+		for _, param := range op.Params {
+			if err := child.checkWidth(param.Type); err != nil {
+				return err
+			}
+
+			child.env.symbols[param.Name] = &binding{
+				typ: param.Type,
+			}
+		}
+
+		if op.ReturnType != nil {
+			if err := child.checkWidth(*op.ReturnType); err != nil {
+				return err
+			}
+		}
+
+		return child.checkBlock(op.Body)
+	case *ir.Block:
+		return e.enclosed().checkBlock(op.Body)
+	case *ir.If:
+		if err := e.enclosed().checkBlock(op.Then); err != nil {
+			return err
+		}
+
+		return e.enclosed().checkBlock(op.Else)
+	case *ir.While:
+		return e.enclosed().checkBlock(op.Body)
+	case *ir.For:
+		if err := e.checkWidth(op.Type); err != nil {
+			return err
+		}
+
+		child := e.enclosed()
+		child.env.symbols[op.Variable] = &binding{
+			typ: op.Type,
+		}
+
+		return child.checkBlock(op.Body)
+	case *ir.Switch:
+		if _, err := e.switchCases(op); err != nil {
+			return err
+		}
+
+		if err := e.checkSubject(op.Value); err != nil {
+			return err
+		}
+
+		for _, item := range op.Cases {
+			if err := e.enclosed().checkBlock(item.Body); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func (e *executor) checkSubject(expr ir.Expr) error {
+	var kind string
+	switch x := expr.(type) {
+	case *ir.Identifier:
+		if sym, ok := e.env.get(x.Name); ok {
+			kind = sym.typ.Kind
+		}
+	case *ir.CastExpr:
+		kind = x.Type.Kind
+	case *ir.BinaryExpr:
+		switch x.Operator {
+		case "==", "!=", "<", "<=", ">", ">=", "&&", "||":
+			kind = "bool"
+		}
+	case *ir.UnaryExpr:
+		if x.Operator == "!" {
+			kind = "bool"
+		}
+	case *ir.CallExpr:
+		if sym, ok := e.env.get(x.Name); ok {
+			if def, ok := sym.value.(*definition); ok && def.function != nil && def.function.ReturnType != nil {
+				kind = def.function.ReturnType.Kind
+			}
+		}
+	}
+
+	if kind != "" && kind != "int" && kind != "uint" {
+		return fmt.Errorf("switch requires an integer")
+	}
+
+	if kind == "" && e.constantExpr(expr) {
+		v, err := e.expr(expr)
+		if err != nil {
+			return err
+		}
+
+		_, err = switchKey(v)
+		return err
+	}
+
+	return nil
+}
+
+// The nil key denotes default. A matching case can itself have an empty body.
+func (e *executor) switchCases(op *ir.Switch) (map[any][]ir.Op, error) {
+	cases := make(map[any][]ir.Op)
+	hasLabel := false
+	for _, item := range op.Cases {
+		if item.Default {
+			cases[nil] = item.Body
+			continue
+		}
+
+		for _, expr := range item.Values {
+			if !e.constantExpr(expr) {
+				return nil, fmt.Errorf("switch case requires a constant expression")
+			}
+
+			val, err := e.expr(expr)
+			if err != nil {
+				return nil, err
+			}
+
+			label, err := switchKey(val)
+			if err != nil {
+				return nil, err
+			}
+
+			if _, ok := cases[label]; ok {
+				return nil, fmt.Errorf("duplicate switch case %v", label)
+			}
+
+			cases[label] = item.Body
+			hasLabel = true
+		}
+	}
+
+	if !hasLabel {
+		return nil, fmt.Errorf("switch requires at least one case")
+	}
+
+	return cases, nil
 }
 
 func (e *executor) run(ops []ir.Op) error {
@@ -389,6 +619,15 @@ func (e *executor) run(ops []ir.Op) error {
 }
 
 func (e *executor) operation(op ir.Op) error {
+	// A function computing a gate parameter must not contribute instructions
+	// to the enclosing gate's unitary.
+	if e.inGateFunction {
+		switch op.(type) {
+		case *ir.GateCall, *ir.Gate, *ir.Barrier, *ir.Nop:
+			return fmt.Errorf("quantum operation in a function called from a gate")
+		}
+	}
+
 	switch op := op.(type) {
 	case *ir.Declaration:
 		return e.declaration(op)
@@ -396,22 +635,26 @@ func (e *executor) operation(op ir.Op) error {
 		return e.env.declare(op.Name, &binding{
 			value: &definition{
 				gate: op,
-				env:  e.env,
+				env:  e.env.definitionScope(),
 			},
 			constant: true,
 		})
 	case *ir.FunctionDefinition:
-		return e.env.declare(op.Name, &binding{
-			value: &definition{
-				function: op,
-				env:      e.env,
-			},
+		def := &definition{function: op}
+		if err := e.env.declare(op.Name, &binding{
+			value:    def,
 			constant: true,
-		})
+		}); err != nil {
+			return err
+		}
+
+		// A function is visible in its own body for recursion.
+		def.env = e.env.definitionScope()
+		return nil
 	case *ir.GateCall:
 		return e.gateCall(op)
 	case *ir.Gate:
-		plan, err := e.resolvedGate(op, nil)
+		plan, err := e.resolvedGate(op, e.gateTargets)
 		if err != nil {
 			return err
 		}
@@ -425,6 +668,10 @@ func (e *executor) operation(op ir.Op) error {
 		qubits := make([]q.Qubit, len(op.Qubits))
 		for i, id := range op.Qubits {
 			qubits[i] = q.Qubit(id)
+		}
+
+		if err := uniqueQubits(qubits); err != nil {
+			return err
 		}
 
 		bits := e.measure(qubits)
@@ -452,6 +699,10 @@ func (e *executor) operation(op ir.Op) error {
 			}
 		}
 
+		if err := uniqueQubits(qubits); err != nil {
+			return err
+		}
+
 		e.state.result.Q.Reset(qubits...)
 		return nil
 	case *ir.Nop:
@@ -463,14 +714,22 @@ func (e *executor) operation(op ir.Op) error {
 
 		return nil
 	case *ir.Barrier:
+		var qubits []q.Qubit
 		for _, operand := range op.Operands {
-			if _, err := e.quantum(operand); err != nil {
+			reg, err := e.quantum(operand)
+			if err != nil {
 				return err
 			}
+
+			qubits = append(qubits, reg.qubits...)
 		}
 
-		return nil
+		return uniqueQubits(qubits)
 	case *ir.Alias:
+		if e.env.outer == nil && e.state.result.Qubits[op.Name] != nil {
+			return fmt.Errorf("alias %q conflicts with resolved qubit", op.Name)
+		}
+
 		reg, err := e.quantum(op.Value)
 		if err != nil {
 			return err
@@ -491,8 +750,11 @@ func (e *executor) operation(op ir.Op) error {
 			return err
 		}
 
-		_, err := e.expr(op.Expression)
-		return err
+		if _, err := e.expr(op.Expression); err != nil {
+			return err
+		}
+
+		return nil
 	case *ir.Block:
 		return e.enclosed().run(op.Body)
 	case *ir.If:
@@ -533,38 +795,26 @@ func (e *executor) operation(op ir.Op) error {
 			return err
 		}
 
-		// A case expression can mutate the register being matched.
-		subject = read(subject)
-		var fallback []ir.Op
-		for _, item := range op.Cases {
-			if item.Default {
-				fallback = item.Body
-				continue
-			}
-
-			for _, expr := range item.Values {
-				candidate, err := e.expr(expr)
-				if err != nil {
-					return err
-				}
-
-				equal, err := value.Binary("==", subject, read(candidate))
-				if err != nil {
-					return err
-				}
-
-				if equal == true {
-					return e.enclosed().run(item.Body)
-				}
-			}
+		key, err := switchKey(subject)
+		if err != nil {
+			return err
 		}
 
-		return e.enclosed().run(fallback)
+		cases, err := e.switchCases(op)
+		if err != nil {
+			return err
+		}
+		body, matched := cases[key]
+		if !matched {
+			body = cases[nil]
+		}
+
+		return e.enclosed().run(body)
 	case *ir.Return:
 		var value any
 		if op.Value != nil {
 			var err error
-			value, err = e.expr(op.Value)
+			value, err = e.destinationValue(op.Value, e.returnType)
 			if err != nil {
 				return err
 			}
@@ -578,6 +828,10 @@ func (e *executor) operation(op ir.Op) error {
 	case *ir.Continue:
 		return errContinue
 	case *ir.End:
+		if e.collect != nil {
+			return fmt.Errorf("end in a gate")
+		}
+
 		return errEnd
 	default:
 		return fmt.Errorf("unsupported operation %T", op)
@@ -585,21 +839,29 @@ func (e *executor) operation(op ir.Op) error {
 }
 
 func (e *executor) forLoop(op *ir.For) error {
+	typ, err := e.resolveType(op.Type)
+	if err != nil {
+		return err
+	}
+
 	run := func(value any) error {
 		if err := e.tick(); err != nil {
 			return err
 		}
 
 		child := e.enclosed()
-		value, err := child.cast(value, op.Type)
+		value, err := child.cast(value, typ)
 		if err != nil {
 			return err
 		}
 
+		if typ.Kind == "bit" {
+			value = classical(value, typ.Size != nil)
+		}
+
 		child.env.symbols[op.Variable] = &binding{
-			value:    value,
-			typ:      op.Type,
-			constant: true,
+			value: value,
+			typ:   typ,
 		}
 
 		return child.run(op.Body)
@@ -634,16 +896,16 @@ func (e *executor) forLoop(op *ir.For) error {
 	}
 
 	var items []any
-	switch value := read(values).(type) {
+	switch iterable := read(values).(type) {
 	case []any:
-		items = value
+		items = iterable
 	case []bool:
-		for _, value := range value {
-			items = append(items, value)
+		for _, bit := range iterable {
+			items = append(items, value.Bit(bit))
 		}
 	case *array:
 		// Read bit registers before the loop body can change their cells.
-		for _, item := range value.items {
+		for _, item := range iterable.items {
 			items = append(items, read(item.value))
 		}
 	default:
@@ -672,6 +934,55 @@ func (r register) bits() []bool {
 	return bits
 }
 
+func isBitArray(typ ir.Type) bool {
+	return typ.Kind == "array" && len(typ.Dimensions) == 1 &&
+		typ.Element != nil && typ.Element.Kind == "bit" && typ.Element.Size == nil
+}
+
+// The two views share cells so a mutable parameter can update a register
+// or a slice of it. Ordinary value conversions copy the bits instead.
+func (a *array) bitRegister() register {
+	cells := make([]*bool, len(a.items))
+	for i, item := range a.items {
+		cells[i] = item.value.(register).clbits[0]
+	}
+
+	return register{clbits: cells, array: true}
+}
+
+func (r register) bitType() ir.Type {
+	typ := ir.Type{Kind: "bit"}
+	if r.array {
+		typ.Size = &ir.Literal{Value: int64(len(r.clbits))}
+	}
+
+	return typ
+}
+
+func (r register) bitArray() *array {
+	element := ir.Type{Kind: "bit", Dimensions: []ir.Expr{}}
+	items := make([]*binding, len(r.clbits))
+	for i := range r.clbits {
+		items[i] = &binding{
+			typ: element,
+			value: register{
+				clbits: r.clbits[i : i+1],
+			},
+		}
+	}
+
+	return &array{
+		items: items,
+		typ: ir.Type{
+			Kind:    "array",
+			Element: &element,
+			Dimensions: []ir.Expr{&ir.Literal{
+				Value: int64(len(items)),
+			}},
+		},
+	}
+}
+
 func (e *executor) quantum(expr ir.Expr) (register, error) {
 	value, err := e.expr(expr)
 	if err != nil {
@@ -684,6 +995,19 @@ func (e *executor) quantum(expr ir.Expr) (register, error) {
 	}
 
 	return reg, nil
+}
+
+func uniqueQubits(qubits []q.Qubit) error {
+	seen := make(map[q.Qubit]bool, len(qubits))
+	for _, id := range qubits {
+		if seen[id] {
+			return fmt.Errorf("duplicate qubit %d", id)
+		}
+
+		seen[id] = true
+	}
+
+	return nil
 }
 
 func (e *executor) measure(qubits []q.Qubit) []bool {
@@ -759,14 +1083,18 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 
 		return value.Binary(expr.Operator, left, read(right))
 	case *ir.IndexExpr:
-		val, err := e.expr(expr.Value)
+		var view uintView
+		item, err := e.reference(expr, &view, false)
 		if err != nil {
 			return nil, err
 		}
 
-		item, err := e.index(val, expr.Indices...)
-		if err != nil {
-			return nil, err
+		if view.word != nil {
+			if err := view.refresh(); err != nil {
+				return nil, err
+			}
+
+			return read(item.value), nil
 		}
 
 		return item.value, nil
@@ -787,6 +1115,7 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 				if seen[id] {
 					return nil, fmt.Errorf("duplicate qubit %d in register concatenation", id)
 				}
+
 				seen[id] = true
 				qubits = append(qubits, id)
 			}
@@ -803,12 +1132,20 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 		}
 		return result, err
 	case *ir.CastExpr:
+		if err := e.checkWidth(expr.Type); err != nil {
+			return nil, err
+		}
 		val, err := e.expr(expr.Value)
 		if err != nil {
 			return nil, err
 		}
 
-		return e.cast(val, expr.Type)
+		typ, err := e.resolveType(expr.Type)
+		if err != nil {
+			return nil, err
+		}
+
+		return e.convert(val, typ, true)
 	case *ir.MeasureExpr:
 		if e.collect != nil {
 			return nil, fmt.Errorf("measurement in a gate")
@@ -819,12 +1156,7 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 			return nil, err
 		}
 
-		bits := e.measure(reg.qubits)
-		if !reg.array {
-			return bits[0], nil
-		}
-
-		return bits, nil
+		return e.measureRegister(reg)
 	default:
 		return nil, fmt.Errorf("unsupported expression %T", expr)
 	}
@@ -838,7 +1170,12 @@ func (e *executor) values(exprs []ir.Expr) ([]any, error) {
 			return nil, err
 		}
 
-		values[i] = read(value)
+		// Later expressions may mutate a previously evaluated array or slice.
+		if a, ok := value.(*array); ok {
+			values[i] = newCloner().array(a)
+		} else {
+			values[i] = read(value)
+		}
 	}
 
 	return values, nil
@@ -899,8 +1236,16 @@ func (e *executor) rangeBounds(expr *ir.RangeExpr, length int, indexed bool) (in
 	return start, step, stop, nil
 }
 
-func (e *executor) indices(expr ir.Expr, length int, array bool) ([]int, bool, error) {
-	// Negative range endpoints and array indices count from the end.
+type indexKind int
+
+const (
+	registerIndex indexKind = iota
+	arrayIndex
+	uintIndex
+)
+
+func (e *executor) indices(expr ir.Expr, length int, kind indexKind) ([]int, bool, error) {
+	// Negative range endpoints and array or uint indices count from the end.
 	normalize := func(n int64) int64 {
 		if n < 0 {
 			return n + int64(length)
@@ -923,6 +1268,7 @@ func (e *executor) indices(expr ir.Expr, length int, array bool) ([]int, bool, e
 				return nil, false, fmt.Errorf("range start %d out of range [0:%d]", start, length)
 			}
 		}
+
 		if expr.Stop != nil {
 			stop = normalize(stop)
 			if stop < 0 || stop >= int64(length) {
@@ -940,7 +1286,7 @@ func (e *executor) indices(expr ir.Expr, length int, array bool) ([]int, bool, e
 
 		return indices, true, nil
 	case *ir.SetExpr:
-		if array {
+		if kind == arrayIndex {
 			return nil, false, fmt.Errorf("arrays do not support set indexing")
 		}
 
@@ -956,6 +1302,9 @@ func (e *executor) indices(expr ir.Expr, length int, array bool) ([]int, bool, e
 				return nil, false, err
 			}
 
+			if kind == uintIndex {
+				n = normalize(n)
+			}
 			if n < 0 || n >= int64(length) {
 				return nil, false, fmt.Errorf("index %d out of range [0:%d]", n, length)
 			}
@@ -975,7 +1324,7 @@ func (e *executor) indices(expr ir.Expr, length int, array bool) ([]int, bool, e
 			return nil, false, err
 		}
 
-		if array {
+		if kind != registerIndex {
 			n = normalize(n)
 		}
 		if n < 0 || n >= int64(length) {
@@ -998,7 +1347,7 @@ func (e *executor) indexArray(a *array, exprs []ir.Expr) (*binding, error) {
 			return nil, err
 		}
 
-		indices, multiple, err := e.indices(expr, size, true)
+		indices, multiple, err := e.indices(expr, size, arrayIndex)
 		if err != nil {
 			return nil, err
 		}
@@ -1012,7 +1361,7 @@ func (e *executor) indexArray(a *array, exprs []ir.Expr) (*binding, error) {
 	return a.selectIndices(selections), nil
 }
 
-func (e *executor) index(val any, exprs ...ir.Expr) (*binding, error) {
+func (e *executor) index(val any, kind indexKind, exprs ...ir.Expr) (*binding, error) {
 	if len(exprs) == 0 {
 		return nil, fmt.Errorf("index expression has no indices")
 	}
@@ -1028,11 +1377,16 @@ func (e *executor) index(val any, exprs ...ir.Expr) (*binding, error) {
 	var length int
 	switch val := val.(type) {
 	case register:
+		if val.qubits == nil && !val.array {
+			return nil, fmt.Errorf("cannot index scalar bit")
+		}
+
 		length = len(val.clbits)
 		if val.qubits != nil {
 			if !val.array {
 				return nil, fmt.Errorf("cannot index scalar qubit")
 			}
+
 			length = len(val.qubits)
 		}
 	case []any:
@@ -1043,10 +1397,11 @@ func (e *executor) index(val any, exprs ...ir.Expr) (*binding, error) {
 		return nil, fmt.Errorf("cannot index %T", val)
 	}
 
-	indices, multiple, err := e.indices(exprs[0], length, false)
+	indices, multiple, err := e.indices(exprs[0], length, kind)
 	if err != nil {
 		return nil, err
 	}
+
 	if len(indices) == 0 {
 		return nil, fmt.Errorf("cannot index register with an empty index set")
 	}
@@ -1097,7 +1452,7 @@ func (e *executor) index(val any, exprs ...ir.Expr) (*binding, error) {
 	case []bool:
 		if !multiple {
 			return &binding{
-				value: val[indices[0]],
+				value: value.Bit(val[indices[0]]),
 			}, nil
 		}
 
@@ -1170,14 +1525,47 @@ func (e *executor) resolveType(typ ir.Type) (ir.Type, error) {
 }
 
 func (e *executor) cast(val any, typ ir.Type) (any, error) {
-	val = read(val)
+	return e.convert(val, typ, false)
+}
+
+func (e *executor) convert(val any, typ ir.Type, explicit bool) (any, error) {
+	if phase, ok := val.(*angle.Angle); ok {
+		if phase == nil {
+			return nil, fmt.Errorf("nil angle")
+		}
+
+		if typ.Kind == "angle" {
+			// An input with the declared precision can pass through Cast unchanged.
+			owned := *phase
+			val = &owned
+		}
+	}
+
 	if typ.Kind == "array" {
+		if _, ok := val.(*array); !ok {
+			val = read(val)
+		}
+
 		var values []any
 		switch val := val.(type) {
 		case nil:
 		case []any:
 			values = val
+		case []bool:
+			if !isBitArray(typ) {
+				return nil, fmt.Errorf("expected array, got %T", val)
+			}
+
+			for _, bit := range val {
+				values = append(values, bit)
+			}
 		case *array:
+			if !explicit {
+				if err := checkArrayType(typ, val.typ); err != nil {
+					return nil, err
+				}
+			}
+
 			for _, item := range val.items {
 				values = append(values, item.value)
 			}
@@ -1211,7 +1599,7 @@ func (e *executor) cast(val any, typ ir.Type) (any, error) {
 				item = values[i]
 			}
 
-			value, err := e.cast(item, element)
+			value, err := e.convert(item, element, explicit)
 			if err != nil {
 				return nil, err
 			}
@@ -1232,6 +1620,11 @@ func (e *executor) cast(val any, typ ir.Type) (any, error) {
 		}, nil
 	}
 
+	if _, ok := val.(*angle.Angle); ok && (typ.Kind == "int" || typ.Kind == "uint") {
+		return nil, fmt.Errorf("cannot convert angle to %s", typ.Kind)
+	}
+
+	val = read(val)
 	if typ.Kind == "qubit" {
 		reg, ok := val.(register)
 		if !ok || reg.qubits == nil {
@@ -1262,26 +1655,162 @@ func (e *executor) cast(val any, typ ir.Type) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		width = size
+	}
+
+	if _, ok := val.([]bool); ok && typ.Kind == "float" {
+		return nil, fmt.Errorf("cannot convert bit register to float")
 	}
 
 	return value.CastOperand(val, typ.Kind, width)
 }
 
-func checkMeasurement(expr ir.Expr, val any, array bool) error {
-	if _, ok := expr.(*ir.MeasureExpr); !ok {
-		return nil
+func checkArrayType(dst, src ir.Type) error {
+	if !reflect.DeepEqual(dst.Element, src.Element) {
+		return fmt.Errorf("array element type or width mismatch")
 	}
-	_, vector := val.([]bool)
-	if vector != array {
-		return fmt.Errorf("measurement size mismatch: expected scalar bit for a scalar qubit and bit register for a qubit register")
+
+	if !reflect.DeepEqual(dst.Dimensions, src.Dimensions) {
+		return fmt.Errorf("array assignment size mismatch")
 	}
+
 	return nil
+}
+
+// Normalize nonnegative labels so signed and unsigned values compare equally.
+func switchKey(v any) (any, error) {
+	switch n := value.Unwrap(read(v)).(type) {
+	case int:
+		return switchKey(int64(n))
+	case int64:
+		if n < 0 {
+			return n, nil
+		}
+		return uint(n), nil
+	case uint:
+		return n, nil
+	}
+	return nil, fmt.Errorf("switch requires an integer")
+}
+
+func (e *executor) constantType(t ir.Type) bool {
+	return e.constantExpr(t.Size, t.Rank) && e.constantExpr(t.Dimensions...) && (t.Element == nil || e.constantType(*t.Element))
+}
+
+func (e *executor) constantExpr(exprs ...ir.Expr) bool {
+	for _, expr := range exprs {
+		var ok bool
+		switch x := expr.(type) {
+		case nil, *ir.Literal:
+			continue
+		case *ir.Identifier:
+			sym, found := e.env.get(x.Name)
+			ok = found && sym.compileTime
+		case *ir.UnaryExpr:
+			ok = e.constantExpr(x.Value)
+		case *ir.BinaryExpr:
+			ok = e.constantExpr(x.Left, x.Right)
+		case *ir.CastExpr:
+			ok = e.constantType(x.Type) && e.constantExpr(x.Value)
+		case *ir.IndexExpr:
+			ok = e.constantExpr(x.Value) && e.constantExpr(x.Indices...)
+		case *ir.RangeExpr:
+			ok = e.constantExpr(x.Start, x.Step, x.Stop)
+		case *ir.ArrayExpr:
+			ok = e.constantExpr(x.Values...)
+		case *ir.SetExpr:
+			ok = e.constantExpr(x.Values...)
+		case *ir.CallExpr:
+			_, defined := e.env.get(x.Name)
+			ok = !defined && e.constantExpr(x.Args...)
+		}
+
+		if !ok {
+			return false
+		}
+	}
+
+	return true
+}
+
+// Check the destination before measurement changes the state or consumes randomness.
+func (e *executor) destinationValue(expr ir.Expr, typ ir.Type) (any, error) {
+	m, ok := expr.(*ir.MeasureExpr)
+	if !ok {
+		return e.expr(expr)
+	}
+
+	if e.collect != nil {
+		return nil, fmt.Errorf("measurement in a gate")
+	}
+
+	if typ.Kind != "bit" && !isBitArray(typ) {
+		return nil, fmt.Errorf("measurement requires a bit destination")
+	}
+
+	reg, err := e.quantum(m.Operand)
+	if err != nil {
+		return nil, err
+	}
+
+	size := typ.Size
+	if isBitArray(typ) {
+		size = typ.Dimensions[0]
+	}
+
+	if reg.array != (size != nil) {
+		return nil, fmt.Errorf("measurement size mismatch: expected scalar bit for a scalar qubit and bit register for a qubit register")
+	}
+
+	if size != nil {
+		n, err := e.size(size)
+		if err != nil {
+			return nil, err
+		}
+
+		if n != len(reg.qubits) {
+			return nil, fmt.Errorf("measurement size mismatch: got=%d, want=%d", len(reg.qubits), n)
+		}
+	}
+
+	return e.measureRegister(reg)
+}
+
+func (e *executor) measureRegister(reg register) (any, error) {
+	if err := uniqueQubits(reg.qubits); err != nil {
+		return nil, err
+	}
+
+	bits := e.measure(reg.qubits)
+	if !reg.array {
+		return value.Bit(bits[0]), nil
+	}
+
+	return bits, nil
 }
 
 func (e *executor) declaration(op *ir.Declaration) error {
 	if _, ok := e.env.symbols[op.Name]; ok {
 		return fmt.Errorf("%q redeclared", op.Name)
+	}
+
+	if e.env.outer == nil {
+		if op.Type.Kind == "qubit" && e.state.result.Qubits[op.Name] != nil {
+			return fmt.Errorf("declaration %q conflicts with resolved qubit", op.Name)
+		}
+
+		if op.Type.Kind == "bit" && e.state.resolvedClbits[op.Name] != nil {
+			return fmt.Errorf("declaration %q conflicts with resolved clbit", op.Name)
+		}
+	}
+
+	if op.Constant && (!e.constantExpr(op.Value) || !e.constantType(op.Type)) {
+		return fmt.Errorf("const %q requires a constant expression", op.Name)
+	}
+
+	if op.Type.Kind == "qubit" && !e.constantExpr(op.Type.Size) {
+		return fmt.Errorf("qubit size requires a constant expression")
 	}
 
 	typ, err := e.resolveType(op.Type)
@@ -1326,22 +1855,14 @@ func (e *executor) declaration(op *ir.Declaration) error {
 	var val any
 	if op.Input {
 		input, ok := e.state.inputs[op.Name]
-		if !ok {
+		if !ok || input == nil {
 			return fmt.Errorf("missing input %q", op.Name)
 		}
 
 		val = input
 	} else if op.Value != nil {
-		value, err := e.expr(op.Value)
+		val, err = e.destinationValue(op.Value, typ)
 		if err != nil {
-			return err
-		}
-
-		val = value
-	}
-
-	if typ.Kind == "bit" {
-		if err := checkMeasurement(op.Value, val, typ.Size != nil); err != nil {
 			return err
 		}
 	}
@@ -1356,63 +1877,127 @@ func (e *executor) declaration(op *ir.Declaration) error {
 	}
 
 	return e.env.declare(op.Name, &binding{
-		value:    converted,
-		typ:      typ,
-		constant: op.Constant || op.Input,
+		value:       converted,
+		typ:         typ,
+		constant:    op.Constant || op.Input,
+		compileTime: op.Constant,
 	})
 }
 
-func (e *executor) target(expr ir.Expr) (*binding, error) {
+// Indexed reads and writes to a uint use a temporary register. Nested indices select
+// cells in the same register, so each index expression is evaluated once.
+type uintView struct {
+	word *binding
+	bits register
+}
+
+// Populate the selected cells only after all index expressions have run.
+// They may mutate the underlying word via a mutable array argument.
+func (dst *uintView) refresh() error {
+	current, err := value.Cast(dst.word.value, "bit", len(dst.bits.clbits))
+	if err != nil {
+		return err
+	}
+
+	for i, bit := range current.([]bool) {
+		*dst.bits.clbits[i] = bit
+	}
+
+	return nil
+}
+
+func (e *executor) reference(expr ir.Expr, dst *uintView, write bool) (*binding, error) {
 	switch expr := expr.(type) {
 	case *ir.Identifier:
 		sym, ok := e.env.get(expr.Name)
 		if !ok {
-			return nil, fmt.Errorf("undefined assignment target %q", expr.Name)
+			if write {
+				return nil, fmt.Errorf("undefined assignment target %q", expr.Name)
+			}
+			return nil, fmt.Errorf("undefined identifier %q", expr.Name)
 		}
 
-		if sym.constant {
+		if write && sym.constant {
 			return nil, fmt.Errorf("cannot assign to constant %q", expr.Name)
 		}
 
 		return sym, nil
 	case *ir.IndexExpr:
-		sym, err := e.target(expr.Value)
+		sym, err := e.reference(expr.Value, dst, write)
 		if err != nil {
 			return nil, err
 		}
 
-		return e.index(sym.value, expr.Indices...)
+		if kind, width := value.OperandType(sym.value); kind == "uint" && width > 0 {
+			dst.word = sym
+			dst.bits = classical(make([]bool, width), true)
+			return e.index(dst.bits, uintIndex, expr.Indices...)
+		}
+
+		if dst.word != nil {
+			return e.index(sym.value, uintIndex, expr.Indices...)
+		}
+		return e.index(sym.value, registerIndex, expr.Indices...)
 	default:
-		return nil, fmt.Errorf("invalid assignment target %T", expr)
+		if write {
+			return nil, fmt.Errorf("invalid assignment target %T", expr)
+		}
+
+		val, err := e.expr(expr)
+		if err != nil {
+			return nil, err
+		}
+
+		return &binding{value: val}, nil
 	}
 }
 
 func (e *executor) assignment(op *ir.Assignment) error {
-	target, err := e.target(op.Target)
+	var dst uintView
+	target, err := e.reference(op.Target, &dst, true)
 	if err != nil {
 		return err
 	}
 
-	// Check the destination before evaluating the measurement, which
-	// collapses the quantum state and consumes randomness.
-	if _, ok := op.Value.(*ir.MeasureExpr); ok {
-		if reg, ok := target.value.(register); ok && len(reg.clbits) > 1 {
-			seen := make(map[*bool]int, len(reg.clbits))
-			for i, bit := range reg.clbits {
-				if first, ok := seen[bit]; ok {
+	a, ok := target.value.(*array)
+	bitArray := ok && isBitArray(a.typ)
+	if bitArray {
+		target = &binding{value: a.bitRegister()}
+	}
+
+	typ := target.typ
+	reg, isBit := target.value.(register)
+	if isBit {
+		typ = reg.bitType()
+	}
+
+	if len(reg.clbits) > 1 {
+		seen := make(map[*bool]int, len(reg.clbits))
+		for i, bit := range reg.clbits {
+			if first, ok := seen[bit]; ok {
+				if _, measuring := op.Value.(*ir.MeasureExpr); measuring {
 					return fmt.Errorf("duplicate measurement target at positions %d and %d", first, i)
 				}
-				seen[bit] = i
+
+				return fmt.Errorf("duplicate assignment target at positions %d and %d", first, i)
 			}
+
+			seen[bit] = i
 		}
 	}
 
 	var left any
 	if op.Operator != "=" {
+		if dst.word != nil {
+			if err := dst.refresh(); err != nil {
+				return err
+			}
+		}
+
 		left = read(target.value)
 	}
 
-	val, err := e.expr(op.Value)
+	val, err := e.destinationValue(op.Value, typ)
 	if err != nil {
 		return err
 	}
@@ -1424,13 +2009,29 @@ func (e *executor) assignment(op *ir.Assignment) error {
 		}
 
 		val = updated
-	} else if reg, ok := target.value.(register); ok {
-		if err := checkMeasurement(op.Value, val, reg.array); err != nil {
-			return err
+	}
+
+	if bitArray {
+		val = read(val)
+		if _, ok := val.([]bool); !ok {
+			return fmt.Errorf("expected array, got %T", val)
 		}
 	}
 
-	return e.store(target, val)
+	if dst.word == nil {
+		return e.store(target, val)
+	}
+
+	// Preserve updates to unselected bits made while evaluating the RHS.
+	if err := dst.refresh(); err != nil {
+		return err
+	}
+
+	if err := e.store(target, val); err != nil {
+		return err
+	}
+
+	return e.store(dst.word, dst.bits)
 }
 
 func (e *executor) store(target *binding, val any) error {
@@ -1439,23 +2040,14 @@ func (e *executor) store(target *binding, val any) error {
 			return fmt.Errorf("cannot assign a quantum register")
 		}
 
-		typ := ir.Type{
-			Kind: "bit",
-		}
-		if reg.array {
-			typ.Size = &ir.Literal{
-				Value: int64(len(reg.clbits)),
-			}
-		}
-
-		converted, err := e.cast(val, typ)
+		converted, err := e.cast(val, reg.bitType())
 		if err != nil {
 			return err
 		}
 
 		bits, ok := converted.([]bool)
 		if !ok {
-			bits = []bool{converted.(bool)}
+			bits = []bool{value.Unwrap(converted).(bool)}
 		}
 
 		for i, bit := range bits {
@@ -1467,8 +2059,12 @@ func (e *executor) store(target *binding, val any) error {
 
 	if dst, ok := target.value.(*array); ok {
 		var src []any
-		switch val := read(val).(type) {
+		switch val := val.(type) {
 		case *array:
+			if err := checkArrayType(dst.typ, val.typ); err != nil {
+				return err
+			}
+
 			for _, item := range val.items {
 				src = append(src, item.value)
 			}
@@ -1535,13 +2131,23 @@ func (e *executor) call(expr *ir.CallExpr) (any, error) {
 
 			// Classical register parameters are passed by value; arrays and
 			// quantum registers retain their references.
-			args[i] = read(val)
+			if def.function.Params[i].Type.Kind == "array" {
+				if reg, ok := val.(register); ok && reg.qubits == nil && reg.array {
+					val = reg.bitArray()
+				}
+
+				args[i] = val
+			} else {
+				args[i] = read(val)
+			}
 		}
 
 		child := *e
 		child.env = newScope(def.env)
+		child.inGateFunction = e.collect != nil
 		child.calls++
 		seen := make(map[q.Qubit]bool)
+		mutable := make(map[any]bool)
 		for i, param := range def.function.Params {
 			typ, err := child.resolveType(param.Type)
 			if err != nil {
@@ -1563,6 +2169,10 @@ func (e *executor) call(expr *ir.CallExpr) (any, error) {
 					return nil, err
 				}
 
+				if !typ.ReadOnly && !arr.claim(mutable) {
+					return nil, fmt.Errorf("overlapping mutable array argument %q", param.Name)
+				}
+
 				val = arr
 			} else {
 				converted, err := child.cast(args[i], typ)
@@ -1579,6 +2189,7 @@ func (e *executor) call(expr *ir.CallExpr) (any, error) {
 						seen[id] = true
 					}
 				}
+
 				if typ.Kind == "bit" {
 					val = classical(converted, typ.Size != nil)
 				}
@@ -1592,10 +2203,10 @@ func (e *executor) call(expr *ir.CallExpr) (any, error) {
 		}
 
 		// Resolve the signature before local declarations can shadow its constants.
-		var returnType ir.Type
+		child.returnType = ir.Type{}
 		if def.function.ReturnType != nil {
 			var err error
-			returnType, err = child.resolveType(*def.function.ReturnType)
+			child.returnType, err = child.resolveType(*def.function.ReturnType)
 			if err != nil {
 				return nil, err
 			}
@@ -1615,7 +2226,7 @@ func (e *executor) call(expr *ir.CallExpr) (any, error) {
 				return nil, fmt.Errorf("missing return value")
 			}
 
-			return child.cast(ret.value, returnType)
+			return child.cast(ret.value, child.returnType)
 		}
 
 		if err != nil {
@@ -1634,7 +2245,43 @@ func (e *executor) call(expr *ir.CallExpr) (any, error) {
 		return nil, err
 	}
 
+	for _, arg := range args {
+		switch read(arg).(type) {
+		case value.Bit, []bool:
+			return nil, fmt.Errorf("bit register is not a numeric argument")
+		}
+	}
+
 	return value.Builtin(expr.Name, args...)
+}
+
+// Array views share leaf bindings. Register views wrap the same bits
+// in new bindings, so compare their underlying cells instead.
+func (a *array) claim(seen map[any]bool) bool {
+	for _, item := range a.items {
+		switch v := item.value.(type) {
+		case *array:
+			if !v.claim(seen) {
+				return false
+			}
+		case register:
+			for _, bit := range v.clbits {
+				if seen[bit] {
+					return false
+				}
+
+				seen[bit] = true
+			}
+		default:
+			if seen[item] {
+				return false
+			}
+
+			seen[item] = true
+		}
+	}
+
+	return true
 }
 
 func (e *executor) arrayArgument(arr *array, typ ir.Type) error {
@@ -1832,6 +2479,7 @@ func (e *executor) namedGate(name string, params []float64, targets []q.Qubit) (
 	child := *e
 	child.env = newScope(def.env)
 	child.collect = &body
+	child.gateTargets = targets
 	child.calls++
 	for i, name := range def.gate.Params {
 		child.env.symbols[name] = &binding{
@@ -1886,6 +2534,7 @@ func (e *executor) resolvedGate(op *ir.Gate, mapping []q.Qubit) (*unitary, error
 		plan = &unitary{
 			repeat: 1,
 		}
+
 		for _, operation := range op.Body {
 			switch operation.(type) {
 			case *ir.Barrier, *ir.Nop:
@@ -2024,16 +2673,20 @@ func (e *executor) readOnly(expr ir.Expr) bool {
 	}
 }
 
-func read(value any) any {
-	if reg, ok := value.(register); ok && reg.qubits == nil {
+func read(v any) any {
+	if a, ok := v.(*array); ok && isBitArray(a.typ) {
+		return a.bitRegister().bits()
+	}
+
+	if reg, ok := v.(register); ok && reg.qubits == nil {
 		if !reg.array {
-			return *reg.clbits[0]
+			return value.Bit(*reg.clbits[0])
 		}
 
 		return reg.bits()
 	}
 
-	return value
+	return v
 }
 
 func snapshot(v any) any {
@@ -2054,6 +2707,11 @@ func snapshot(v any) any {
 }
 
 func number(val any) (float64, error) {
+	switch read(val).(type) {
+	case value.Bit, []bool:
+		return 0, fmt.Errorf("bit register is not a numeric argument")
+	}
+
 	return value.Number(read(val))
 }
 
@@ -2068,7 +2726,7 @@ func boolean(val any) (bool, error) {
 func classical(val any, multiple bool) register {
 	bits, ok := val.([]bool)
 	if !ok {
-		bits = []bool{val.(bool)}
+		bits = []bool{value.Unwrap(val).(bool)}
 	}
 
 	clbits := make([]*bool, len(bits))

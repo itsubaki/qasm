@@ -136,6 +136,48 @@ func TestExecute(t *testing.T) {
 		want want
 	}{
 		{
+			name: "unsignedCompoundEvaluatesIndexOnce",
+			text: `
+				def selectBit(mutable array[uint[4],2] a) -> int {
+					a[0] = 15;
+					a[1] += 1;
+					return 0;
+				}
+				def update(mutable array[uint[4],2] a) -> bit {
+					a[0] = 9;
+					return true;
+				}
+				array[uint[4],2] a;
+				a[0][selectBit(a)] ^= update(a);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"a": []any{
+						uint(1),
+						uint(1),
+					},
+				},
+			},
+		},
+		{
+			name: "bitArrayExplicitRegister",
+			text: `array[bit,2] result; result = bit[2](uint[2](2));`,
+			want: want{
+				Variables: map[string]any{
+					"result": []any{true, false},
+				},
+			},
+		},
+		{
+			name: "explicitArrayInitializer",
+			text: `array[float,2] a = {1.9,2.1}; array[int,2] result = array[int,2](a);`,
+			want: want{
+				Variables: map[string]any{
+					"result": []any{int64(1), int64(2)},
+				},
+			},
+		},
+		{
 			name: "feedback",
 			text: `include "stdgates.inc"; qubit q; x q;
 				bit m = measure q; int count = 0;
@@ -342,6 +384,120 @@ func TestExecute(t *testing.T) {
 						},
 					},
 					"result": int64(12),
+				},
+			},
+		},
+		{
+			name: "loop assignments affect only the current iteration",
+			text: `
+				int total;
+				for int i in [1:3] { i += 1; total += i; }
+				array[int,2] a = {2,3};
+				for int j in a { j *= 2; total += j; }
+				bit[2] bits = "10";
+				for bit b in bits { b = ~b; total += int(b); }
+			`,
+			want: want{
+				Variables: map[string]any{
+					"total": int64(20),
+					"a":     []any{int64(2), int64(3)},
+				},
+				Clbits: map[string][]bool{
+					"bits": {true, false},
+				},
+			},
+		},
+		{
+			name: "loop bit vector is a writable copy",
+			text: `
+				array[bit[2],2] a = {"10","01"};
+				int total;
+				for bit[2] b in a { b[0] = 1; total += int(b); }
+			`,
+			want: want{
+				Variables: map[string]any{
+					"total": int64(5),
+					"a": []any{
+						[]bool{true, false},
+						[]bool{false, true},
+					},
+				},
+			},
+		},
+		{
+			name: "measure into bit array and copy to register",
+			text: `
+				qubit[2] q;
+				U(pi,0,pi) q[0];
+				array[bit,2] a = measure q;
+				bit[2] b = a;
+				reset q;
+				a = measure q;
+			`,
+			want: want{
+				Variables: map[string]any{
+					"a": []any{false, false},
+				},
+				Clbits: map[string][]bool{
+					"b": {true, false},
+				},
+			},
+		},
+		{
+			name: "bit array and register assignments copy cells",
+			text: `
+				bit[3] b = "101";
+				array[bit,3] a = b;
+				b = "010";
+				a[1:2] = b[0:1];
+				b = a;
+				a[0] = 0;
+			`,
+			want: want{
+				Variables: map[string]any{
+					"a": []any{false, false, true},
+				},
+				Clbits: map[string][]bool{
+					"b": {true, false, true},
+				},
+			},
+		},
+		{
+			name: "mutable array views share register cells and bit parameters copy",
+			text: `
+				def setFirst(mutable array[bit,#dim=1] v) { v[0] = 1; }
+				def first(readonly array[bit,2] v) -> bit { return v[0]; }
+				def clear(bit[2] v) { v[0] = 0; }
+				bit[3] b = "000";
+				setFirst(b[1:2]);
+				bit seen = first(b[1:2]);
+				array[bit,2] a = b[1:2];
+				clear(a);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"a": []any{true, false},
+				},
+				Clbits: map[string][]bool{
+					"b":    {false, true, false},
+					"seen": {true},
+				},
+			},
+		},
+		{
+			name: "bit array argument is copied before later mutation",
+			text: `
+				def change(mutable array[bit,2] v) -> bit { v[0] = 0; return 1; }
+				def take(bit[2] v, bit flag) -> bit[2] { return v; }
+				array[bit,2] a = {true,false};
+				bit[2] b = take(a,change(a));
+			`,
+			want: want{
+				Variables: map[string]any{
+					"a": []any{false, false},
+				},
+				Clbits: map[string][]bool{
+					"b": {true, false},
 				},
 			},
 		},
@@ -855,6 +1011,98 @@ func TestExecute(t *testing.T) {
 			},
 		},
 		{
+			name: "array cast evaluates its dimension once",
+			text: `
+				def size(mutable array[int,1] count) -> int {
+					count[0] += 1;
+					return count[0];
+				}
+				array[int,1] calls = {1};
+				array[int,2] a = {3,4};
+				int last = array[int,size(calls)](a)[-1];
+			`,
+			want: want{
+				Variables: map[string]any{
+					"calls": []any{int64(2)},
+					"last":  int64(4),
+				},
+			},
+		},
+
+		{
+			name: "array literal captures a slice before later mutation",
+			text: `
+				def mutate(mutable array[int,2] v) -> int {
+					v[0] = 9;
+					return 2;
+				}
+				array[int,2] v = {3,4};
+				array[int,2,2] a = {v[:], {mutate(v),0}};
+			`,
+			want: want{
+				Variables: map[string]any{
+					"v": []any{int64(9), int64(4)},
+					"a": []any{
+						[]any{int64(3), int64(4)},
+						[]any{int64(2), int64(0)},
+					},
+				},
+			},
+		},
+		{
+			name: "array literal captures bit cells before later mutation",
+			text: `
+				def change(mutable array[bit,2] v) -> bit {
+					v[0] = 0;
+					return 1;
+				}
+				array[bit,2] v = {true,false};
+				array[bit,2,2] a = {v, {change(v),true}};
+			`,
+			want: want{
+				Variables: map[string]any{
+					"a": []any{
+						[]any{true, false},
+						[]any{true, true},
+					},
+				},
+			},
+		},
+		{
+			name: "explicit array cast before assignment",
+			text: `
+				array[int,1,2] a;
+				array[float,1,2] b = {{1.7,2.9}};
+				a = array[int,1,2](b);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"a": []any{
+						[]any{int64(1), int64(2)},
+					},
+				},
+			},
+		},
+		{
+			name: "angle division retains the quotient type and width",
+			text: `
+				angle[4] a = 7*pi/8;
+				angle[4] b = pi/4;
+				uint[4] d = 2;
+				bit[4] ratio = bit[4](a / b);
+				bit[4] half = bit[4](a / d);
+				a /= d;
+				bit[4] updated = bit[4](a);
+			`,
+			want: want{
+				Clbits: map[string][]bool{
+					"ratio":   {false, false, true, true},
+					"half":    {false, false, true, true},
+					"updated": {false, false, true, true},
+				},
+			},
+		},
+		{
 			name: "empty return",
 			text: `
 				array[int, 1] state;
@@ -906,6 +1154,141 @@ func TestExecute_clbits(t *testing.T) {
 		want string
 	}{
 		{
+			name: "qubitParameterSize",
+			text: `def f(int n, qubit[n] a){U(pi,0,0) a[1];} qubit[2] q; f(2,q); bit b=measure q[1];`,
+			want: "1",
+		},
+		{
+			name: "uintNegativeRangeMatchesIndex",
+			text: `uint[4] v=5; bit[1] b=v[-1:-1] & v[-1];`,
+			want: "1",
+		},
+		{
+			name: "scalarBitOrder",
+			text: `bit low=false; bit high=true; bit b=low<high;`,
+			want: "1",
+		},
+		{
+			name: "emptyCaseSkipsDefault",
+			text: `bit b; switch(1){case 1 {} default {b=true;}}`,
+			want: "0",
+		},
+		{
+			name: "uintSingleBitCompound",
+			text: `uint[4] v=5; v[0]^="1"; bit[4] b=v;`,
+			want: "1101",
+		},
+		{
+			name: "uintSingleBitAnd",
+			text: `uint[4] v=5; bit[1] b=v[1] & "1";`,
+			want: "1",
+		},
+		{
+			name: "uintSingleBitOr",
+			text: `uint[4] v=5; bit[1] b="0" | v[1];`,
+			want: "1",
+		},
+		{
+			name: "negativeUintIndex",
+			text: `uint[4] v=5; bit b=v[-1];`,
+			want: "1",
+		},
+		{
+			name: "negativeUintAssignment",
+			text: `uint[4] v=5; v[-4]=true; v[-1]^=true; bit[4] b=v;`,
+			want: "1100",
+		},
+		{
+			name: "negativeUintSet",
+			text: `uint[4] v=5; bit[2] b=v[{-1,-2}];`,
+			want: "10",
+		},
+		{
+			name: "constantWidthAndControl",
+			text: `const int n=2; bit[n-1] b; qubit[2] q; negctrl(n-1) @ U(pi,0,0) q[0],q[1]; b[0]=measure q[1];`,
+			want: "1",
+		},
+		{
+			name: "localConstantCase",
+			text: `bit b; if(true){const int n=2; switch(3){case n+1 {b=true;}}}`,
+			want: "1",
+		},
+		{
+			name: "unsignedReadAfterIndexMutation",
+			text: `
+				def change(mutable array[uint[4],1] v) -> int {
+					v[0] = 15;
+					return 0;
+				}
+				array[uint[4],1] a;
+				bit b = a[0][change(a)];
+			`,
+			want: "1",
+		},
+		{
+			name: "unsignedCompoundAfterIndexMutation",
+			text: `
+				def change(mutable array[uint[4],1] v) -> int {
+					v[0] = 15;
+					return 0;
+				}
+				array[uint[4],1] a;
+				a[0][change(a)] ^= true;
+				bit[4] b = bit[4](a[0]);
+			`,
+			want: "0111",
+		},
+		{
+			name: "unsignedNestedReadAfterIndexMutation",
+			text: `
+				def change(mutable array[uint[4],1] v) -> int {
+					v[0] = 15;
+					return 0;
+				}
+				array[uint[4],1] a;
+				bit b = a[0][1:3][change(a)];
+			`,
+			want: "1",
+		},
+		{
+			name: "unsignedNestedCompoundAfterIndexMutation",
+			text: `
+				def change(mutable array[uint[4],1] v) -> int {
+					v[0] = 15;
+					return 0;
+				}
+				array[uint[4],1] a;
+				a[0][1:3][change(a)] ^= true;
+				bit[4] b = bit[4](a[0]);
+			`,
+			want: "1011",
+		},
+		{
+			name: "unsizedAngleRatioIsUnsigned",
+			text: `angle a = 7*pi/8; angle b0 = pi/4; bit[4] b = bit[4](uint[4](a / b0));`,
+			want: "0011",
+		},
+		{
+			name: "scalarBitAngleRoundTrip",
+			text: `bit v = true; bit[1] b = bit[1](angle[1](v));`,
+			want: "1",
+		},
+		{
+			name: "scalarBitAngleFromFunction",
+			text: `def f() -> bit { return true; } bit[1] b = bit[1](angle[1](f()));`,
+			want: "1",
+		},
+		{
+			name: "scalarBitAngleFromCast",
+			text: `bit[1] b = bit[1](angle[1](bit(true)));`,
+			want: "1",
+		},
+		{
+			name: "scalarBitAngleFromIndex",
+			text: `bit[2] v = "10"; bit[1] b = bit[1](angle[1](v[0]));`,
+			want: "1",
+		},
+		{
 			name: "reorderedMeasurementTargets",
 			text: `qubit[2] q; U(pi, 0, pi) q[0]; bit[2] b; b[{1, 0}] = measure q;`,
 			want: "01",
@@ -954,6 +1337,53 @@ func TestExecute_clbits(t *testing.T) {
 			name: "rightShiftAngle",
 			text: `angle[4] a = 9*(pi/8); bit[4] b = bit[4](a >> 2);`,
 			want: "0010",
+		},
+		{
+			name: "unsignedRegisterOrder",
+			text: `const uint[8] v = 166; const bit[4] b = v[0:3];`,
+			want: "1010",
+		},
+		{
+			name: "unsignedBitSelection",
+			text: `uint[4] v = 10; bit b = v[0];`,
+			want: "1",
+		},
+		{
+			name: "unsignedExpressionSelection",
+			text: `uint[4] v = 10; bit[3] b = (~v)[{3,0,1}];`,
+			want: "101",
+		},
+		{
+			name: "unsignedIndexedWrites",
+			text: `uint[4] v = 0; v[0] = 1; v[1:3] = "110"; v[1:3][1] ^= true; bit[4] b = bit[4](v);`,
+			want: "1100",
+		},
+		{
+			name: "unsignedWritePreservesOtherBitsChangedByRHS",
+			text: `
+				def change(mutable array[uint[4],1] a) -> bit { a[0] = 1; return 1; }
+				array[uint[4],1] a;
+				a[0][0] = change(a);
+				bit[4] b = bit[4](a[0]);
+			`,
+			want: "1001",
+		},
+		{
+			name: "angleBitwiseCompound",
+			text: `
+				angle[4] a = angle[4]("1010");
+				angle[4] mask = angle[4]("1100");
+				a &= mask;
+				a |= angle[4]("0011");
+				a ^= mask;
+				bit[4] b = bit[4](~a);
+			`,
+			want: "1000",
+		},
+		{
+			name: "negateUnsignedWithinWidth",
+			text: `uint[4] v = 3; bit[4] b = bit[4](-v);`,
+			want: "1101",
 		},
 		{
 			name: "castBoolToBitRegister",
@@ -1606,6 +2036,42 @@ func TestExecute_resolved(t *testing.T) {
 		want    want
 	}{
 		{
+			name: "resolvedGateUsesLocalTarget",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "q",
+						Type: ir.Type{
+							Kind: "qubit",
+							Size: &ir.Literal{Value: int64(2)},
+						},
+					},
+					&ir.GateDefinition{
+						Name:   "flip",
+						Qubits: []string{"t"},
+						Body: []ir.Op{
+							&ir.Gate{
+								Name:   "x",
+								Qubits: []ir.Qubit{0},
+							},
+						},
+					},
+					&ir.GateCall{
+						Name: "flip",
+						Operands: []ir.Expr{
+							&ir.IndexExpr{
+								Value:   &ir.Identifier{Name: "q"},
+								Indices: []ir.Expr{&ir.Literal{Value: int64(1)}},
+							},
+						},
+					},
+				},
+			},
+			want: want{
+				Amplitudes: []complex128{0, 1, 0, 0},
+			},
+		},
+		{
 			name: "measurement and reset",
 			circuit: &ir.Circuit{
 				Qubits: []ir.Wire{
@@ -1649,6 +2115,28 @@ func TestExecute_resolved(t *testing.T) {
 					"m": {
 						true,
 					},
+				},
+			},
+		},
+		{
+			name: "resolved cu includes U phase and gamma",
+			circuit: &ir.Circuit{
+				Qubits: make([]ir.Wire, 2),
+				Ops: []ir.Op{
+					&ir.Gate{
+						Name:   "h",
+						Qubits: []ir.Qubit{0},
+					},
+					&ir.Gate{
+						Name:   "cu",
+						Params: []float64{math.Pi, 0, 0, math.Pi / 2},
+						Qubits: []ir.Qubit{0, 1},
+					},
+				},
+			},
+			want: want{
+				Amplitudes: []complex128{
+					1 / math.Sqrt2, 0, 0, -1 / math.Sqrt2,
 				},
 			},
 		},
@@ -1896,26 +2384,51 @@ func TestExecute_hardwareQubits(t *testing.T) {
 	}
 }
 
-func TestExecute_duplicateMeasurementTarget(t *testing.T) {
+func TestExecute_invalidMeasurement(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
+		want string
 	}{
+		{
+			name: "registerWidth",
+			text: `bit[3] c = measure q;`,
+			want: "measurement size mismatch",
+		},
+		{
+			name: "scalarTarget",
+			text: `bit c; c = measure q;`,
+			want: "measurement size mismatch",
+		},
+		{
+			name: "numericReturn",
+			text: `def f(qubit a) -> int { return measure a; } int n = f(q[0]);`,
+			want: "bit destination",
+		},
+		{
+			name: "duplicateSource",
+			text: `b = measure q[{0,0}];`,
+			want: "duplicate qubit",
+		},
 		{
 			name: "assignment",
 			text: `b[{0, 0}] = measure q;`,
+			want: "duplicate measurement target",
 		},
 		{
 			name: "arrow",
 			text: `measure q -> b[{1, 1}];`,
+			want: "duplicate measurement target",
 		},
 		{
 			name: "compoundAssignment",
 			text: `b[{0, 0}] ^= measure q;`,
+			want: "duplicate measurement target",
 		},
 		{
 			name: "nestedSlice",
 			text: `b[0:1][{1, 1}] = measure q;`,
+			want: "duplicate measurement target",
 		},
 	}
 
@@ -1932,8 +2445,8 @@ func TestExecute_duplicateMeasurementTarget(t *testing.T) {
 			calls++
 			return 0.5
 		}))
-		if err == nil || !strings.Contains(err.Error(), "duplicate measurement target") {
-			t.Errorf("%s: Execute(%q) error = %v, want duplicate measurement target", c.name, text, err)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: Execute(%q) error = %v, want containing %q", c.name, text, err, c.want)
 		}
 
 		if calls != 0 {
@@ -1948,6 +2461,421 @@ func TestExecute_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "variableReturnWidth",
+			text: `def f(int n) -> int[n] {return 1;}`,
+			want: "constant expression",
+		},
+		{
+			name: "variableLoopWidth",
+			text: `int n=4; for int[n] i in [0:1] {}`,
+			want: "constant expression",
+		},
+		{
+			name: "variableArrayElementWidth",
+			text: `int n=4; array[int[n],2] a;`,
+			want: "constant expression",
+		},
+		{
+			name: "unreachableVariableControl",
+			text: `int n=1; qubit[2] q; if(false){ctrl(n) @ U(0,0,0) q[0],q[1];}`,
+			want: "constant expression",
+		},
+		{
+			name: "unreachableBoolSubject",
+			text: `def f(int n){switch(n>0){case 1 {}}}`,
+			want: "requires an integer",
+		},
+		{
+			name: "nestedDuplicateCase",
+			text: `switch(0){case 0 {} default {switch(1){case 2,2 {}}}}`,
+			want: "duplicate switch case",
+		},
+		{
+			name: "boolLess",
+			text: `bool result = false < true;`,
+			want: "unexpected",
+		},
+		{
+			name: "boolLessEqual",
+			text: `bool result = false <= true;`,
+			want: "unexpected",
+		},
+		{
+			name: "boolGreater",
+			text: `bool result = false > true;`,
+			want: "unexpected",
+		},
+		{
+			name: "boolGreaterEqual",
+			text: `bool result = false >= true;`,
+			want: "unexpected",
+		},
+		{
+			name: "uintDividedByAngle",
+			text: `uint[4] n=2; n / angle[4](pi);`,
+			want: "cannot divide",
+		},
+		{
+			name: "intDividedByAngle",
+			text: `2 / angle[4](pi);`,
+			want: "cannot divide",
+		},
+		{
+			name: "scalarBitFloatCast",
+			text: `bit b; float f=float(b);`,
+			want: "to float",
+		},
+		{
+			name: "scalarBitBuiltin",
+			text: `bit b; float f=sin(b);`,
+			want: "numeric argument",
+		},
+		{
+			name: "scalarBitGate",
+			text: `bit b; qubit q; U(b,0,0) q;`,
+			want: "numeric argument",
+		},
+		{
+			name: "scalarBitGatePower",
+			text: `bit b; qubit q; pow(b) @ U(0,0,0) q;`,
+			want: "numeric argument",
+		},
+		{
+			name: "vectorBase",
+			text: `"10" ** 2;`,
+			want: "exponentiation",
+		},
+		{
+			name: "vectorExponent",
+			text: `2 ** "10";`,
+			want: "exponentiation",
+		},
+		{
+			name: "scalarBitPower",
+			text: `bit b; b ** -1;`,
+			want: "exponentiation",
+		},
+		{
+			name: "anglePower",
+			text: `angle[4](pi) ** 2;`,
+			want: "exponentiation",
+		},
+		{
+			name: "intVariableWidth",
+			text: `uint n=32; int[n] a;`,
+			want: "constant expression",
+		},
+		{
+			name: "uintVariableWidth",
+			text: `uint n=32; uint[n] a;`,
+			want: "constant expression",
+		},
+		{
+			name: "floatVariableWidth",
+			text: `uint n=32; float[n] a;`,
+			want: "constant expression",
+		},
+		{
+			name: "bitVariableWidth",
+			text: `uint n=32; bit[n] a;`,
+			want: "constant expression",
+		},
+		{
+			name: "angleVariableWidth",
+			text: `uint n=32; angle[n] a;`,
+			want: "constant expression",
+		},
+		{
+			name: "variableCastWidth",
+			text: `int n=4; int a=int[n](1);`,
+			want: "constant expression",
+		},
+		{
+			name: "arrayCastElementWidth",
+			text: `def width() -> int { return 2; } array[int,2] a={1,3}; int last=array[int[width()],2](a)[1];`,
+			want: "constant expression",
+		},
+		{
+			name: "arrayElementWidthEnd",
+			text: `def stop() -> int { end; } array[int[stop()],1] a;`,
+			want: "constant expression",
+		},
+		{
+			name: "parameterWidth",
+			text: `def f(int n, int[n] a) {} f(4,1);`,
+			want: "constant expression",
+		},
+		{
+			name: "variableControl",
+			text: `int n=1; qubit[2] q; ctrl(n) @ U(0,0,0) q[0],q[1];`,
+			want: "constant expression",
+		},
+		{
+			name: "variableNegativeControl",
+			text: `int n=1; qubit[2] q; negctrl(n) @ U(0,0,0) q[0],q[1];`,
+			want: "constant expression",
+		},
+		{
+			name: "controlCountEnd",
+			text: `def stop() -> int { end; } qubit q; ctrl(stop()) @ U(0,0,0) q;`,
+			want: "constant expression",
+		},
+		{
+			name: "negativeUintIndexOutOfRange",
+			text: `uint[4] n=5; n[-5]=true;`,
+			want: "out of range",
+		},
+		{
+			name: "unreachableDuplicateCase",
+			text: `if(false){switch(1){case 1 {} case uint(1) {}}}`,
+			want: "duplicate switch case",
+		},
+		{
+			name: "uncalledVariableCase",
+			text: `def f(int n){switch(n){case n {}}}`,
+			want: "constant expression",
+		},
+		{
+			name: "unreachableDefaultOnly",
+			text: `while(false){switch(1){default {}}}`,
+			want: "at least one case",
+		},
+		{
+			name: "unreachableFloatLabel",
+			text: `if(false){switch(1){case 1.5 {}}}`,
+			want: "requires an integer",
+		},
+		{
+			name: "unreachableFloatSubject",
+			text: `def f(float n){switch(n){case 1 {}}}`,
+			want: "requires an integer",
+		},
+		{
+			name: "endBeforeDuplicateCase",
+			text: `def stop() -> int { end; } switch(stop()){case 1 {} case 1 {}}`,
+			want: "duplicate switch case",
+		},
+		{
+			name: "shadowedCaseConstant",
+			text: `const int n=1; if(false){int n=2; switch(1){case n {}}}`,
+			want: "constant expression",
+		},
+		{
+			name: "bitArrayIntegerInitializer",
+			text: `array[bit,2] a = uint[2](2);`,
+			want: "expected array",
+		},
+		{
+			name: "bitArrayIntegerAssignment",
+			text: `array[bit,2] a; a = uint[2](2);`,
+			want: "expected array",
+		},
+		{
+			name: "bitArrayIntegerSliceAssignment",
+			text: `array[bit,3] a; a[0:1] = uint[2](2);`,
+			want: "expected array",
+		},
+		{
+			name: "arrayInitializerElementType",
+			text: `array[float,2] a = {1.9,2.1}; array[int,2] b = a;`,
+			want: "array element type",
+		},
+		{
+			name: "arrayInitializerElementWidth",
+			text: `array[int[4],2] a; array[int[8],2] b = a;`,
+			want: "width mismatch",
+		},
+		{
+			name: "nestedArrayInitializerType",
+			text: `array[float,2] a = {1.9,2.1}; array[int,1,2] b = {a};`,
+			want: "array element type",
+		},
+		{
+			name: "arrayInitializerSliceType",
+			text: `array[float,2,2] a; array[int,2] b = a[0];`,
+			want: "array element type",
+		},
+		{
+			name: "unsizedAngleSumToInteger",
+			text: `angle a = pi; int n = int(a+a);`,
+			want: "cannot convert angle",
+		},
+		{
+			name: "unsizedAngleProductToInteger",
+			text: `angle a = pi; int n = int(a*2);`,
+			want: "cannot convert angle",
+		},
+		{
+			name: "unsizedAngleDivisionToInteger",
+			text: `angle a = pi; int n = int(a/uint(2));`,
+			want: "cannot convert angle",
+		},
+		{
+			name: "unsizedAngleIntegerArgument",
+			text: `def f(int a) -> int { return a; } angle a = pi; int n = f(a);`,
+			want: "cannot convert angle",
+		},
+		{
+			name: "unsizedAngleIntegerReturn",
+			text: `def f(angle a) -> int { return a; } int n = f(pi);`,
+			want: "cannot convert angle",
+		},
+		{
+			name: "unsizedAngleIntegerElement",
+			text: `angle a = pi; array[int,1] v = {a};`,
+			want: "cannot convert angle",
+		},
+		{
+			name: "scalarBitAngleWidthMismatch",
+			text: `bit b = true; angle[2] a = angle[2](b);`,
+			want: "width mismatch",
+		},
+		{
+			name: "measurementIntInitializer",
+			text: `qubit q; int n = measure q;`,
+			want: "bit destination",
+		},
+		{
+			name: "measurementFloatAssignment",
+			text: `qubit q; float n; n = measure q;`,
+			want: "bit destination",
+		},
+		{
+			name: "measurementRegisterReturn",
+			text: `def f(qubit a) -> bit[1] { return measure a; } qubit q; bit[1] b = f(q);`,
+			want: "measurement size mismatch",
+		},
+		{
+			name: "measurementScalarReturn",
+			text: `def f(qubit[1] a) -> bit { return measure a; } qubit[1] q; bit b = f(q);`,
+			want: "measurement size mismatch",
+		},
+		{
+			name: "mutableArrayAlias",
+			text: `def f(mutable array[int,2] x, mutable array[int,2] y) {} array[int,2] a; f(a,a);`,
+			want: "overlapping mutable",
+		},
+		{
+			name: "mutableSlicesOverlap",
+			text: `def f(mutable array[int,2] x, mutable array[int,2] y) {} array[int,3] a; f(a[0:1],a[1:2]);`,
+			want: "overlapping mutable",
+		},
+		{
+			name: "mutableBitSlicesOverlap",
+			text: `def f(mutable array[bit,2] x, mutable array[bit,2] y) {} bit[3] a; f(a[0:1],a[1:2]);`,
+			want: "overlapping mutable",
+		},
+		{
+			name: "unsizedAngleToInteger",
+			text: `angle a = pi; int n = int(-a);`,
+			want: "cannot convert angle",
+		},
+		{
+			name: "angleToInteger",
+			text: `angle[4] a = pi; int n = int(a);`,
+			want: "cannot convert angle",
+		},
+		{
+			name: "bitStringToFloat",
+			text: `float f = float("10");`,
+			want: "cannot convert bit",
+		},
+		{
+			name: "bitStringMathArgument",
+			text: `float f = sin("10");`,
+			want: "numeric argument",
+		},
+		{
+			name: "bitStringGateArgument",
+			text: `include "stdgates.inc"; qubit q; rx("10") q;`,
+			want: "numeric argument",
+		},
+		{
+			name: "bitStringGatePower",
+			text: `include "stdgates.inc"; qubit q; pow("10") @ x q;`,
+			want: "numeric argument",
+		},
+		{
+			name: "mutableConstantOperand",
+			text: `int n = 1; const int m = 2*n;`,
+			want: "constant expression",
+		},
+		{
+			name: "functionConstantOperand",
+			text: `def f() -> int { end; return 1; } const int m = f();`,
+			want: "constant expression",
+		},
+		{
+			name: "measurementConstantOperand",
+			text: `qubit q; const bit b = measure q;`,
+			want: "constant expression",
+		},
+		{
+			name: "variableQubitSize",
+			text: `int n = 1; n = 2; qubit[n] q;`,
+			want: "constant expression",
+		},
+		{
+			name: "functionQubitSize",
+			text: `def f() -> int { end; return 1; } qubit[f()] q;`,
+			want: "constant expression",
+		},
+		{
+			name: "duplicateResetOperand",
+			text: `qubit[2] q; reset q[{0,0}];`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "duplicateBarrierOperand",
+			text: `qubit[2] q; barrier q, q[0];`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "duplicateBitAssignment",
+			text: `bit[2] b; b[{0,0}] = "10";`,
+			want: "duplicate assignment",
+		},
+		{
+			name: "scalarBitIndex",
+			text: `bit b; bit c = b[0];`,
+			want: "cannot index scalar bit",
+		},
+		{
+			name: "nestedScalarBitIndex",
+			text: `bit[2] b; bit c = b[0][0];`,
+			want: "cannot index scalar bit",
+		},
+		{
+			name: "switchFloat",
+			text: `switch (1.0) { case 1 {} }`,
+			want: "integer",
+		},
+		{
+			name: "switchFloatLabel",
+			text: `switch (1) { case 1.0 {} }`,
+			want: "integer",
+		},
+		{
+			name: "switchFunctionLabel",
+			text: `def f() -> int { end; return 1; } switch (1) { case f() {} }`,
+			want: "constant expression",
+		},
+		{
+			name: "switchDuplicateAfterMatch",
+			text: `switch (1) { case 1 {} case uint[2](1) {} }`,
+			want: "duplicate switch",
+		},
+		{
+			name: "emptySwitch",
+			text: `switch (1) {}`,
+			want: "at least one case",
+		},
+		{
+			name: "defaultOnlySwitch",
+			text: `switch (1) { default {} }`,
+			want: "at least one case",
+		},
 		{
 			name: "concatenateRegisterWithItself",
 			text: `qubit[2] q; let a = q ++ q[0];`,
@@ -2032,6 +2960,77 @@ func TestExecute_invalid(t *testing.T) {
 			name: "extendUnsignedToBits",
 			text: `bit[65] b = bit[65](uint[64](1) << 63);`,
 			want: "width mismatch",
+		},
+		{
+			name: "angleBitwiseWidthMismatch",
+			text: `angle[4] a; angle[3] b; a & b;`,
+			want: "width mismatch",
+		},
+		{
+			name: "unsizedUnsignedIndex",
+			text: `uint n = 2; bit b = n[0];`,
+			want: "cannot index",
+		},
+		{
+			name: "unsignedBitOutOfRange",
+			text: `uint[4] v; v[4] = 1;`,
+			want: "out of range",
+		},
+		{
+			name: "readonlyBitRegisterToMutableArray",
+			text: `def f(mutable array[bit,2] a) { a[0] = 1; } const bit[2] b = "00"; f(b);`,
+			want: "readonly",
+		},
+		{
+			name: "scalarMeasurementIntoBitArray",
+			text: `qubit q; array[bit,1] a = measure q;`,
+			want: "measurement size mismatch",
+		},
+		{
+			name: "arrayAssignmentElementType",
+			text: `array[int,1,2] a; array[float,1,2] b = {{1.7,2.9}}; a = b;`,
+			want: "array element type",
+		},
+		{
+			name: "arrayAssignmentInnerDimension",
+			text: `array[int,2,2] a; array[int,2,3] b; a = b;`,
+			want: "array assignment size mismatch",
+		},
+		{
+			name: "arrayRowAssignmentElementWidth",
+			text: `array[int[8],2,2] a; array[int[4],2] b; a[0] = b;`,
+			want: "width mismatch",
+		},
+		{
+			name: "angleDivisionByZeroAngle",
+			text: `angle[4] a = pi; angle[4] b; a / b;`,
+			want: "division by zero",
+		},
+		{
+			name: "angleDivisionByZeroUint",
+			text: `angle[4] a = pi; uint[4] d; a / d;`,
+			want: "division by zero",
+		},
+		{
+			name: "endInNestedGate",
+			text: `def stop() -> int { end; } gate g a { U(stop(),0,0) a; } gate h a { g a; } qubit q; h q;`,
+			want: "end in a gate",
+		},
+		{
+			name: "endInZeroPowerGate",
+			text: `def stop() -> float { end; } gate g a { U(stop(),0,0) a; } qubit q; pow(0) @ g q;`,
+			want: "end in a gate",
+		},
+		{
+			name: "quantumOperationInGateFunction",
+			text: `
+				def flip(qubit a) -> float { U(pi,0,0) a; return 0.0; }
+				def nested(qubit a) -> float { return flip(a); }
+				gate g a { U(nested(a),0,0) a; }
+				qubit q;
+				g q;
+			`,
+			want: "quantum operation",
 		},
 		{
 			name: "arrayAssignmentWidthMismatch",
@@ -2186,7 +3185,7 @@ func TestExecute_invalid(t *testing.T) {
 		},
 		{
 			name: "negative size",
-			text: `int n = -1; qubit[n] q;`,
+			text: `const int n = -1; qubit[n] q;`,
 			want: "invalid size",
 		},
 		{
@@ -2490,6 +3489,144 @@ func TestExecute_invalidCircuit(t *testing.T) {
 		want    string
 	}{
 		{
+			name: "functionReadsGlobalVariable",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "n",
+						Type: ir.Type{Kind: "int"},
+					},
+					&ir.FunctionDefinition{
+						Name:       "f",
+						ReturnType: &ir.Type{Kind: "int"},
+						Body: []ir.Op{
+							&ir.Return{Value: &ir.Identifier{Name: "n"}},
+						},
+					},
+					&ir.ExpressionStatement{Expression: &ir.CallExpr{Name: "f"}},
+				},
+			},
+			want: "undefined identifier",
+		},
+		{
+			name: "functionWritesGlobalBit",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "b",
+						Type: ir.Type{Kind: "bit"},
+					},
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{
+							&ir.Assignment{
+								Target:   &ir.Identifier{Name: "b"},
+								Operator: "=",
+								Value:    &ir.Literal{Value: true},
+							},
+						},
+					},
+					&ir.ExpressionStatement{Expression: &ir.CallExpr{Name: "f"}},
+				},
+			},
+			want: "undefined assignment target",
+		},
+		{
+			name: "gateUsesGlobalQubit",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "q",
+						Type: ir.Type{Kind: "qubit"},
+					},
+					&ir.GateDefinition{
+						Name:   "g",
+						Qubits: []string{"target"},
+						Body: []ir.Op{
+							&ir.GateCall{
+								Name: "U",
+								Params: []ir.Expr{
+									&ir.Literal{Value: 0.0},
+									&ir.Literal{Value: 0.0},
+									&ir.Literal{Value: 0.0},
+								},
+								Operands: []ir.Expr{&ir.Identifier{Name: "q"}},
+							},
+						},
+					},
+					&ir.GateCall{
+						Name:     "g",
+						Operands: []ir.Expr{&ir.Identifier{Name: "q"}},
+					},
+				},
+			},
+			want: "undefined identifier",
+		},
+		{
+			name: "functionReadsLaterConstant",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{
+							&ir.ExpressionStatement{Expression: &ir.Identifier{Name: "n"}},
+						},
+					},
+					&ir.Declaration{
+						Name:     "n",
+						Type:     ir.Type{Kind: "int"},
+						Constant: true,
+						Value:    &ir.Literal{Value: int64(1)},
+					},
+					&ir.ExpressionStatement{Expression: &ir.CallExpr{Name: "f"}},
+				},
+			},
+			want: "undefined identifier",
+		},
+		{
+			name: "resolvedQubitNameConflict",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "q"}},
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "q",
+						Type: ir.Type{Kind: "qubit"},
+					},
+				},
+			},
+			want: "conflicts with resolved qubit",
+		},
+		{
+			name: "resolvedClbitNameConflict",
+			circuit: &ir.Circuit{
+				Clbits: []ir.Wire{{Name: "b"}},
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "b",
+						Type: ir.Type{Kind: "bit"},
+					},
+				},
+			},
+			want: "conflicts with resolved clbit",
+		},
+		{
+			name: "resolvedAliasNameConflict",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "q"}},
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "a",
+						Type: ir.Type{Kind: "qubit"},
+					},
+					&ir.Alias{
+						Name:  "q",
+						Value: &ir.Identifier{Name: "a"},
+					},
+				},
+			},
+			want: "conflicts with resolved qubit",
+		},
+		{
 			name: "nil",
 			want: "nil circuit",
 		},
@@ -2786,19 +3923,6 @@ func TestExecute_variables(t *testing.T) {
 			want: "map[a:101]",
 		},
 		{
-			name: "switchReadsRegisterBeforeCase",
-			text: `
-				array[bit[1], 1] b = {"0"};
-				def change(mutable array[bit[1], 1] a) -> int { a[0] = "1"; return 1; }
-				int result = 0;
-				switch (b[0]) {
-					case change(b) { result = 1; }
-					default { result = 2; }
-				}
-			`,
-			want: "map[b:[[true]] result:2]",
-		},
-		{
 			name: "voidCallStatement",
 			text: `
 				array[int, 1] result;
@@ -2854,15 +3978,6 @@ func TestExecute_variables(t *testing.T) {
 				}
 			`,
 			want: "map[a:20 b:-1]",
-		},
-		{
-			name: "emptySwitch",
-			text: `
-				int a = 20;
-				int b = 0;
-				switch (a) { }
-			`,
-			want: "map[a:20 b:0]",
 		},
 	}
 
@@ -3510,7 +4625,7 @@ func TestExecute_returnStopsExecution(t *testing.T) {
 		},
 		{
 			name: "switch default",
-			body: `switch (1) { default { return 1; state[0] = 1; } }`,
+			body: `switch (1) { case 2 {} default { return 1; state[0] = 1; } }`,
 		},
 		{
 			name: "function call",
@@ -3984,10 +5099,6 @@ func TestExecute_endPropagation(t *testing.T) {
 			text: `int result=stop();`,
 		},
 		{
-			name: "constant",
-			text: `const int result=stop();`,
-		},
-		{
 			name: "array literal",
 			text: `array[int[64], 2] result={stop(),touch(q)};`,
 		},
@@ -4057,11 +5168,7 @@ func TestExecute_endPropagation(t *testing.T) {
 		},
 		{
 			name: "switch expression",
-			text: `switch (stop()) { default { touch(q); } }`,
-		},
-		{
-			name: "switch case",
-			text: `switch (1) { case stop(),touch(q) {} }`,
+			text: `switch (stop()) { case 1 {} default { touch(q); } }`,
 		},
 		{
 			name: "gate argument",
@@ -4075,17 +5182,10 @@ func TestExecute_endPropagation(t *testing.T) {
 			name: "gate power",
 			text: `pow(stop()) @ U(0,0,0) q;`,
 		},
-		{
-			name: "gate control",
-			text: `ctrl(stop()) @ U(0,0,0) q;`,
-		},
+
 		{
 			name: "user gate argument",
 			text: `gate g(theta) a { U(theta,0,0) a; } g(stop()) q;`,
-		},
-		{
-			name: "nested gate",
-			text: `gate g a { U(stop(),0,0) a; } gate h a { g a; } h q;`,
 		},
 		{
 			name: "index",
@@ -4120,16 +5220,8 @@ func TestExecute_endPropagation(t *testing.T) {
 			text: `bit[1] result; measure q -> result[stop()];`,
 		},
 		{
-			name: "qubit size",
-			text: `qubit[stop()] result;`,
-		},
-		{
 			name: "array size",
 			text: `array[int[64], stop()] result;`,
-		},
-		{
-			name: "array element size",
-			text: `array[int[stop()], 1] result;`,
 		},
 	}
 
@@ -4523,6 +5615,105 @@ func TestExecute_scalarExpression(t *testing.T) {
 		want any
 	}{
 		{
+			name: "unsizedAngleDivisionUsesIntegerArithmetic",
+			text: `angle a = pi; angle b = pi/2; float result = (a/b)/3;`,
+			want: 0.0,
+		},
+		{
+			name: "unsizedAngleCompoundWraps",
+			text: `angle a = pi; a += a; bool result = a == 0.;`,
+			want: true,
+		},
+		{
+			name: "scalarBitAngleAfterBitwiseOperations",
+			text: `bit a = false; bit b = true; angle[1] result = angle[1](~a & b);`,
+			want: math.Pi,
+		},
+		{
+			name: "unsizedAngleWraps",
+			text: `angle a = pi; angle b = pi; bool result = (a+b) == 0.;`,
+			want: true,
+		},
+		{
+			name: "unsizedAngleProduct",
+			text: `angle a = pi; bool result = (a*2) == 0.;`,
+			want: true,
+		},
+		{
+			name: "unsizedAngleSubtraction",
+			text: `angle a = pi/2; angle b = pi; bool result = (a-b) == 3*pi/2;`,
+			want: true,
+		},
+		{
+			name: "unsizedAngleQuotient",
+			text: `angle a = 7*pi/8; angle b = pi/4; bool result = (a/b) == 3;`,
+			want: true,
+		},
+		{
+			name: "unsizedAngleInFunction",
+			text: `def f(angle a) -> angle { return a+a; } bool result = f(pi) == 0.;`,
+			want: true,
+		},
+		{
+			name: "scalarBitAngle",
+			text: `bit v = true; angle[1] result = angle[1](v);`,
+			want: math.Pi,
+		},
+		{
+			name: "scalarBitAngleArgument",
+			text: `def f(angle[1] v) -> angle[1] { return v; } bit b = true; angle[1] result = f(b);`,
+			want: math.Pi,
+		},
+		{
+			name: "unsizedAngleViaFloat",
+			text: `angle a = pi; int result = int(float(a));`,
+			want: int64(3),
+		},
+		{
+			name: "numericLogicalNot",
+			text: `int a = 2; bool result = !a;`,
+			want: false,
+		},
+		{
+			name: "vectorLogicalNot",
+			text: `bit[2] b = "00"; bool result = !b;`,
+			want: true,
+		},
+		{
+			name: "disjointMutableSlices",
+			text: `def f(mutable array[int,1] a, mutable array[int,1] b) { a[0] = 2; b[0] = 3; } array[int,2] v; f(v[0:0],v[1:1]); int result = v[0]+v[1];`,
+			want: int64(5),
+		},
+		{
+			name: "nestedLoopShadow",
+			text: `int result = 0; for int i in [1:1] { { int i = 3; result += i; } result += i; }`,
+			want: int64(4),
+		},
+		{
+			name: "constantSwitchLabel",
+			text: `const int n = 2; int result = 0; switch (uint[4](3)) { case n+1 { result = 1; } default { result = 2; } }`,
+			want: int64(1),
+		},
+		{
+			name: "floatingExponentPreservesFloatingDivision",
+			text: `float result = (2 ** 2.0) / 3;`,
+			want: 4.0 / 3.0,
+		},
+		{
+			name: "mixedWidthAngleQuotient",
+			text: `angle[3] a = 3*pi/4; angle[4] b = pi/4; uint result = a / b;`,
+			want: uint(3),
+		},
+		{
+			name: "castArrayArgument",
+			text: `
+				def last(readonly array[int,2] a) -> int { return a[1]; }
+				array[int,2] v = {3,4};
+				int result = last(array[int,2](v));
+			`,
+			want: int64(4),
+		},
+		{
 			name: "equalBitAndIntegerWidths",
 			text: `bit[4] b = "1100"; uint[4] n = uint[4](b); uint result = n;`,
 			want: uint(12),
@@ -4706,6 +5897,34 @@ func TestExecute_classicalBitOperators(t *testing.T) {
 		b    bool
 		want bool
 	}{
+		{
+			name: "false < true",
+			op:   "<",
+			a:    false,
+			b:    true,
+			want: true,
+		},
+		{
+			name: "true <= false",
+			op:   "<=",
+			a:    true,
+			b:    false,
+			want: false,
+		},
+		{
+			name: "true > true",
+			op:   ">",
+			a:    true,
+			b:    true,
+			want: false,
+		},
+		{
+			name: "false >= false",
+			op:   ">=",
+			a:    false,
+			b:    false,
+			want: true,
+		},
 		{
 			name: "false & false",
 			op:   "&",
@@ -5330,7 +6549,7 @@ func TestExecute_unaryPlusValues(t *testing.T) {
         int calls = counter[0];
         uint[8] u = +uint[8](5);
         float f = +(-1.5);
-        angle[4] a = pi;
+        const angle[4] a = pi;
         bit[4] b = bit[4](+a);
         qubit[+uint[4](bit[4](+a))] q;
     `)

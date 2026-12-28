@@ -153,7 +153,7 @@ func primitive(name string, params []float64, targets []q.Qubit) (*unitary, erro
 			return nil, err
 		}
 
-		u.matrix = u.matrix.Mul(cmplx.Exp(complex(0, params[3]-params[0]/2)))
+		u.matrix = u.matrix.Mul(cmplx.Exp(complex(0, params[3])))
 		u.controls = []ir.Control{
 			{
 				Qubit: ir.Qubit(targets[0]),

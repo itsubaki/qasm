@@ -589,6 +589,11 @@ func TestCompile_invalid(t *testing.T) {
 			want: "mismatched",
 		},
 		{
+			name: "redeclareLoopVariableInEmptyLoop",
+			text: `for int i in [2:1] { int i = 3; }`,
+			want: "redeclared",
+		},
+		{
 			name: "duplicateQubit",
 			text: `qubit q; qubit q;`,
 			want: "redeclared",

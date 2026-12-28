@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"slices"
 
 	"github.com/itsubaki/q"
@@ -38,18 +39,28 @@ func (s *Session) Execute(circuit *ir.Circuit) (*Result, error) {
 		return nil, fmt.Errorf("sessions require structured circuits")
 	}
 
+	// Definitions and type expressions can outlive the caller's fragment.
+	fragment, err := ir.Clone(circuit)
+	if err != nil {
+		return nil, err
+	}
+
 	next := s.executor.clone()
-	if err := next.run(circuit.Ops); err != nil && !errors.Is(err, errEnd) {
+	if err := next.execute(fragment.Ops); err != nil && !errors.Is(err, errEnd) {
 		return nil, err
 	}
 
 	s.executor = next
-	return next.result(), nil
+	return s.Result(), nil
 }
 
-// Result returns the current simulator and a snapshot of global bindings.
+// Result returns a detached snapshot of the simulator and global bindings.
 func (s *Session) Result() *Result {
-	return s.executor.result()
+	result := cloneResult(s.executor.state.result)
+	// Q.Clone copies the random callback. Measuring a public snapshot must
+	// not advance the session's source, even when WithRand is stateful.
+	result.Q.SetRand(rand.Float64)
+	return s.executor.result(result)
 }
 
 // Index groups global registers in declaration order for simulator output,

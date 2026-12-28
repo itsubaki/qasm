@@ -30,6 +30,17 @@ func TestCast(t *testing.T) {
 		want  any
 	}{
 		{
+			name:  "scalarBitToAngle",
+			input: value.Bit(true),
+			kind:  "angle",
+			width: 1,
+			want: &angle.Angle{
+				Bits:      1,
+				K:         1,
+				BitString: "1",
+			},
+		},
+		{
 			name:  "boolToSingleBitRegister",
 			input: false,
 			kind:  "bit",
@@ -137,8 +148,8 @@ func TestOperandType(t *testing.T) {
 			kind:  "angle",
 			width: value.Unsized,
 			want: want{
-				Kind:  "float",
-				Width: value.Unsized,
+				Kind:  "angle",
+				Width: 64,
 			},
 		},
 		{

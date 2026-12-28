@@ -23,6 +23,22 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		want want
 	}{
 		{
+			name: "scalarBitAngleEncoding",
+			decl: `const bit a = true; const angle[1] b = angle[1](a); const int n = float(b);`,
+			want: want{
+				Qubits: 3,
+				Wires:  7,
+			},
+		},
+		{
+			name: "machineAngleSumWraps",
+			decl: `const angle a = pi; const int n = int(float(a+a)) + 1;`,
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
 			name: "bitConstantWidth",
 			decl: `const bit[2] a = "11"; const uint[2] n = uint[2](a);`,
 			want: want{
@@ -48,7 +64,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleFromBitstring",
-			decl: `const angle[4] a = angle[4]("10_00"); const int n = a;`,
+			decl: `const angle[4] a = angle[4]("10_00"); const int n = float(a);`,
 			want: want{
 				Qubits: 3,
 				Wires:  6,
@@ -136,7 +152,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleAdditionWraps",
-			decl: "const angle[2] a = pi; const int x = a + a; const int n = x + 1;",
+			decl: "const angle[2] a = pi; const int x = float(a + a); const int n = x + 1;",
 			want: want{
 				Qubits: 1,
 				Wires:  2,
@@ -144,7 +160,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleMultiplicationWraps",
-			decl: "const angle[2] a = pi; const int x = a * 2; const int n = x + 1;",
+			decl: "const angle[2] a = pi; const int x = float(a * 2); const int n = x + 1;",
 			want: want{
 				Qubits: 1,
 				Wires:  2,
@@ -152,7 +168,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleNegationWraps",
-			decl: "const angle[2] a = pi; const int x = -a; const int n = x + 1;",
+			decl: "const angle[2] a = pi; const int x = float(-a); const int n = x + 1;",
 			want: want{
 				Qubits: 4,
 				Wires:  8,
@@ -160,7 +176,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleSubtractionWraps",
-			decl: "const angle[2] a = pi; const int x = angle[2](0) - a; const int n = x + 1;",
+			decl: "const angle[2] a = pi; const int x = float(angle[2](0) - a); const int n = x + 1;",
 			want: want{
 				Qubits: 4,
 				Wires:  8,
@@ -168,7 +184,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "anglePrecision",
-			decl: "const angle[2] x = 0.9; const int n = x * 2;",
+			decl: "const angle[2] x = 0.9; const int n = float(x * 2);",
 			want: want{
 				Qubits: 3,
 				Wires:  6,
@@ -184,7 +200,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "variableWidth",
-			decl: "const int w = 2; int[w] n = 5;",
+			decl: "const int w = 2; const int[w] n = 5;",
 			want: want{
 				Qubits: 1,
 				Wires:  2,
@@ -403,6 +419,16 @@ func TestNewLayout_invalidResolution(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "runtimeScalarBitAngleWidth",
+			text: `bit b; angle[2] a = angle[2](b);`,
+			want: "width mismatch",
+		},
+		{
+			name: "machineAngleSumToInteger",
+			text: `angle a = pi; int n = int(a+a);`,
+			want: "cannot convert angle",
+		},
 		{
 			name: "aliasShadowsInteger",
 			text: `int n=1; qubit[2] q; { let n=q[0]; x q[n]; }`,

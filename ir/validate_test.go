@@ -221,6 +221,50 @@ func TestValidate_invalid(t *testing.T) {
 		want    string
 	}{
 		{
+			name: "breakInFunctionNestedInLoop",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.While{
+						Condition: &ir.Literal{Value: true},
+						Body: []ir.Op{
+							&ir.FunctionDefinition{
+								Name: "f",
+								Body: []ir.Op{&ir.Break{}},
+							},
+						},
+					},
+				},
+			},
+			want: "break outside loop",
+		},
+		{
+			name: "continueInCalledFunction",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{&ir.Continue{}},
+					},
+					&ir.While{
+						Condition: &ir.Literal{Value: true},
+						Body: []ir.Op{
+							&ir.ExpressionStatement{
+								Expression: &ir.CallExpr{Name: "f"},
+							},
+						},
+					},
+				},
+			},
+			want: "continue outside loop",
+		},
+		{
+			name: "returnOutsideFunction",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{&ir.Return{}},
+			},
+			want: "return outside function",
+		},
+		{
 			name:    "nilCircuit",
 			circuit: nil,
 			want:    "nil circuit",

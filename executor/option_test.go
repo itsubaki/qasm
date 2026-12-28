@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/itsubaki/qasm/angle"
 	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/executor"
 )
@@ -290,5 +291,44 @@ func TestWithMaxFractionalPowerQubits(t *testing.T) {
 
 		_, err = executor.NewSession(c.options...).Execute(circuit)
 		check("session", err)
+	}
+}
+
+func TestWithInputs_invalid(t *testing.T) {
+	cases := []struct {
+		name   string
+		inputs map[string]any
+		want   string
+	}{
+		{
+			name:   "missingAngle",
+			inputs: map[string]any{},
+			want:   "missing input",
+		},
+		{
+			name: "nilValue",
+			inputs: map[string]any{
+				"a": nil,
+			},
+			want: "missing input",
+		},
+		{
+			name: "nilAngle",
+			inputs: map[string]any{
+				"a": (*angle.Angle)(nil),
+			},
+			want: "nil angle",
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(`input angle[4] a;`)
+		if err != nil {
+			t.Fatalf("%s: compile: %v", c.name, err)
+		}
+		_, err = executor.Execute(circuit, executor.WithInputs(c.inputs))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: Execute error=%v, want containing %q", c.name, err, c.want)
+		}
 	}
 }

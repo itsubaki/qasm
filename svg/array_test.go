@@ -18,6 +18,32 @@ func TestNewLayout_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "bitArrayMeasurement",
+			decl: `qubit[2] q; array[bit,2] dst;`,
+			call: `array[bit,2] a = measure q; dst = measure q;`,
+			qubits: [][]ir.Qubit{
+				{0},
+				{1},
+				{0},
+				{1},
+			},
+		},
+		{
+			name: "bitArrayAndRegisterParameters",
+			decl: `
+				def readBits(bit[2] a, qubit b) {}
+				def change(mutable array[bit,2] a, qubit b) {}
+				qubit q;
+				bit[2] bits;
+				array[bit,2] a = bits;
+			`,
+			call: `bit[2] copy = a; readBits(a,q); change(bits,q);`,
+			qubits: [][]ir.Qubit{
+				{0},
+				{0},
+			},
+		},
+		{
 			name: "arrayParameterWidthAndLength",
 			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
 				def f(qubit[2] b, readonly array[int[dim(b[1])],dim(b[0])] a) {}
@@ -248,6 +274,16 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "arrayInitializerElementType",
+			text: `array[float,2] a = {1.9,2.1}; array[int,2] b = a;`,
+			want: "array element type",
+		},
+		{
+			name: "nestedArrayInitializerWidth",
+			text: `array[int[4],2] a; array[int[8],1,2] b = {a};`,
+			want: "width mismatch",
+		},
 		{
 			name: "arrayParameterSliceLength",
 			text: `def f(readonly array[int,2] a, qubit b) {} array[int,3] a; qubit q; f(a[0:0],q);`,

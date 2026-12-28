@@ -390,6 +390,8 @@ func (v *Value) Negative() (*Value, error) {
 		return New(-val), nil
 	case int64:
 		return New(-val), nil
+	case uint:
+		return New(-val), nil
 	case float64:
 		return New(-val), nil
 	}

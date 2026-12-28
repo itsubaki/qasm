@@ -31,6 +31,67 @@ func TestBinary(t *testing.T) {
 		want  any
 	}{
 		{
+			name:  "scalarBitLess",
+			op:    "<",
+			left:  value.Bit(false),
+			right: value.Bit(true),
+			want:  true,
+		},
+		{
+			name:  "scalarBitXorVector",
+			op:    "^",
+			left:  value.Bit(true),
+			right: []bool{true},
+			want:  []bool{false},
+		},
+		{
+			name:  "scalarBitXor",
+			op:    "^",
+			left:  value.Bit(false),
+			right: value.Bit(true),
+			want:  value.Bit(true),
+		},
+		{
+			name:  "scalarBitShift",
+			op:    ">>",
+			left:  value.Bit(true),
+			right: int64(1),
+			want:  value.Bit(false),
+		},
+		{
+			name:  "angleAnd",
+			op:    "&",
+			left:  angle.New(4, 5*math.Pi/4),
+			right: angle.New(4, 3*math.Pi/2),
+			want: &angle.Angle{
+				Bits:      4,
+				K:         8,
+				BitString: "1000",
+			},
+		},
+		{
+			name:  "angleOr",
+			op:    "|",
+			left:  angle.New(4, 5*math.Pi/4),
+			right: angle.New(4, 3*math.Pi/2),
+			want: &angle.Angle{
+				Bits:      4,
+				K:         14,
+				BitString: "1110",
+			},
+		},
+		{
+			name:  "angleXor",
+			op:    "^",
+			left:  angle.New(4, 5*math.Pi/4),
+			right: angle.New(4, 3*math.Pi/2),
+			want: &angle.Angle{
+				Bits:      4,
+				K:         6,
+				BitString: "0110",
+			},
+		},
+		{
 			name:  "nativeIntSum",
 			op:    "+",
 			left:  1,
@@ -93,6 +154,24 @@ func TestBinary(t *testing.T) {
 			left:  int64(2),
 			right: int64(-1),
 			want:  0.5,
+		},
+		{
+			name:  "floatingExponent",
+			op:    "**",
+			left:  int64(2),
+			right: 2.0,
+			want:  4.0,
+		},
+		{
+			name:  "divideAngleByUnsigned",
+			op:    "/",
+			left:  angle.New(4, 7*math.Pi/8),
+			right: uint(2),
+			want: &angle.Angle{
+				Bits:      4,
+				K:         3,
+				BitString: "0011",
+			},
 		},
 		{
 			name:  "integerPower",

@@ -18,9 +18,61 @@ func TestNewLayout_operand(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name:   "vectorLogicalNot",
+			decl:   `bit[2] b; qubit q;`,
+			call:   `rx(!b) q;`,
+			qubits: [][]ir.Qubit{{0}},
+		},
+		{
+			name: "runtimeAngleBitwise",
+			decl: `input angle[4] a; input angle[4] b; qubit q;`,
+			call: `rx(~a) q; ry(a & b) q; rz(a | b) q; rx(a ^ b) q;`,
+			qubits: [][]ir.Qubit{
+				{0},
+				{0},
+				{0},
+				{0},
+			},
+		},
+		{
+			name: "unsignedBitSelection",
+			decl: `const uint[4] n=8; input uint[4] v; qubit[2] q;`,
+			call: `x q[int(n[0])]; rx(-v) q[0]; ry(v[1:2]) q[1];`,
+			qubits: [][]ir.Qubit{
+				{1},
+				{0},
+				{1},
+			},
+		},
+		{
+			name: "unsignedNegativeBitSelection",
+			decl: `const uint[4] n=5; input uint[4] v; qubit[2] q;`,
+			call: `x q[int(n[-1])]; rx(int(v[-1] & "1")) q[0];`,
+			qubits: [][]ir.Qubit{
+				{1},
+				{0},
+			},
+		},
+		{
+			name: "runtimeScalarBitComparison",
+			decl: `bit a; bit b; qubit q;`,
+			call: `bool result = a < b; rx(result) q;`,
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
 			name: "runtimeIntegerArithmetic",
 			decl: `int[2] v; const int[3] k=1; qubit q;`,
 			call: `bit[3] b=bit[3](k+v); rx(k/(v+v)) q;`,
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "angleDivision",
+			decl: `angle[4] a; angle[4] b; uint[4] d; qubit q;`,
+			call: `bit[4] half = bit[4](a/d); bit[4] ratio = bit[4](a/b); rx(a/d) q;`,
 			qubits: [][]ir.Qubit{
 				{0},
 			},
@@ -70,6 +122,31 @@ func TestNewLayout_invalidOperand(t *testing.T) {
 		want string
 	}{
 		{
+			name: "boolOrdering",
+			text: `input bool a; bool b=a<true;`,
+			want: "unexpected",
+		},
+		{
+			name: "bitPower",
+			text: `bit b; float f=b**2;`,
+			want: "exponentiation",
+		},
+		{
+			name: "integerAngleDivision",
+			text: `input int n; angle a; float f=n/a;`,
+			want: "cannot divide",
+		},
+		{
+			name: "scalarBitFloat",
+			text: `bit b; float f=float(b);`,
+			want: "to float",
+		},
+		{
+			name: "angleBitwiseWidthMismatch",
+			text: `input angle[3] a; input angle[4] b; qubit q; rx(a & b) q;`,
+			want: "width mismatch",
+		},
+		{
 			name: "indexComplementedScalar",
 			text: `bit b; qubit q; rx((~b)[0]) q;`,
 			want: "cannot index",
@@ -105,11 +182,6 @@ func TestNewLayout_invalidOperand(t *testing.T) {
 			want: "unexpected",
 		},
 		{
-			name: "vectorLogicalNot",
-			text: `bit[2] b; qubit q; rx(!b) q;`,
-			want: "unexpected",
-		},
-		{
 			name: "scalarBitSum",
 			text: `bit u; bit v; qubit q; rx(u+v) q;`,
 			want: "unexpected",
@@ -123,6 +195,11 @@ func TestNewLayout_invalidOperand(t *testing.T) {
 			name: "arraySum",
 			text: `array[int,2] a; qubit q; rx(a+1) q;`,
 			want: "array",
+		},
+		{
+			name: "angleRatioWidth",
+			text: `angle[4] a; angle[6] b; bit[4] ratio = bit[4](a/b);`,
+			want: "width mismatch",
 		},
 		{
 			name: "runtimeDivisionByZero",
