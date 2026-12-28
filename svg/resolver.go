@@ -217,10 +217,7 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 	var measured register
 	var err error
 	if typ.Kind == "array" {
-		initial, err = r.arrayType(typ)
-		if err == nil && op.Value != nil {
-			_, err = r.eval(op.Value)
-		}
+		initial, err = r.arrayDeclaration(op)
 	} else if measuring {
 		measured, err = r.quantum(measure.Operand)
 	} else if op.Value != nil && !op.Input {
@@ -299,43 +296,6 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 	}
 
 	return nil
-}
-
-// Array element widths and dimensions can call quantum functions. Evaluate
-// them before the initializer, even when the resulting size is not static.
-func (r *resolver) arrayType(typ ir.Type) (runtimeValue, error) {
-	array := runtimeValue{
-		kind:  typ.Element.Kind,
-		width: value.Unsized,
-		rank:  len(typ.Dimensions),
-	}
-
-	if typ.Element.Size != nil {
-		v, err := r.eval(typ.Element.Size)
-		if err != nil {
-			return runtimeValue{}, err
-		}
-
-		if !isStatic(v) {
-			array.dynamicWidth = true
-		} else {
-			width, err := value.Integer(v)
-			if err != nil {
-				return runtimeValue{}, err
-			}
-
-			if width < 0 || width > math.MaxInt {
-				return runtimeValue{}, fmt.Errorf("invalid size %d", width)
-			}
-
-			array.width = int(width)
-			if err := array.validateWidth(); err != nil {
-				return runtimeValue{}, err
-			}
-		}
-	}
-
-	return array, r.evalAll(typ.Dimensions)
 }
 
 func (r *resolver) operand(expr ir.Expr) (register, error) {
@@ -465,60 +425,17 @@ func (r *resolver) indexSet(expr ir.Expr, size int) ([]int64, bool, error) {
 
 		return indices, true, nil
 	case *ir.RangeExpr:
-		start, step, stop := int64(0), int64(1), int64(size-1)
-		for _, bound := range []struct {
-			expr ir.Expr
-			out  *int64
-		}{
-			{
-				expr: expr.Start,
-				out:  &start,
-			},
-			{
-				expr: expr.Step,
-				out:  &step,
-			},
-			{
-				expr: expr.Stop,
-				out:  &stop,
-			},
-		} {
-			if bound.expr != nil {
-				value, err := r.integer(bound.expr)
-				if err != nil {
-					return nil, false, err
-				}
-
-				*bound.out = value
-			}
+		span, err := r.indexRange(expr, size)
+		if err != nil {
+			return nil, false, fmt.Errorf("invalid register range: %w", err)
 		}
-
-		if expr.Start == nil && step < 0 {
-			start = int64(size - 1)
-		} else if start < 0 {
-			start += int64(size)
+		if span.count < 0 {
+			return nil, false, fmt.Errorf("register range bounds must be static numbers")
 		}
-
-		if expr.Stop == nil && step < 0 {
-			stop = 0
-		} else if stop < 0 {
-			stop += int64(size)
+		indices := make([]int64, span.count)
+		for i := range indices {
+			indices[i] = span.start + int64(i)*span.step
 		}
-
-		if step == 0 || start < 0 || start >= int64(size) || stop < 0 || stop >= int64(size) {
-			return nil, false, fmt.Errorf("invalid register range")
-		}
-
-		var indices []int64
-		for i := start; step > 0 && i <= stop || step < 0 && i >= stop; {
-			indices = append(indices, i)
-			if step > 0 && i > math.MaxInt64-step || step < 0 && i < math.MinInt64-step {
-				break
-			}
-
-			i += step
-		}
-
 		return indices, true, nil
 	default:
 		index, err := r.integer(expr)
@@ -953,6 +870,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	scope.values = maps.Clone(function.values)
 	var qubits []ir.Qubit
 	var params []ir.Expr
+	var mutable []*arrayValue
 	seen := make(map[ir.Qubit]bool)
 	for i, arg := range expr.Args {
 		param := function.Params[i]
@@ -962,7 +880,15 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 				return nil, err
 			}
 
-			if param.Type.Kind != "array" {
+			if param.Type.Kind == "array" {
+				src, ok := v.(runtimeValue)
+				if !ok || src.array == nil {
+					return nil, fmt.Errorf("array parameter %q requires an array reference", param.Name)
+				}
+				if !param.Type.ReadOnly {
+					mutable = append(mutable, src.array.origin)
+				}
+			} else {
 				v, err = scope.cast(v, param.Type)
 				if err != nil {
 					return nil, err
@@ -1002,6 +928,13 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 			seen[id] = true
 			qubits = append(qubits, id)
 		}
+	}
+
+	// The function body is not executed. Do not reuse values that it may
+	// have changed through a mutable array or one of its slices.
+	for _, a := range mutable {
+		a.items = nil
+		a.zero = false
 	}
 
 	if len(qubits) > 0 {
@@ -1058,29 +991,40 @@ func (r *resolver) cast(number any, typ ir.Type) (any, error) {
 		width = int(size)
 	}
 
+	dst := runtimeValue{kind: typ.Kind, width: width}
+	return dst.convert(number)
+}
+
+func (dst runtimeValue) convert(number any) (any, error) {
+	if src, ok := number.(runtimeValue); ok && src.array != nil {
+		return nil, fmt.Errorf("expected scalar, got array")
+	}
+	if dst.dynamicWidth {
+		return dst, nil
+	}
+	width := dst.width
 	if isStatic(number) {
-		return value.CastOperand(number, typ.Kind, width)
+		return value.CastOperand(number, dst.kind, width)
 	}
 
-	dst := runtimeValue{kind: typ.Kind, width: width}
 	if err := dst.validateWidth(); err != nil {
 		return nil, err
 	}
 
 	if src, ok := number.(runtimeValue); ok {
 		switch {
-		case src.isBitVector() && typ.Kind == "bit" && width == value.Unsized:
+		case src.isBitVector() && dst.kind == "bit" && width == value.Unsized:
 			if !src.dynamicWidth && src.width != 1 {
 				return nil, fmt.Errorf("expected scalar bit")
 			}
-		case typ.Kind == "bit" && (src.kind == "bool" || src.kind == "bit" && !src.isBitVector()):
+		case dst.kind == "bit" && (src.kind == "bool" || src.kind == "bit" && !src.isBitVector()):
 			if width != value.Unsized && width != 1 {
 				return nil, fmt.Errorf("bool to bit requires width 1")
 			}
 		case src.width != value.Unsized && width != value.Unsized && src.width != width:
 			// Floating-point precision is independent of the source bit count.
-			if typ.Kind == "bit" || src.kind == "bit" && typ.Kind != "float" {
-				return nil, fmt.Errorf("%s to %s width mismatch: got=%d, want=%d", src.kind, typ.Kind, src.width, width)
+			if dst.kind == "bit" || src.kind == "bit" && dst.kind != "float" {
+				return nil, fmt.Errorf("%s to %s width mismatch: got=%d, want=%d", src.kind, dst.kind, src.width, width)
 			}
 		}
 	}
@@ -1093,7 +1037,7 @@ func (r *resolver) cast(number any, typ ir.Type) (any, error) {
 type runtimeValue struct {
 	kind         string
 	width        int
-	rank         int  // Remaining array dimensions, zero for scalars and bit registers.
+	array        *arrayValue
 	dynamicWidth bool // An explicit element width whose value is not yet known.
 }
 
@@ -1107,8 +1051,12 @@ func (v runtimeValue) validateWidth() error {
 	return err
 }
 
+func (v runtimeValue) canBeInteger() bool {
+	return v.array == nil && (v.kind == "" || v.kind == "int" || v.kind == "uint")
+}
+
 func (v runtimeValue) isBitVector() bool {
-	return v.rank == 0 && v.kind == "bit" && (v.width != value.Unsized || v.dynamicWidth)
+	return v.array == nil && v.kind == "bit" && (v.width != value.Unsized || v.dynamicWidth)
 }
 
 // A bitwise operation may have a known width even when the bits are unknown.
@@ -1134,7 +1082,7 @@ func (r *resolver) numericArgument(expr ir.Expr) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if src, ok := v.(runtimeValue); ok && src.rank > 0 {
+	if src, ok := v.(runtimeValue); ok && src.array != nil {
 		return nil, fmt.Errorf("expected a number, got array")
 	}
 	if isStatic(v) {
@@ -1221,7 +1169,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 				return runtimeValue{kind: "bool", width: value.Unsized}, nil
 			case "<<", ">>":
 				if count, ok := right.(runtimeValue); ok {
-					if count.rank > 0 || count.kind != "" && count.kind != "int" && count.kind != "uint" {
+					if !count.canBeInteger() {
 						return nil, fmt.Errorf("unexpected shift count type: %s", count.kind)
 					}
 				} else if isStatic(right) {
@@ -1260,7 +1208,15 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 	case *ir.CallExpr:
 		return r.call(expr, true)
 	case *ir.ArrayExpr:
-		return nil, r.evalAll(expr.Values)
+		items := make([]any, len(expr.Values))
+		for i, expr := range expr.Values {
+			v, err := r.eval(expr)
+			if err != nil {
+				return nil, err
+			}
+			items[i] = v
+		}
+		return items, nil
 	case *ir.SetExpr:
 		return nil, r.evalAll(expr.Values)
 	case *ir.RangeExpr:
@@ -1275,29 +1231,25 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			return nil, err
 		}
 
-		if array, ok := v.(runtimeValue); ok && array.rank > 0 {
-			if err := r.evalAll(expr.Indices); err != nil {
-				return nil, err
-			}
-
-			for _, index := range expr.Indices {
-				if _, slice := index.(*ir.RangeExpr); !slice {
-					array.rank--
-				}
-			}
-
-			return array, nil
-		}
-
 		bits, static := v.([]bool)
+		if bit, ok := v.(bool); ok {
+			if r.isBitRegister(expr.Value) {
+				bits, static = []bool{bit}, true
+			}
+		}
 		width := len(bits)
 		if !static {
 			src, ok := v.(runtimeValue)
-			if !ok || src.kind != "bit" || src.width <= 0 {
+			if ok && src.array != nil {
+				return r.indexArray(src, expr.Indices)
+			}
+			if !ok || src.kind != "bit" {
+				return nil, fmt.Errorf("cannot index %s", expressionText(expr.Value))
+			}
+			if src.dynamicWidth {
 				return nil, r.evalAll(expr.Indices)
 			}
-
-			width = src.width
+			width = max(1, src.width)
 		}
 
 		if len(expr.Indices) != 1 {
@@ -1333,6 +1285,20 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 	}
 
 	return nil, nil
+}
+
+// A single bit from a named register or bit array is indexable, even
+// though reading its value yields the same Go type as a boolean.
+func (r *resolver) isBitRegister(expr ir.Expr) bool {
+	switch expr := expr.(type) {
+	case *ir.IndexExpr:
+		return r.isBitRegister(expr.Value)
+	case *ir.Identifier:
+		v, _ := r.values[expr.Name].(runtimeValue)
+		return len(r.registers[expr.Name].clbits) > 0 || v.kind == "bit"
+	}
+
+	return false
 }
 
 func (r *resolver) evalAll(exprs []ir.Expr) error {

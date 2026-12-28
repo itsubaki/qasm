@@ -117,6 +117,134 @@ func TestNewLayout_broadcast(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "arrayIndex",
+			decl: `array[int,2] a={0,1}; qubit[2] q;`,
+			call: `x q[a[1]];`,
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
+			name: "negativeArrayIndex",
+			decl: `array[int,3] a={2,0,1}; qubit[3] q;`,
+			call: `x q[a[-3]];`,
+			qubits: [][]ir.Qubit{
+				{2},
+			},
+		},
+		{
+			name: "arrayElementConversion",
+			decl: `array[uint[2],2] a={0,5}; qubit[2] q;`,
+			call: `x q[a[1]];`,
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
+			name: "arrayIndices",
+			decl: `array[int,2,2] a={{0,1},{2,3}}; qubit[4] q;`,
+			call: `x q[a[-1,0]]; x q[a[0][1]];`,
+			qubits: [][]ir.Qubit{
+				{2},
+				{1},
+			},
+		},
+		{
+			name: "arraySliceCopy",
+			decl: `array[int,2,2] a={{0,1},{2,3}}; array[int,2] b=a[1:-1:0,1]; qubit[4] q;`,
+			call: `x q[b[0]]; x q[b[1]];`,
+			qubits: [][]ir.Qubit{
+				{3},
+				{1},
+			},
+		},
+		{
+			name: "bitArrayIndex",
+			decl: `array[bit[2],2] a={"01","10"}; qubit[3] q;`,
+			call: `x q[int(a[1])];`,
+			qubits: [][]ir.Qubit{
+				{2},
+			},
+		},
+		{
+			name: "arraySize",
+			decl: `array[int,2] a={1,2}; qubit[a[1]] q;`,
+			call: `x q;`,
+			qubits: [][]ir.Qubit{
+				{0},
+				{1},
+			},
+		},
+		{
+			name: "runtimeArrayIndex",
+			decl: `def f(qubit a) -> int { U(pi,0,pi) a; return 1; } array[int,2] a={0,1}; qubit[2] q;`,
+			call: `rx(a[f(q[1])]) q[0];`,
+			qubits: [][]ir.Qubit{
+				{1},
+				{0},
+			},
+		},
+		{
+			name: "readonlyArray",
+			decl: `def f(readonly array[int,2] a, qubit b) { U(a[0],0,0) b; } array[int,2] a={1,0}; qubit[2] q;`,
+			call: `f(a,q[0]); x q[a[0]];`,
+			qubits: [][]ir.Qubit{
+				{0},
+				{1},
+			},
+		},
+		{
+			name: "scalarBitIndex",
+			decl: `bit b; qubit q;`,
+			call: `rx(b[0]) q;`,
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "defaultArrayElement",
+			decl: `array[int,2] a; qubit[2] q;`,
+			call: `x q[a[1]];`,
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "scalarBitArrayElement",
+			decl: `array[bit,2] a={true,false}; qubit[2] q;`,
+			call: `x q[int(a[0][0])];`,
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
+			name: "arrayCopyBeforeMutableSlice",
+			decl: `def f(mutable array[int,1] v, qubit b) { v[0]=0; } array[int,2] a={1,0}; array[int,2] copy=a; qubit[2] q;`,
+			call: `f(a[0:0],q[0]); x q[copy[0]];`,
+			qubits: [][]ir.Qubit{
+				{0},
+				{1},
+			},
+		},
+		{
+			name: "staticAndDynamicElements",
+			decl: `qubit[2] q; bit c=measure q[0]; array[int,2] a={int(c),1};`,
+			call: `x q[a[1]];`,
+			qubits: [][]ir.Qubit{
+				{0},
+				{1},
+			},
+		},
+		{
+			name: "arrayIndexQuantumCallOnce",
+			decl: `def idx(qubit a) -> int { U(pi,0,pi) a; return 1; } array[int,2,2] a={{0,1},{1,0}}; qubit[2] q;`,
+			call: `array[int,2] col=a[0:1,idx(q[0])]; rx(col[0]) q[1];`,
+			qubits: [][]ir.Qubit{
+				{0},
+				{1},
+			},
+		},
+		{
 			name: "arrayTypeAndInitializerOrder",
 			decl: "def f(qubit a) -> int { U(pi,0,pi) a; return 1; } qubit[3] q;",
 			call: "array[int[f(q[1])],f(q[0])] a = {f(q[2])};",
@@ -595,6 +723,121 @@ func TestNewLayout_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "scalarIntegerIndex",
+			text: `int i=1; qubit q; rx(i[4]) q;`,
+			want: "cannot index",
+		},
+		{
+			name: "runtimeScalarIndex",
+			text: `input int i; qubit q; rx(i[0]) q;`,
+			want: "cannot index",
+		},
+		{
+			name: "scalarBitOutOfRange",
+			text: `bit b; qubit q; rx(b[1]) q;`,
+			want: "out of range",
+		},
+		{
+			name: "arrayBitIndex",
+			text: `bit b; array[int,2] a; qubit q; rx(a[b]) q;`,
+			want: "expected an integer",
+		},
+		{
+			name: "arrayFloatIndex",
+			text: `float n; array[int,2] a; qubit q; rx(a[n]) q;`,
+			want: "expected an integer",
+		},
+		{
+			name: "arrayIndexOutOfRange",
+			text: `array[int,2] a={0,1}; qubit q; rx(a[2]) q;`,
+			want: "out of range",
+		},
+		{
+			name: "arrayNegativeOutOfRange",
+			text: `array[int,2] a; qubit q; rx(a[-3]) q;`,
+			want: "out of range",
+		},
+		{
+			name: "arrayRangeOutOfRange",
+			text: `array[int,2] a; array[int,2] b=a[0:2];`,
+			want: "out of range",
+		},
+		{
+			name: "arrayTooManyIndices",
+			text: `array[int,2] a; qubit q; rx(a[0,0]) q;`,
+			want: "too many array indices",
+		},
+		{
+			name: "arraySetIndex",
+			text: `array[int,2] a; array[int,2] b=a[{0,1}];`,
+			want: "set indexing",
+		},
+		{
+			name: "shortArray",
+			text: `array[int,2] a={1};`,
+			want: "array size mismatch",
+		},
+		{
+			name: "longArray",
+			text: `array[int,1] a={1,2};`,
+			want: "array size mismatch",
+		},
+		{
+			name: "raggedArray",
+			text: `array[int,2,2] a={{1,2},{3}};`,
+			want: "array size mismatch",
+		},
+		{
+			name: "arrayMissingAxis",
+			text: `array[int,2,2] a={1,2};`,
+			want: "expected array",
+		},
+		{
+			name: "arrayExtraAxis",
+			text: `array[int,2] a={{1},{2}};`,
+			want: "expected scalar",
+		},
+		{
+			name: "arrayCopyMismatch",
+			text: `array[int,2] a; array[int,3] b=a;`,
+			want: "array size mismatch",
+		},
+		{
+			name: "negativeArrayDimension",
+			text: `array[int,-1] a;`,
+			want: "invalid size",
+		},
+		{
+			name: "mutableArrayIndex",
+			text: `def f(mutable array[int,2] a, qubit b) { a[0]=1; } array[int,2] a={0,1}; qubit[2] q; f(a,q[1]); x q[a[0]];`,
+			want: "static number",
+		},
+		{
+			name: "mutableSliceIndex",
+			text: `def f(mutable array[int,1] v, qubit b) { v[0]=1; } array[int,2] a={0,1}; qubit[2] q; f(a[0:0],q[1]); x q[a[0]];`,
+			want: "static number",
+		},
+		{
+			name: "scalarBoolIndex",
+			text: `bool flag=true; qubit q; rx(flag[0]) q;`,
+			want: "cannot index",
+		},
+		{
+			name: "sliceCopyMismatch",
+			text: `array[int,3] a={0,1,2}; array[int,3] b=a[0:1];`,
+			want: "array size mismatch",
+		},
+		{
+			name: "arrayExtraIndex",
+			text: `array[int,2] a={0,1}; qubit q; rx(a[0][0]) q;`,
+			want: "cannot index",
+		},
+		{
+			name: "arrayRowAsScalar",
+			text: `array[int,2,2] a; int n=a[1];`,
+			want: "expected scalar",
+		},
 		{
 			name: "uninitializedFloat",
 			text: `float[16] theta;`,
