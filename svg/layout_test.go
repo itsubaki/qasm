@@ -185,6 +185,31 @@ func TestNewLayout_broadcast(t *testing.T) {
 			},
 		},
 		{
+			name: "inferredArrayLength",
+			decl: `def f(qubit a) -> int { U(pi,0,pi) a; return 1; } qubit[2] q;`,
+			call: `array[int,f(q[0])] a={1}; x q[a[0]];`,
+			qubits: [][]ir.Qubit{
+				{0},
+				{1},
+			},
+		},
+		{
+			name: "runtimeIntegerArithmetic",
+			decl: `int[2] v; const int[3] k=1; qubit q;`,
+			call: `bit[3] b=bit[3](k+v); rx(k/(v+v)) q;`,
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "matchingArraySlice",
+			decl: `def f(readonly array[int[2],2] a, qubit b) {} array[int[2],3] a; qubit q;`,
+			call: `f(a[0:1],q);`,
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
 			name: "arrayIndex",
 			decl: `array[int,2] a={0,1}; qubit[2] q;`,
 			call: `x q[a[1]];`,
@@ -791,6 +816,141 @@ func TestNewLayout_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "arrayParameterSliceLength",
+			text: `def f(readonly array[int,2] a, qubit b) {} array[int,3] a; qubit q; f(a[0:0],q);`,
+			want: "array dimension mismatch",
+		},
+		{
+			name: "arrayParameterDimensions",
+			text: `def f(mutable array[int,2] a, qubit b) {} array[int,2,1] a; qubit q; f(a,q);`,
+			want: "array rank mismatch",
+		},
+		{
+			name: "arrayParameterExplicitRank",
+			text: `def f(readonly array[int,#dim=2] a, qubit b) {} array[int,2] a; qubit q; f(a,q);`,
+			want: "array rank mismatch",
+		},
+		{
+			name: "arrayParameterElementType",
+			text: `def f(readonly array[int,2] a, qubit b) {} array[float,2] a; qubit q; f(a,q);`,
+			want: "array element type mismatch",
+		},
+		{
+			name: "arrayParameterElementWidth",
+			text: `def f(mutable array[int[4],2] a, qubit b) {} array[int[2],2] a; qubit q; f(a,q);`,
+			want: "array element type mismatch",
+		},
+		{
+			name: "defaultArrayCopyWidth",
+			text: `array[uint[2],2] a; array[bit[3],2] b=a;`,
+			want: "width mismatch",
+		},
+		{
+			name: "indexComplementedScalar",
+			text: `bit b; qubit q; rx((~b)[0]) q;`,
+			want: "cannot index",
+		},
+		{
+			name: "indexCastScalar",
+			text: `bit b; qubit q; rx(bit(b)[0]) q;`,
+			want: "cannot index",
+		},
+		{
+			name: "floatingPointArrayIndex",
+			text: `bit[2] b; array[int,2] n={1,0}; qubit q; rx(n[uint(b)+0.5]) q;`,
+			want: "expected an integer",
+		},
+		{
+			name: "floatingPointShiftCount",
+			text: `bit[2] b; bit[2] v=b << (0.5+uint(b));`,
+			want: "shift count",
+		},
+		{
+			name: "integerSumWidth",
+			text: `bit[2] b; int[2] v=int[2](b); bit[4] result=bit[4](v+v);`,
+			want: "width mismatch",
+		},
+		{
+			name: "integerSumWithConstantWidth",
+			text: `int[2] v; const int[3] k=1; bit[2] result=bit[2](k+v);`,
+			want: "width mismatch",
+		},
+		{
+			name: "aliasShadowsInteger",
+			text: `int n=1; qubit[2] q; { let n=q[0]; x q[n]; }`,
+			want: "got qubit",
+		},
+		{
+			name: "inferredArrayBound",
+			text: `def f(qubit a) -> int { return 1; } qubit q; array[int,f(q)] a={1}; rx(a[1]) q;`,
+			want: "out of range",
+		},
+		{
+			name: "emptyArrayRuntimeIndex",
+			text: `qubit q; bit b=measure q; array[int,0] a; rx(a[int(b)]) q;`,
+			want: "out of range",
+		},
+		{
+			name: "floatComplement",
+			text: `float u; qubit q; rx(~u) q;`,
+			want: "unexpected",
+		},
+		{
+			name: "vectorLogicalNot",
+			text: `bit[2] b; qubit q; rx(!b) q;`,
+			want: "unexpected",
+		},
+		{
+			name: "scalarBitSum",
+			text: `bit u; bit v; qubit q; rx(u+v) q;`,
+			want: "unexpected",
+		},
+		{
+			name: "floatShift",
+			text: `float u; qubit q; rx(u << 1) q;`,
+			want: "unexpected",
+		},
+		{
+			name: "arraySum",
+			text: `array[int,2] a; qubit q; rx(a+1) q;`,
+			want: "array",
+		},
+		{
+			name: "floatToBitVector",
+			text: `float u; bit[2] v=bit[2](u);`,
+			want: "expected an integer",
+		},
+		{
+			name: "angleToScalarBit",
+			text: `angle[2] a; bit b=bit(a);`,
+			want: "explicit width",
+		},
+		{
+			name: "runtimeDivisionByZero",
+			text: `float n; qubit q; rx(n/0) q;`,
+			want: "division by zero",
+		},
+		{
+			name: "runtimeModuloByZero",
+			text: `int n; qubit q; rx(n%(2-2)) q;`,
+			want: "division by zero",
+		},
+		{
+			name: "runtimeBuiltinModZero",
+			text: `float n; qubit q; rx(mod(n,0)) q;`,
+			want: "division by zero",
+		},
+		{
+			name: "raggedInferredDimension",
+			text: `def f(qubit a) -> int { return 1; } qubit q; array[int,2,f(q)] a={{1},{1,2}};`,
+			want: "array size mismatch",
+		},
+		{
+			name: "sizedShiftCount",
+			text: `int n; int[3] count; bit[3] result=bit[3](n << count);`,
+			want: "width mismatch",
+		},
 		{
 			name: "scalarIntegerIndex",
 			text: `int i=1; qubit q; rx(i[4]) q;`,

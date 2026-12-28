@@ -164,6 +164,7 @@ func (r *resolver) operation(op ir.Op) error {
 			return err
 		}
 
+		delete(r.values, op.Name)
 		r.registers[op.Name] = reg
 		return nil
 	case *ir.Assignment:
@@ -954,11 +955,8 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 		}
 
 		if !static {
-			// Only mod can return either an integer or a floating-point value.
-			if expr.Name == "mod" {
-				return runtimeValue{
-					width: value.Unsized,
-				}, nil
+			if expr.Name == "mod" && len(args) == 2 {
+				return runtimeBinary("mod", args[0], args[1])
 			}
 
 			return runtimeValue{
@@ -1005,13 +1003,13 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 		if param.Type.Kind != "qubit" {
 			v := args[i]
 			if param.Type.Kind == "array" {
-				if err := r.arrayParameter(param.Type); err != nil {
-					return nil, err
-				}
-
 				src, ok := v.(runtimeValue)
 				if !ok || src.array == nil {
 					return nil, fmt.Errorf("array parameter %q requires an array reference", param.Name)
+				}
+
+				if err := r.arrayParameter(param.Type, src); err != nil {
+					return nil, fmt.Errorf("array parameter %q: %w", param.Name, err)
 				}
 
 				if !param.Type.ReadOnly {
@@ -1136,8 +1134,13 @@ func (r *resolver) cast(number any, typ ir.Type) (any, error) {
 }
 
 func (dst runtimeValue) convert(number any) (any, error) {
-	if src, ok := number.(runtimeValue); ok && src.array != nil {
+	src := runtimeOperand(number)
+	if src.array != nil {
 		return nil, fmt.Errorf("expected scalar, got array")
+	}
+
+	if dst.isBitVector() && src.kind == "float" {
+		return nil, fmt.Errorf("expected an integer, got float64")
 	}
 
 	if dst.dynamicWidth {
@@ -1153,21 +1156,19 @@ func (dst runtimeValue) convert(number any) (any, error) {
 		return nil, err
 	}
 
-	if src, ok := number.(runtimeValue); ok {
-		switch {
-		case src.isBitVector() && dst.kind == "bit" && width == value.Unsized:
-			if !src.dynamicWidth && src.width != 1 {
-				return nil, fmt.Errorf("expected scalar bit")
-			}
-		case dst.kind == "bit" && (src.kind == "bool" || src.kind == "bit" && !src.isBitVector()):
-			if width != value.Unsized && width != 1 {
-				return nil, fmt.Errorf("bool to bit requires width 1")
-			}
-		case src.width != value.Unsized && width != value.Unsized && src.width != width:
-			// Floating-point precision is independent of the source bit count.
-			if dst.kind == "bit" || src.kind == "bit" && dst.kind != "float" {
-				return nil, fmt.Errorf("%s to %s width mismatch: got=%d, want=%d", src.kind, dst.kind, src.width, width)
-			}
+	switch {
+	case dst.kind == "bit" && width == value.Unsized && src.kind == "angle":
+		return nil, fmt.Errorf("angle to bit requires an explicit width")
+	case dst.kind == "bit" && width == value.Unsized && src.isBitVector():
+		if !src.dynamicWidth && src.width != 1 {
+			return nil, fmt.Errorf("expected scalar bit")
+		}
+	case dst.isBitVector() && src.kind == "bool" && width != 1:
+		return nil, fmt.Errorf("bool to bit requires width 1")
+	case src.width != value.Unsized && width != value.Unsized && src.width != width:
+		// Floating-point precision is independent of the source bit count.
+		if dst.kind == "bit" || src.kind == "bit" && dst.kind != "float" {
+			return nil, fmt.Errorf("%s to %s width mismatch: got=%d, want=%d", src.kind, dst.kind, src.width, width)
 		}
 	}
 
@@ -1200,23 +1201,6 @@ func (v runtimeValue) canBeInteger() bool {
 
 func (v runtimeValue) isBitVector() bool {
 	return v.array == nil && v.kind == "bit" && (v.width != value.Unsized || v.dynamicWidth)
-}
-
-// A bitwise operation may have a known width even when the bits are unknown.
-func runtimeOperand(v any) runtimeValue {
-	switch v := v.(type) {
-	case runtimeValue:
-		return v
-	case []bool:
-		return runtimeValue{
-			kind:  "bit",
-			width: len(v),
-		}
-	default:
-		return runtimeValue{
-			width: value.Unsized,
-		}
-	}
 }
 
 func isStatic(v any) bool {
@@ -1282,14 +1266,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 		}
 
 		if !isStatic(v) {
-			if expr.Operator == "!" {
-				return runtimeValue{
-					kind:  "bool",
-					width: value.Unsized,
-				}, nil
-			}
-
-			return v, nil
+			return runtimeUnary(expr.Operator, runtimeOperand(v))
 		}
 
 		return value.Unary(expr.Operator, v)
@@ -1320,49 +1297,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 		}
 
 		if !isStatic(left) || !isStatic(right) {
-			switch expr.Operator {
-			case "==", "!=", "<", "<=", ">", ">=", "&&", "||":
-				return runtimeValue{
-					kind:  "bool",
-					width: value.Unsized,
-				}, nil
-			case "<<", ">>":
-				if count, ok := right.(runtimeValue); ok {
-					if !count.canBeInteger() {
-						return nil, fmt.Errorf("unexpected shift count type: %s", count.kind)
-					}
-				} else if isStatic(right) {
-					if _, err := value.ShiftCount(right); err != nil {
-						return nil, err
-					}
-				}
-
-				return runtimeOperand(left), nil
-			case "&", "|", "^":
-				a, b := runtimeOperand(left), runtimeOperand(right)
-				leftBits, rightBits := a.isBitVector(), b.isBitVector()
-
-				if leftBits != rightBits && left != nil && right != nil {
-					return nil, fmt.Errorf("cannot mix bit vector and scalar operands for %s", expr.Operator)
-				}
-
-				if leftBits && rightBits && !a.dynamicWidth && !b.dynamicWidth && a.width != b.width {
-					return nil, fmt.Errorf("bitwise operands have different sizes: %d and %d", a.width, b.width)
-				}
-
-				if a.kind == "bit" && !a.dynamicWidth {
-					return a, nil
-				}
-
-				if b.kind == "bit" {
-					return b, nil
-				}
-			}
-
-			// Other binary expressions produce a scalar even when its value is unknown.
-			return runtimeValue{
-				width: value.Unsized,
-			}, nil
+			return runtimeBinary(expr.Operator, left, right)
 		}
 
 		return value.Binary(expr.Operator, left, right)
@@ -1408,7 +1343,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 				return r.indexArray(src, expr.Indices)
 			}
 
-			if !ok || src.kind != "bit" {
+			if !ok || src.kind != "bit" || (!src.isBitVector() && !r.isBitRegister(expr.Value)) {
 				return nil, fmt.Errorf("cannot index %s", expressionText(expr.Value))
 			}
 

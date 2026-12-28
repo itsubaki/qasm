@@ -35,22 +35,45 @@ func (r *resolver) scalarType(typ ir.Type) (runtimeValue, error) {
 	return dst, dst.validateWidth()
 }
 
-// Array references already carry their shape, but their declared type
-// can itself contain quantum calls.
-func (r *resolver) arrayParameter(typ ir.Type) error {
-	if _, err := r.scalarType(*typ.Element); err != nil {
+// A reference keeps its element type and shape, including any sliced axes.
+// Evaluate the declared sizes even when they depend on quantum calls.
+func (r *resolver) arrayParameter(typ ir.Type, src runtimeValue) error {
+	element, err := r.scalarType(*typ.Element)
+	if err != nil {
 		return err
 	}
 
-	for _, dim := range typ.Dimensions {
-		if _, err := r.arraySize(dim); err != nil {
+	shape := src.array.shape
+	if typ.Rank != nil {
+		rank, err := r.arraySize(typ.Rank)
+		if err != nil {
 			return err
+		}
+
+		if rank != value.Unsized && rank != len(shape) {
+			return fmt.Errorf("array rank mismatch: got=%d, want=%d", len(shape), rank)
+		}
+	} else {
+		if len(typ.Dimensions) != len(shape) {
+			return fmt.Errorf("array rank mismatch: got=%d, want=%d", len(shape), len(typ.Dimensions))
+		}
+
+		for i, dim := range typ.Dimensions {
+			size, err := r.arraySize(dim)
+			if err != nil {
+				return err
+			}
+
+			if size >= 0 && shape[i] >= 0 && size != shape[i] {
+				return fmt.Errorf("array dimension mismatch at axis %d: got=%d, want=%d", i, shape[i], size)
+			}
 		}
 	}
 
-	if typ.Rank != nil {
-		_, err := r.arraySize(typ.Rank)
-		return err
+	sized := src.width != value.Unsized || src.dynamicWidth
+	if src.kind != element.kind || sized != (typ.Element.Size != nil) ||
+		(!src.dynamicWidth && !element.dynamicWidth && src.width != element.width) {
+		return fmt.Errorf("array element type mismatch")
 	}
 
 	return nil
@@ -139,13 +162,25 @@ func (element runtimeValue) arrayItems(shape []int, v any) ([]any, error) {
 		}
 
 		for i, n := range src.array.shape {
-			if n >= 0 && shape[i] >= 0 && n != shape[i] {
+			if shape[i] == value.Unsized {
+				shape[i] = n
+			}
+
+			if n >= 0 && n != shape[i] {
 				return nil, fmt.Errorf("array size mismatch: got=%d, want=%d", n, shape[i])
 			}
 		}
 
 		items, ok = src.array.items, true
 		if items == nil {
+			// Even without stored items, each nonempty leaf must be convertible.
+			if !slices.Contains(shape, 0) {
+				src.array = nil
+				if _, err := element.convert(src); err != nil {
+					return nil, err
+				}
+			}
+
 			return nil, nil
 		}
 	}
@@ -154,7 +189,12 @@ func (element runtimeValue) arrayItems(shape []int, v any) ([]any, error) {
 		return nil, fmt.Errorf("expected array initializer")
 	}
 
-	if shape[0] >= 0 && len(items) != shape[0] {
+	// Every row must agree on the length inferred from the first row.
+	if shape[0] == value.Unsized {
+		shape[0] = len(items)
+	}
+
+	if len(items) != shape[0] {
 		return nil, fmt.Errorf("array size mismatch: got=%d, want=%d", len(items), shape[0])
 	}
 
@@ -272,10 +312,16 @@ func (r *resolver) arraySelection(expr ir.Expr, size int) (arraySelection, error
 	}
 
 	n, known, err := r.indexInteger(expr)
-	if err != nil || !known || size < 0 {
-		return arraySelection{
-			count: value.Unsized,
-		}, err
+	if err != nil {
+		return arraySelection{}, err
+	}
+
+	if size == 0 {
+		return arraySelection{}, fmt.Errorf("array index out of range for size 0")
+	}
+
+	if !known || size < 0 {
+		return arraySelection{count: value.Unsized}, nil
 	}
 
 	if n < 0 {
