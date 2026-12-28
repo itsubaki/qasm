@@ -9,8 +9,9 @@ import (
 )
 
 type gateDisplay struct {
-	params string
-	swap   bool
+	standardTarget bool
+	params         string
+	swap           bool
 }
 
 type Layout struct {
@@ -66,7 +67,11 @@ func (l *Layout) Ops() []ir.Op {
 func (l *Layout) gateLabel(g *ir.Gate) string {
 	// Keep conventional gate labels unless an explicit uppercase name
 	// in this circuit would make two different gates look identical.
+	display := l.display[g]
 	name := g.Name
+	if display.standardTarget && l.names[name] {
+		name = strings.ToLower(name)
+	}
 	switch name {
 	case "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx", "rx", "ry", "rz",
 		"p", "phase", "swap", "id", "u1", "u2", "u3":
@@ -76,7 +81,7 @@ func (l *Layout) gateLabel(g *ir.Gate) string {
 	}
 
 	name = gateName(g, name)
-	if params := l.display[g].params; params != "" {
+	if params := display.params; params != "" {
 		return name + "(" + params + ")"
 	}
 

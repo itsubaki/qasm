@@ -731,3 +731,57 @@ func TestValue_ShiftRight_unsupportedOperands(t *testing.T) {
 		}
 	}
 }
+
+func TestShiftCount(t *testing.T) {
+	type want struct {
+		Count uint64
+		Err   bool
+	}
+	cases := []struct {
+		input any
+		want  want
+	}{
+		{
+			input: int64(0),
+			want: want{
+				Count: 0,
+			},
+		},
+		{
+			input: 3,
+			want: want{
+				Count: 3,
+			},
+		},
+		{
+			input: ^uint(0),
+			want: want{
+				Count: uint64(^uint(0)),
+			},
+		},
+		{
+			input: int64(-1),
+			want: want{
+				Err: true,
+			},
+		},
+		{
+			input: 1.5,
+			want: want{
+				Err: true,
+			},
+		},
+	}
+
+	for _, c := range cases {
+		got, err := value.ShiftCount(c.input)
+		if (err != nil) != c.want.Err {
+			t.Errorf("ShiftCount(%v) error = %v, want error = %v", c.input, err, c.want.Err)
+			continue
+		}
+
+		if err == nil && got != c.want.Count {
+			t.Errorf("ShiftCount(%v) = %d, want %d", c.input, got, c.want.Count)
+		}
+	}
+}

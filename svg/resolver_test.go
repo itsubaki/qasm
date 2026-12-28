@@ -28,6 +28,14 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 			},
 		},
 		{
+			name: "nestedBuiltins",
+			decl: "const int n = mod(int(sqrt(25)), 3);",
+			want: want{
+				Qubits: 2,
+				Wires:  4,
+			},
+		},
+		{
 			name: "staticShortCircuit",
 			decl: `const int n = int(true || (1 / 0 == 0));`,
 			want: want{

@@ -92,6 +92,7 @@ func (r *resolver) operation(op ir.Op) error {
 	case *ir.Declaration:
 		return r.declaration(op)
 	case *ir.GateDefinition:
+		r.names[op.Name] = true
 		r.gates[op.Name] = r.gateInfo(op)
 		return nil
 	case *ir.FunctionDefinition:
@@ -213,17 +214,19 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 	}
 
 	var initial any
-	if op.Value != nil && !op.Input && !measuring {
-		var err error
+	var measured register
+	var err error
+	if measuring {
+		measured, err = r.quantum(measure.Operand)
+	} else if op.Value != nil && !op.Input {
 		initial, err = r.eval(op.Value)
-		if err != nil {
-			return err
-		}
+	}
+	if err != nil {
+		return err
 	}
 
 	switch typ.Kind {
 	case "int", "uint", "float", "angle", "bool", "bit":
-		var err error
 		initial, err = r.cast(initial, typ)
 		if err != nil {
 			return err
@@ -280,9 +283,7 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 	}
 
 	if measuring {
-		return r.measure(measure, &ir.Identifier{
-			Name: op.Name,
-		})
+		return r.measureInto(measured, r.registers[op.Name])
 	}
 
 	return nil
@@ -688,7 +689,9 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 }
 
 func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
+	var display gateDisplay
 	if info := standardGate(op.Name); source == nil && len(op.Body) == 0 && info.controls > 0 {
+		display.standardTarget = true
 		targets, err := op.Targets()
 		if err != nil {
 			return err
@@ -719,15 +722,16 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	}
 
 	if op.Name != "gphase" {
-		var display gateDisplay
 		if source != nil {
-			display.swap = r.gates[source.Name].swap
+			info := r.gates[source.Name]
+			display.standardTarget = info.controls > 0
+			display.swap = info.swap
 			display.params = expressionList(source.Params)
 		} else {
 			display.swap = op.Body == nil && strings.EqualFold(op.Name, "swap")
 		}
 
-		if display.swap || display.params != "" {
+		if display.standardTarget || display.swap || display.params != "" {
 			r.display[op] = display
 		}
 
@@ -760,9 +764,11 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	// control is represented by X P X, preserving the remaining controls.
 	gate := *op
 	gate.Name = "P"
+	display.standardTarget = true
 	if source != nil {
-		r.display[&gate] = gateDisplay{params: expressionList(source.Params)}
+		display.params = expressionList(source.Params)
 	}
+	r.display[&gate] = display
 
 	gate.Modifiers = slices.Clone(op.Modifiers)
 	for i := len(gate.Modifiers) - 1; i >= 0; i-- {
@@ -781,19 +787,20 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 
 	target := []ir.Qubit{controls[len(controls)-1].Qubit}
 	negative := controls[len(controls)-1].Negative
+
+	flip := func() {
+		x := &ir.Gate{Name: "X", Qubits: target}
+		r.display[x] = gateDisplay{standardTarget: true}
+		r.ops = append(r.ops, x)
+	}
+
 	if negative {
-		r.ops = append(r.ops, &ir.Gate{
-			Name:   "X",
-			Qubits: target,
-		})
+		flip()
 	}
 
 	r.ops = append(r.ops, &gate)
 	if negative {
-		r.ops = append(r.ops, &ir.Gate{
-			Name:   "X",
-			Qubits: target,
-		})
+		flip()
 	}
 
 	return nil
@@ -834,6 +841,10 @@ func (r *resolver) measure(expr *ir.MeasureExpr, target ir.Expr) error {
 		return err
 	}
 
+	return r.measureInto(reg, bits)
+}
+
+func (r *resolver) measureInto(reg, bits register) error {
 	if len(bits.clbits) == 0 {
 		return fmt.Errorf("measurement target must be a bit register")
 	}
@@ -847,6 +858,7 @@ func (r *resolver) measure(expr *ir.MeasureExpr, target ir.Expr) error {
 		if seen[id] {
 			return fmt.Errorf("duplicate measurement target %d", id)
 		}
+
 		seen[id] = true
 	}
 
@@ -1078,10 +1090,23 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 		if !isStatic(left) || !isStatic(right) {
 			switch expr.Operator {
 			case "<<", ">>":
+				if isStatic(right) {
+					if _, err := value.ShiftCount(right); err != nil {
+						return nil, err
+					}
+				}
+
 				return runtimeOperand(left), nil
 			case "&", "|", "^":
 				a, b := runtimeOperand(left), runtimeOperand(right)
-				if a.kind == "bit" && b.kind == "bit" && a.width != b.width {
+				leftBits := a.kind == "bit" && a.width != value.Unsized
+				rightBits := b.kind == "bit" && b.width != value.Unsized
+
+				if leftBits != rightBits && left != nil && right != nil {
+					return nil, fmt.Errorf("cannot mix bit vector and scalar operands for %s", expr.Operator)
+				}
+
+				if leftBits && rightBits && a.width != b.width {
 					return nil, fmt.Errorf("bitwise operands have different sizes: %d and %d", a.width, b.width)
 				}
 
@@ -1103,7 +1128,24 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			return r.call(expr, true)
 		}
 
-		return nil, r.evalAll(expr.Args)
+		// Evaluate every argument even when an earlier result is unknown:
+		// subsequent arguments can contain quantum calls.
+		args := make([]any, len(expr.Args))
+		static := true
+		for i, arg := range expr.Args {
+			v, err := r.eval(arg)
+			if err != nil {
+				return nil, err
+			}
+			args[i] = v
+			static = static && isStatic(v)
+		}
+
+		if !static {
+			return nil, nil
+		}
+
+		return value.Builtin(expr.Name, args...)
 	case *ir.ArrayExpr:
 		return nil, r.evalAll(expr.Values)
 	case *ir.SetExpr:

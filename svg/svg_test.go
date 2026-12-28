@@ -661,6 +661,45 @@ func TestSVG_elements(t *testing.T) {
 			},
 		},
 		{
+			name: "builtinPower",
+			text: `include "stdgates.inc"; qubit q; pow(sqrt(4)) @ x q;`,
+			want: want{
+				Contains: []string{">pow(2) @ X</text>"},
+			},
+		},
+		{
+			name: "controlledGateNameCollision",
+			text: `include "stdgates.inc"; gate X a { U(0,0,0) a; }
+				qubit[2] q; cx q[0],q[1]; ctrl @ X q[0],q[1];`,
+			want: want{
+				Contains: []string{">x</text>", ">X</text>"},
+			},
+		},
+		{
+			name: "controlledGateWithUppercaseDefinition",
+			text: `include "stdgates.inc"; gate X a { U(0,0,0) a; } qubit[2] q; cx q[0],q[1];`,
+			want: want{
+				Contains: []string{">x</text>"},
+				Excludes: ">X</text>",
+			},
+		},
+		{
+			name: "controlledPhaseNameCollision",
+			text: `gate P a { U(0,0,0) a; } gate X a { U(0,0,0) a; }
+				qubit q; negctrl @ gphase(pi) q; P q; X q;`,
+			want: want{
+				Contains: []string{">x</text>", ">p(pi)</text>", ">P</text>", ">X</text>"},
+			},
+		},
+		{
+			name: "controlledSwapNameCollision",
+			text: `include "stdgates.inc"; gate SWAP a,b { U(0,0,0) a; }
+				qubit[3] q; ctrl @ SWAP q[0],q[1],q[2]; cswap q[0],q[1],q[2];`,
+			want: want{
+				Contains: []string{">swap</text>", ">SWAP</text>"},
+			},
+		},
+		{
 			name: "interleavedParameters",
 			text: `def rotate(float t, qubit a, float p) { U(t,p,0) a; } qubit q; rotate(pi,q,pi/2);`,
 			want: want{

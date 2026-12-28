@@ -117,6 +117,40 @@ func TestNewLayout_broadcast(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "measurementShadowsQubit",
+			decl: "qubit q;",
+			call: "{ bit q = measure q; }",
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "measurementShadowsIndex",
+			decl: "qubit[2] q; int i = 1;",
+			call: "{ bit i = measure q[i]; }",
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
+			name: "builtinIndex",
+			decl: "qubit[2] q;",
+			call: "x q[int(sqrt(1))];",
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
+			name: "builtinEvaluatesBothQuantumArguments",
+			decl: "def flip(qubit a) -> int { U(pi,0,pi) a; return 1; } qubit[3] q;",
+			call: "U(mod(flip(q[0]),flip(q[1])),0,0) q[2];",
+			qubits: [][]ir.Qubit{
+				{0},
+				{1},
+				{2},
+			},
+		},
+		{
 			name: "quantumCallInParameter",
 			decl: "def flip(qubit a) -> float { U(pi,0,pi) a; return 0; } qubit aux; qubit[2] q;",
 			call: "U(sin(flip(aux)),0,0) q;",
@@ -513,6 +547,36 @@ func TestNewLayout_invalid(t *testing.T) {
 			name: "castAfterBitwiseAnd",
 			text: `bit[4] b; int[8] n = int[8]("0101" & b);`,
 			want: "width mismatch",
+		},
+		{
+			name: "bitVectorAndInteger",
+			text: "bit[2] b; bit[2] v = b & 1;",
+			want: "bit vector",
+		},
+		{
+			name: "integerOrMeasuredVector",
+			text: "qubit[2] q; bit[2] b = measure q; bit[2] v = 1 | b;",
+			want: "bit vector",
+		},
+		{
+			name: "bitVectorXorRuntimeInteger",
+			text: "bit[2] b; input int n; bit[2] v = b ^ n;",
+			want: "bit vector",
+		},
+		{
+			name: "negativeLeftShift",
+			text: "bit[2] b; bit[2] v = b << -1;",
+			want: "negative shift count",
+		},
+		{
+			name: "negativeRightShift",
+			text: "qubit[2] q; bit[2] b = measure q; const int[8] n = -2; bit[2] v = b >> n;",
+			want: "negative shift count",
+		},
+		{
+			name: "invalidBuiltinArgument",
+			text: "pow(sqrt(-1)) @ x $0;",
+			want: "non-finite",
 		},
 		{
 			name: "bitwiseWidthMismatch",
