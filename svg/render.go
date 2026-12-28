@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -50,6 +51,16 @@ func (l *Layout) gateLabel(g *ir.Gate) string {
 	return name + "(" + strings.Join(params, ",") + ")"
 }
 
+func (s *subroutine) argumentWidth(fontSize int) int {
+	if len(s.Qubits) < 2 {
+		return 0
+	}
+
+	// Reserve space for the widest argument number and a gap before the name.
+	digits := len(strconv.Itoa(len(s.Qubits) - 1))
+	return (digits + 1) * (fontSize*2 + 2) / 3
+}
+
 func Render(layout *Layout, config Config) (string, error) {
 	var phaseLabel string
 	if len(layout.GlobalPhases) > 0 {
@@ -64,16 +75,18 @@ func Render(layout *Layout, config Config) (string, error) {
 		widths[i] = config.OpWidth
 		for _, op := range layer.Ops {
 			var label string
+			var argumentWidth int
 			switch op := op.(type) {
 			case *ir.Gate:
 				label = layout.gateLabel(op)
 			case *subroutine:
 				label = op.Name
+				argumentWidth = op.argumentWidth(config.FontSize)
 			default:
 				continue
 			}
 
-			widths[i] = max(widths[i], utf8.RuneCountInString(label)*(config.FontSize*2+2)/3+12)
+			widths[i] = max(widths[i], argumentWidth+utf8.RuneCountInString(label)*(config.FontSize*2+2)/3+12)
 		}
 
 		width += config.WireGap + widths[i] - config.OpWidth
@@ -235,8 +248,17 @@ func Render(layout *Layout, config Config) (string, error) {
 					config.Theme.SubStroke,
 				)
 
+				labelX := x + (opWidth+o.argumentWidth(config.FontSize))/2
+				if len(o.Qubits) > 1 {
+					for index, wire := range o.Qubits {
+						y := config.WireStartY + int(wire)*config.WireGap
+						fmt.Fprintf(&b, `<text x="%d" y="%d" dominant-baseline="central" fill="%s" font-family="monospace" font-size="%d" class="argument-label">%d</text>`,
+							x+5, y, config.Theme.SubStroke, config.FontSize, index)
+					}
+				}
+
 				fmt.Fprintf(&b, `<text x="%d" y="%d" text-anchor="middle" fill="%s" class="gate-label">%s</text>`,
-					x+opWidth/2,
+					labelX,
 					centerY+config.OpHeight/2-13,
 					config.Theme.Text,
 					html.EscapeString(o.Name),

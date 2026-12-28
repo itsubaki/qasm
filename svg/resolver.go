@@ -28,8 +28,9 @@ type functionInfo struct {
 }
 
 type gateInfo struct {
-	arity int
-	cx    bool
+	arity    int
+	controls int
+	target   string
 }
 
 type resolver struct {
@@ -88,7 +89,7 @@ func (r *resolver) operation(op ir.Op) error {
 	case *ir.Declaration:
 		return r.declaration(op)
 	case *ir.GateDefinition:
-		r.gates[op.Name] = gateInfo{arity: len(op.Qubits), cx: r.isCX(op)}
+		r.gates[op.Name] = r.gateInfo(op)
 		return nil
 	case *ir.FunctionDefinition:
 		r.functions[op.Name] = functionInfo{
@@ -470,38 +471,126 @@ func (r *resolver) indexSet(expr ir.Expr, size int) ([]int64, bool, error) {
 	}
 }
 
-// Recognize the standard cx and CX definitions without reinterpreting
-// unrelated user-defined gates that happen to have the same name.
-func (r *resolver) isCX(def *ir.GateDefinition) bool {
-	if !strings.EqualFold(def.Name, "cx") || len(def.Qubits) != 2 || len(def.Body) != 1 || len(def.Params) != 0 {
-		return false
+// Standard controlled gates use the leading operands as controls.
+// Keep all four CU parameters visible, including the conditional phase.
+func standardGate(name string) gateInfo {
+	switch strings.ToLower(name) {
+	case "cx", "cy", "cz", "ch", "cp", "cphase", "crx", "cry", "crz":
+		return gateInfo{arity: 2, controls: 1, target: strings.ToUpper(name[1:])}
+	case "cu":
+		return gateInfo{arity: 2, controls: 1, target: "CU"}
+	case "ccx":
+		return gateInfo{arity: 3, controls: 2, target: "X"}
+	case "cswap":
+		return gateInfo{arity: 3, controls: 1, target: "SWAP"}
 	}
-	call, ok := def.Body[0].(*ir.GateCall)
-	if !ok || len(call.Operands) != 2 || len(call.Params) != 0 {
-		return false
+	return gateInfo{}
+}
+
+// Check the definition as well as the name: a user-defined gate may use
+// the same name without having the standard gate's control semantics.
+func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
+	plain := gateInfo{arity: len(def.Qubits)}
+	info := standardGate(def.Name)
+	if info.controls == 0 || info.arity != plain.arity {
+		return plain
 	}
 
+	body, params := def.Body, def.Params
+	if info.target == "CU" {
+		// cu(a,b,d,g) applies a phase to the control before ctrl @ U(a,b,d).
+		if len(body) != 2 || len(params) != 4 {
+			return plain
+		}
+		phase, ok := body[0].(*ir.GateCall)
+		if !ok || phase.Name != "p" || len(phase.Operands) != 1 || len(phase.Modifiers) != 0 {
+			return plain
+		}
+		if id, ok := phase.Operands[0].(*ir.Identifier); !ok || id.Name != def.Qubits[0] {
+			return plain
+		}
+		body, params = body[1:], params[:3]
+	}
+
+	if len(body) != 1 {
+		return plain
+	}
+	call, ok := body[0].(*ir.GateCall)
+	if !ok || len(call.Operands) != plain.arity || len(call.Params) != len(params) {
+		return plain
+	}
 	for i, operand := range call.Operands {
 		if id, ok := operand.(*ir.Identifier); !ok || id.Name != def.Qubits[i] {
-			return false
+			return plain
+		}
+	}
+	for i, param := range call.Params {
+		if id, ok := param.(*ir.Identifier); !ok || id.Name != params[i] {
+			return plain
 		}
 	}
 
-	if len(call.Modifiers) == 0 {
-		return r.gates[call.Name].cx
+	if len(call.Modifiers) == 0 && r.gates[call.Name] == info {
+		return info
 	}
-
-	if call.Name != "x" || len(call.Modifiers) != 1 || call.Modifiers[0].Kind != ir.Ctrl {
-		return false
+	target := strings.ToLower(info.target)
+	if info.target == "CU" {
+		target = "U"
+	}
+	if call.Name != target || len(call.Modifiers) != 1 || call.Modifiers[0].Kind != ir.Ctrl {
+		return plain
 	}
 
 	count, ok := call.Modifiers[0].Argument.(*ir.Literal)
-	return ok && count.Value == int64(1)
+	if !ok || count.Value != int64(info.controls) {
+		return plain
+	}
+	return info
 }
 
 func (r *resolver) gateCall(op *ir.GateCall) error {
 	if op.Duration != nil {
 		return fmt.Errorf("gate durations are unsupported in SVG")
+	}
+
+	// Evaluate arguments once before broadcasting, in executor order.
+	if err := r.evalAll(op.Params); err != nil {
+		return err
+	}
+
+	var modifiers []ir.Modifier
+	var controlCount int
+	for _, modifier := range op.Modifiers {
+		mod := ir.Modifier{
+			Kind: modifier.Kind,
+		}
+
+		switch modifier.Kind {
+		case ir.Ctrl, ir.NegCtrl:
+			count, err := r.integer(modifier.Argument)
+			if err != nil {
+				return err
+			}
+
+			if count < 1 || count > int64(len(op.Operands)) {
+				return fmt.Errorf("invalid control count %d", count)
+			}
+
+			mod.Count = int(count)
+			controlCount += mod.Count
+		case ir.Pow:
+			power, err := r.number(modifier.Argument)
+			if err != nil {
+				return err
+			}
+
+			mod.Power, err = value.Number(power)
+			if err != nil {
+				return err
+			}
+		}
+
+		modifiers = append(modifiers, mod)
 	}
 
 	var operands []register
@@ -525,41 +614,6 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 		operands = append(operands, reg)
 	}
 
-	var modifiers []ir.Modifier
-	var controlCount int
-	for _, modifier := range op.Modifiers {
-		mod := ir.Modifier{
-			Kind: modifier.Kind,
-		}
-
-		switch modifier.Kind {
-		case ir.Ctrl, ir.NegCtrl:
-			count, err := r.integer(modifier.Argument)
-			if err != nil {
-				return err
-			}
-
-			if count < 1 || count > int64(len(operands)) {
-				return fmt.Errorf("invalid control count %d", count)
-			}
-
-			mod.Count = int(count)
-			controlCount += mod.Count
-		case ir.Pow:
-			power, err := r.number(modifier.Argument)
-			if err != nil {
-				return err
-			}
-
-			mod.Power, err = value.Number(power)
-			if err != nil {
-				return err
-			}
-		}
-
-		modifiers = append(modifiers, mod)
-	}
-
 	info, ok := r.gates[op.Name]
 	if !ok {
 		return fmt.Errorf("undefined gate %q", op.Name)
@@ -570,9 +624,9 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 	}
 
 	name := op.Name
-	if info.cx {
-		name = "X"
-		modifiers = append(modifiers, ir.Modifier{Kind: ir.Ctrl, Count: 1})
+	if info.controls > 0 {
+		name = info.target
+		modifiers = append(modifiers, ir.Modifier{Kind: ir.Ctrl, Count: info.controls})
 	}
 
 	for i := range size {
@@ -595,19 +649,19 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 }
 
 func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
-	if source == nil && strings.EqualFold(op.Name, "cx") && len(op.Body) == 0 {
+	if info := standardGate(op.Name); source == nil && len(op.Body) == 0 && info.controls > 0 {
 		targets, err := op.Targets()
 		if err != nil {
 			return err
 		}
 
-		if len(targets) != 2 {
-			return fmt.Errorf("CX expects two operands, got %d", len(targets))
+		if len(targets) != info.arity {
+			return fmt.Errorf("%s expects %d operands, got %d", op.Name, info.arity, len(targets))
 		}
 
 		gate := *op
-		gate.Name = "X"
-		gate.Modifiers = append(slices.Clone(op.Modifiers), ir.Modifier{Kind: ir.Ctrl, Count: 1})
+		gate.Name = info.target
+		gate.Modifiers = append(slices.Clone(op.Modifiers), ir.Modifier{Kind: ir.Ctrl, Count: info.controls})
 		op = &gate
 	}
 
@@ -886,6 +940,18 @@ type runtimeValue struct {
 	width int
 }
 
+// A bitwise operation may have a known width even when the bits are unknown.
+func runtimeOperand(v any) runtimeValue {
+	switch v := v.(type) {
+	case runtimeValue:
+		return v
+	case []bool:
+		return runtimeValue{kind: "bit", width: len(v)}
+	default:
+		return runtimeValue{width: value.Unsized}
+	}
+}
+
 func isStatic(v any) bool {
 	_, dynamic := v.(runtimeValue)
 	return v != nil && !dynamic
@@ -916,8 +982,14 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 		return r.cast(v, expr.Type)
 	case *ir.UnaryExpr:
 		v, err := r.eval(expr.Value)
-		if err != nil || !isStatic(v) {
+		if err != nil {
 			return nil, err
+		}
+		if !isStatic(v) {
+			if expr.Operator == "~" || expr.Operator == "+" {
+				return v, nil
+			}
+			return nil, nil
 		}
 		return value.Unary(expr.Operator, v)
 	case *ir.BinaryExpr:
@@ -942,8 +1014,26 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 		}
 
 		right, err := r.eval(expr.Right)
-		if err != nil || !isStatic(left) || !isStatic(right) {
+		if err != nil {
 			return nil, err
+		}
+		if !isStatic(left) || !isStatic(right) {
+			switch expr.Operator {
+			case "<<", ">>":
+				return runtimeOperand(left), nil
+			case "&", "|", "^":
+				a, b := runtimeOperand(left), runtimeOperand(right)
+				if a.kind == "bit" && b.kind == "bit" && a.width != b.width {
+					return nil, fmt.Errorf("bitwise operands have different sizes: %d and %d", a.width, b.width)
+				}
+				if a.kind == "bit" {
+					return a, nil
+				}
+				if b.kind == "bit" {
+					return b, nil
+				}
+			}
+			return nil, nil
 		}
 
 		return value.Binary(expr.Operator, left, right)
@@ -1069,6 +1159,13 @@ func expressionText(expr ir.Expr) string {
 			return strconv.Quote(fmt.Sprint(expr.Value))
 		}
 
+		if n, ok := expr.Value.(float64); ok {
+			text := strconv.FormatFloat(n, 'g', -1, 64)
+			if !strings.ContainsAny(text, ".eE") {
+				text += ".0"
+			}
+			return text
+		}
 		return fmt.Sprint(expr.Value)
 	case *ir.Identifier:
 		return expr.Name
@@ -1082,7 +1179,9 @@ func expressionText(expr ir.Expr) string {
 		return expr.Operator + text
 	case *ir.BinaryExpr:
 		left, right := expressionText(expr.Left), expressionText(expr.Right)
-		if _, ok := expr.Left.(*ir.BinaryExpr); ok {
+		_, binary := expr.Left.(*ir.BinaryExpr)
+		_, unary := expr.Left.(*ir.UnaryExpr)
+		if binary || (unary && expr.Operator == "**") {
 			left = "(" + left + ")"
 		}
 

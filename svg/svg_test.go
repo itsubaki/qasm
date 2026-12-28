@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -111,31 +112,156 @@ func TestSVG_layoutError(t *testing.T) {
 	}
 }
 
-func TestSVG_controlledX(t *testing.T) {
+func TestSVG_controlledGates(t *testing.T) {
+	type want struct {
+		Controls []int
+		Label    string
+		Targets  int
+	}
 	cases := []struct {
 		name string
 		text string
-		want int
+		want want
 	}{
 		{
 			name: "firstWireControls",
 			text: `cx q[0], q[1];`,
-			want: 0,
+			want: want{
+				Controls: []int{0},
+				Label:    "X",
+				Targets:  1,
+			},
 		},
 		{
 			name: "secondWireControls",
 			text: `cx q[1], q[0];`,
-			want: 1,
+			want: want{
+				Controls: []int{1},
+				Label:    "X",
+				Targets:  1,
+			},
 		},
 		{
 			name: "uppercaseAlias",
 			text: `CX q[1], q[0];`,
-			want: 1,
+			want: want{
+				Controls: []int{1},
+				Label:    "X",
+				Targets:  1,
+			},
+		},
+		{
+			name: "cy",
+			text: `cy q[2], q[1];`,
+			want: want{
+				Controls: []int{2},
+				Label:    "Y",
+				Targets:  1,
+			},
+		},
+		{
+			name: "cz",
+			text: `cz q[2], q[1];`,
+			want: want{
+				Controls: []int{2},
+				Label:    "Z",
+				Targets:  1,
+			},
+		},
+		{
+			name: "ch",
+			text: `ch q[2], q[1];`,
+			want: want{
+				Controls: []int{2},
+				Label:    "H",
+				Targets:  1,
+			},
+		},
+		{
+			name: "cp",
+			text: `cp(pi) q[2], q[1];`,
+			want: want{
+				Controls: []int{2},
+				Label:    "P(pi)",
+				Targets:  1,
+			},
+		},
+		{
+			name: "crx",
+			text: `crx(pi) q[2], q[1];`,
+			want: want{
+				Controls: []int{2},
+				Label:    "RX(pi)",
+				Targets:  1,
+			},
+		},
+		{
+			name: "cry",
+			text: `cry(pi) q[2], q[1];`,
+			want: want{
+				Controls: []int{2},
+				Label:    "RY(pi)",
+				Targets:  1,
+			},
+		},
+		{
+			name: "crz",
+			text: `crz(pi) q[2], q[1];`,
+			want: want{
+				Controls: []int{2},
+				Label:    "RZ(pi)",
+				Targets:  1,
+			},
+		},
+		{
+			name: "cphase",
+			text: `cphase(pi) q[2], q[1];`,
+			want: want{
+				Controls: []int{2},
+				Label:    "PHASE(pi)",
+				Targets:  1,
+			},
+		},
+		{
+			name: "cu",
+			text: `cu(pi,0,0,pi) q[2], q[1];`,
+			want: want{
+				Controls: []int{2},
+				Label:    "CU(pi,0,0,pi)",
+				Targets:  1,
+			},
+		},
+		{
+			name: "ccx",
+			text: `ccx q[2], q[0], q[1];`,
+			want: want{
+				Controls: []int{2, 0},
+				Label:    "X",
+				Targets:  1,
+			},
+		},
+		{
+			name: "cswap",
+			text: `cswap q[2], q[0], q[1];`,
+			want: want{
+				Controls: []int{2},
+				Label:    "SWAP",
+				Targets:  2,
+			},
+		},
+		{
+			name: "outerControl",
+			text: `ctrl @ crx(pi) q[1],q[2],q[0];`,
+			want: want{
+				Controls: []int{1, 2},
+				Label:    "RX(pi)",
+				Targets:  1,
+			},
 		},
 	}
 
 	for _, c := range cases {
-		circuit, err := compiler.Compile(`include "stdgates.inc"; qubit[2] q; ` + c.text)
+		circuit, err := compiler.Compile(`include "stdgates.inc"; qubit[3] q; ` + c.text)
 		if err != nil {
 			t.Errorf("%s: Compile(%q): %v", c.name, c.text, err)
 			continue
@@ -158,13 +284,74 @@ func TestSVG_controlledX(t *testing.T) {
 			continue
 		}
 
-		want := config.WireStartY + c.want*config.WireGap
-		if len(root.Circles) != 1 || root.Circles[0].Y != want {
-			t.Errorf("%s: SVG(%q) controls = %v, want one at y=%d", c.name, c.text, root.Circles, want)
+		var got []int
+		for _, circle := range root.Circles {
+			got = append(got, (circle.Y-config.WireStartY)/config.WireGap)
+		}
+		if !slices.Equal(got, c.want.Controls) {
+			t.Errorf("%s: SVG(%q) control wires = %v, want %v", c.name, c.text, got, c.want.Controls)
 		}
 
-		if got := strings.Count(diagram, ">X</text>"); got != 1 {
-			t.Errorf("%s: SVG(%q) targets = %d, want 1", c.name, c.text, got)
+		if got := strings.Count(diagram, ">"+c.want.Label+"</text>"); got != c.want.Targets {
+			t.Errorf("%s: SVG(%q) %s targets = %d, want %d", c.name, c.text, c.want.Label, got, c.want.Targets)
+		}
+	}
+}
+
+func TestSVG_subroutineArguments(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want []int
+	}{
+		{
+			name: "forward",
+			text: "f(q[0],q[1]);",
+			want: []int{0, 1},
+		},
+		{
+			name: "reverse",
+			text: "f(q[1],q[0]);",
+			want: []int{1, 0},
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(`def f(qubit a, qubit b) { U(pi,0,pi) a; } qubit[2] q; ` + c.text)
+		if err != nil {
+			t.Errorf("%s: Compile(%q): %v", c.name, c.text, err)
+			continue
+		}
+		config := svg.DefaultConfig
+		diagram, err := svg.SVG(circuit, config)
+		if err != nil {
+			t.Errorf("%s: SVG(%q): %v", c.name, c.text, err)
+			continue
+		}
+
+		var root struct {
+			Labels []struct {
+				Class string `xml:"class,attr"`
+				Y     int    `xml:"y,attr"`
+				Text  string `xml:",chardata"`
+			} `xml:"text"`
+		}
+		if err := xml.Unmarshal([]byte(diagram), &root); err != nil {
+			t.Errorf("%s: invalid SVG XML: %v", c.name, err)
+			continue
+		}
+
+		got := make(map[string]int)
+		for _, label := range root.Labels {
+			if label.Class == "argument-label" {
+				got[label.Text] = label.Y
+			}
+		}
+		for position, wire := range c.want {
+			want := config.WireStartY + wire*config.WireGap
+			if y := got[fmt.Sprint(position)]; y != want {
+				t.Errorf("%s: SVG(%q) argument %d y = %d, want %d", c.name, c.text, position, y, want)
+			}
 		}
 	}
 }
@@ -353,6 +540,48 @@ func TestSVG_elements(t *testing.T) {
 		text string
 		want want
 	}{
+		{
+			name: "phaseCall",
+			text: `def flip(qubit a) -> float { U(pi,0,pi) a; return 0; } qubit q; gphase(flip(q));`,
+			want: want{
+				Contains: []string{">FLIP</text>"},
+			},
+		},
+		{
+			name: "negativePowerBase",
+			text: `gphase((-2)**2);`,
+			want: want{
+				Contains: []string{"gphase((-2)**2)"},
+			},
+		},
+		{
+			name: "floatDivision",
+			text: `gphase(1.0/2.0);`,
+			want: want{
+				Contains: []string{"gphase(1.0/2.0)"},
+			},
+		},
+		{
+			name: "integerDivision",
+			text: `gphase(1/2);`,
+			want: want{
+				Contains: []string{"gphase(1/2)"},
+			},
+		},
+		{
+			name: "floatGateArgument",
+			text: `qubit q; U(1.0/2.0,0,0) q;`,
+			want: want{
+				Contains: []string{">U(1.0/2.0,0,0)</text>"},
+			},
+		},
+		{
+			name: "matchingWidths",
+			text: `bit[4] b; uint[4] n = uint[4]((~b << 1) ^ "0110"); qubit q; U(0,0,0) q;`,
+			want: want{
+				Contains: []string{">U(0,0,0)</text>"},
+			},
+		},
 		{
 			name: "customCX",
 			text: `gate cx a, b { U(pi,0,pi) b; } qubit[2] q; cx q[0], q[1];`,

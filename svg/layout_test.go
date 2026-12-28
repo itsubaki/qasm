@@ -117,6 +117,16 @@ func TestNewLayout_broadcast(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "quantumCallInParameter",
+			decl: "def flip(qubit a) -> float { U(pi,0,pi) a; return 0; } qubit aux; qubit[2] q;",
+			call: "U(sin(flip(aux)),0,0) q;",
+			qubits: [][]ir.Qubit{
+				{0},
+				{1},
+				{2},
+			},
+		},
+		{
 			name: "negativeRange",
 			decl: "qubit[4] q; let last = q[-2:-1];",
 			call: "ctrl @ x q[0:1], last;",
@@ -474,6 +484,41 @@ func TestNewLayout_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "duplicateInGateParam",
+			text: `def f(qubit a, qubit b) -> float { return 0; } qubit q; U(f(q,q),0,0) q;`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "duplicateInPhase",
+			text: `def f(qubit a, qubit b) -> float { return 0; } qubit q; gphase(f(q,q));`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "nestedCallInGateParam",
+			text: `def f(qubit[2] a) -> float { return 0; } qubit q; rx(sin(f(q))) q;`,
+			want: "qubit array size mismatch",
+		},
+		{
+			name: "castAfterComplement",
+			text: `bit[4] b = "1100"; uint[8] n = uint[8](~b);`,
+			want: "width mismatch",
+		},
+		{
+			name: "castAfterShift",
+			text: `qubit[4] q; bit[4] b = measure q; uint[8] n = uint[8](b << 1);`,
+			want: "width mismatch",
+		},
+		{
+			name: "castAfterBitwiseAnd",
+			text: `bit[4] b; int[8] n = int[8]("0101" & b);`,
+			want: "width mismatch",
+		},
+		{
+			name: "bitwiseWidthMismatch",
+			text: `bit[4] a; bit[2] b; bit[4] c = a | b;`,
+			want: "different sizes",
+		},
 		{
 			name: "qubitArgumentWidth",
 			text: `def f(qubit[2] a) {} qubit[3] q; f(q);`,
