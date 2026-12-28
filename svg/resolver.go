@@ -852,9 +852,15 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 		if !static {
 			// Only mod can return either an integer or a floating-point value.
 			if expr.Name == "mod" {
-				return runtimeValue{width: value.Unsized}, nil
+				return runtimeValue{
+					width: value.Unsized,
+				}, nil
 			}
-			return runtimeValue{kind: "float", width: value.Unsized}, nil
+
+			return runtimeValue{
+				kind:  "float",
+				width: value.Unsized,
+			}, nil
 		}
 
 		return value.Builtin(expr.Name, args...)
@@ -885,6 +891,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 				if !ok || src.array == nil {
 					return nil, fmt.Errorf("array parameter %q requires an array reference", param.Name)
 				}
+
 				if !param.Type.ReadOnly {
 					mutable = append(mutable, src.array.origin)
 				}
@@ -999,9 +1006,11 @@ func (dst runtimeValue) convert(number any) (any, error) {
 	if src, ok := number.(runtimeValue); ok && src.array != nil {
 		return nil, fmt.Errorf("expected scalar, got array")
 	}
+
 	if dst.dynamicWidth {
 		return dst, nil
 	}
+
 	width := dst.width
 	if isStatic(number) {
 		return value.CastOperand(number, dst.kind, width)
@@ -1047,6 +1056,7 @@ func (v runtimeValue) validateWidth() error {
 	if v.kind == "bit" || v.width == value.Unsized {
 		return nil
 	}
+
 	_, err := value.Cast(nil, v.kind, v.width)
 	return err
 }
@@ -1065,9 +1075,14 @@ func runtimeOperand(v any) runtimeValue {
 	case runtimeValue:
 		return v
 	case []bool:
-		return runtimeValue{kind: "bit", width: len(v)}
+		return runtimeValue{
+			kind:  "bit",
+			width: len(v),
+		}
 	default:
-		return runtimeValue{width: value.Unsized}
+		return runtimeValue{
+			width: value.Unsized,
+		}
 	}
 }
 
@@ -1082,14 +1097,17 @@ func (r *resolver) numericArgument(expr ir.Expr) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if src, ok := v.(runtimeValue); ok && src.array != nil {
 		return nil, fmt.Errorf("expected a number, got array")
 	}
+
 	if isStatic(v) {
 		if _, err := value.Number(v); err != nil {
 			return nil, err
 		}
 	}
+
 	return v, nil
 }
 
@@ -1113,6 +1131,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 		if !ok && len(r.registers[expr.Name].qubits) > 0 {
 			return nil, fmt.Errorf("expected a number, got qubit %q", expr.Name)
 		}
+
 		return v, nil
 	case *ir.HardwareQubit, *ir.ConcatExpr:
 		return nil, fmt.Errorf("expected a number, got quantum operand")
@@ -1131,8 +1150,12 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 
 		if !isStatic(v) {
 			if expr.Operator == "!" {
-				return runtimeValue{kind: "bool", width: value.Unsized}, nil
+				return runtimeValue{
+					kind:  "bool",
+					width: value.Unsized,
+				}, nil
 			}
+
 			return v, nil
 		}
 
@@ -1166,7 +1189,10 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 		if !isStatic(left) || !isStatic(right) {
 			switch expr.Operator {
 			case "==", "!=", "<", "<=", ">", ">=", "&&", "||":
-				return runtimeValue{kind: "bool", width: value.Unsized}, nil
+				return runtimeValue{
+					kind:  "bool",
+					width: value.Unsized,
+				}, nil
 			case "<<", ">>":
 				if count, ok := right.(runtimeValue); ok {
 					if !count.canBeInteger() {
@@ -1237,18 +1263,22 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 				bits, static = []bool{bit}, true
 			}
 		}
+
 		width := len(bits)
 		if !static {
 			src, ok := v.(runtimeValue)
 			if ok && src.array != nil {
 				return r.indexArray(src, expr.Indices)
 			}
+
 			if !ok || src.kind != "bit" {
 				return nil, fmt.Errorf("cannot index %s", expressionText(expr.Value))
 			}
+
 			if src.dynamicWidth {
 				return nil, r.evalAll(expr.Indices)
 			}
+
 			width = max(1, src.width)
 		}
 
@@ -1263,7 +1293,10 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 
 		if !static {
 			if !multiple {
-				return runtimeValue{kind: "bit", width: value.Unsized}, nil
+				return runtimeValue{
+					kind:  "bit",
+					width: value.Unsized,
+				}, nil
 			}
 
 			return runtimeValue{

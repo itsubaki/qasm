@@ -250,7 +250,9 @@ func (r *resolver) arraySelection(expr ir.Expr, size int) (arraySelection, error
 
 	n, known, err := r.indexInteger(expr)
 	if err != nil || !known || size < 0 {
-		return arraySelection{count: value.Unsized}, err
+		return arraySelection{
+			count: value.Unsized,
+		}, err
 	}
 
 	if n < 0 {
@@ -261,7 +263,10 @@ func (r *resolver) arraySelection(expr ir.Expr, size int) (arraySelection, error
 		return arraySelection{}, fmt.Errorf("array index %d out of range for size %d", n, size)
 	}
 
-	return arraySelection{start: n, count: 1}, nil
+	return arraySelection{
+		start: n,
+		count: 1,
+	}, nil
 }
 
 // Array and register ranges use inclusive bounds and count negative
@@ -303,7 +308,10 @@ func (r *resolver) indexRange(expr *ir.RangeExpr, size int) (arraySelection, err
 	}
 
 	if !known {
-		return arraySelection{step: 1, count: value.Unsized}, nil
+		return arraySelection{
+			step:  1,
+			count: value.Unsized,
+		}, nil
 	}
 
 	if step < 0 {
