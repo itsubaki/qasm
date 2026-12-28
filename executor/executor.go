@@ -548,8 +548,11 @@ func (e *executor) checkSubject(expr ir.Expr) error {
 			return err
 		}
 
-		_, err = switchKey(v)
-		return err
+		if _, err := switchKey(v); err != nil {
+			return err
+		}
+
+		return nil
 	}
 
 	return nil
@@ -804,6 +807,7 @@ func (e *executor) operation(op ir.Op) error {
 		if err != nil {
 			return err
 		}
+
 		body, matched := cases[key]
 		if !matched {
 			body = cases[nil]
@@ -813,11 +817,12 @@ func (e *executor) operation(op ir.Op) error {
 	case *ir.Return:
 		var value any
 		if op.Value != nil {
-			var err error
-			value, err = e.destinationValue(op.Value, e.returnType)
+			v, err := e.destinationValue(op.Value, e.returnType)
 			if err != nil {
 				return err
 			}
+
+			value = v
 		}
 
 		return &returned{
@@ -951,16 +956,25 @@ func (a *array) bitRegister() register {
 }
 
 func (r register) bitType() ir.Type {
-	typ := ir.Type{Kind: "bit"}
+	typ := ir.Type{
+		Kind: "bit",
+	}
+
 	if r.array {
-		typ.Size = &ir.Literal{Value: int64(len(r.clbits))}
+		typ.Size = &ir.Literal{
+			Value: int64(len(r.clbits)),
+		}
 	}
 
 	return typ
 }
 
 func (r register) bitArray() *array {
-	element := ir.Type{Kind: "bit", Dimensions: []ir.Expr{}}
+	element := ir.Type{
+		Kind:       "bit",
+		Dimensions: []ir.Expr{},
+	}
+
 	items := make([]*binding, len(r.clbits))
 	for i := range r.clbits {
 		items[i] = &binding{
@@ -1127,14 +1141,20 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 		}, nil
 	case *ir.CallExpr:
 		result, err := e.call(expr)
-		if err == nil && result == nil {
+		if err != nil {
+			return nil, err
+		}
+
+		if result == nil {
 			return nil, fmt.Errorf("void function %q used as a value", expr.Name)
 		}
-		return result, err
+
+		return result, nil
 	case *ir.CastExpr:
 		if err := e.checkWidth(expr.Type); err != nil {
 			return nil, err
 		}
+
 		val, err := e.expr(expr.Value)
 		if err != nil {
 			return nil, err
@@ -1914,6 +1934,7 @@ func (e *executor) reference(expr ir.Expr, dst *uintView, write bool) (*binding,
 			if write {
 				return nil, fmt.Errorf("undefined assignment target %q", expr.Name)
 			}
+
 			return nil, fmt.Errorf("undefined identifier %q", expr.Name)
 		}
 
@@ -1937,6 +1958,7 @@ func (e *executor) reference(expr ir.Expr, dst *uintView, write bool) (*binding,
 		if dst.word != nil {
 			return e.index(sym.value, uintIndex, expr.Indices...)
 		}
+
 		return e.index(sym.value, registerIndex, expr.Indices...)
 	default:
 		if write {
