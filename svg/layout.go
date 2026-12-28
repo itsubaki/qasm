@@ -3,16 +3,23 @@ package svg
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/itsubaki/qasm/ir"
 )
+
+type gateDisplay struct {
+	params string
+	swap   bool
+}
 
 type Layout struct {
 	Wires        []ir.Wire `json:"wires"`
 	Layers       []Layer   `json:"layers"`
 	GlobalPhases []string  `json:"globalPhases,omitempty"`
 	numQubits    int
-	params       map[*ir.Gate]string
+	names        map[string]bool
+	display      map[*ir.Gate]gateDisplay
 }
 
 func (l *Layout) wireIDs(op ir.Op) []int {
@@ -54,6 +61,35 @@ func (l *Layout) Ops() []ir.Op {
 	}
 
 	return ops
+}
+
+func (l *Layout) gateLabel(g *ir.Gate) string {
+	// Keep conventional gate labels unless an explicit uppercase name
+	// in this circuit would make two different gates look identical.
+	name := g.Name
+	switch name {
+	case "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx", "rx", "ry", "rz",
+		"p", "phase", "swap", "id", "u1", "u2", "u3":
+		if upper := strings.ToUpper(name); !l.names[upper] {
+			name = upper
+		}
+	}
+
+	name = gateName(g, name)
+	if params := l.display[g].params; params != "" {
+		return name + "(" + params + ")"
+	}
+
+	if len(g.Params) == 0 {
+		return name
+	}
+
+	params := make([]string, len(g.Params))
+	for i, v := range g.Params {
+		params[i] = fmt.Sprint(v)
+	}
+
+	return name + "(" + strings.Join(params, ",") + ")"
 }
 
 type Layer struct {
@@ -112,7 +148,8 @@ func NewLayout(circuit *ir.Circuit) (*Layout, error) {
 		Layers:       []Layer{},
 		GlobalPhases: r.phases,
 		numQubits:    len(r.qubits),
-		params:       r.params,
+		display:      r.display,
+		names:        r.names,
 	}
 
 	for _, cur := range r.ops {
@@ -128,7 +165,8 @@ func NewLayout(circuit *ir.Circuit) (*Layout, error) {
 				return nil, fmt.Errorf("gate %q has no target", op.Name)
 			}
 
-			separated = len(controls) > 0
+			// Each multi-wire gate needs its own vertical connector.
+			separated = len(op.Qubits) > 1
 		case *subroutine, *ir.Barrier:
 			separated = true
 		case *ir.Measurement:

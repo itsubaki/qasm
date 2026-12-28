@@ -33,32 +33,39 @@ var DefaultConfig = Config{
 	Theme:      Paper,
 }
 
-func (l *Layout) gateLabel(g *ir.Gate) string {
-	name := gateName(g)
-	if params := l.params[g]; params != "" {
-		return name + "(" + params + ")"
+// Non-ASCII identifiers may use a full-width fallback font.
+func textWidth(text string, fontSize int) int {
+	var narrow, wide int
+	for _, r := range text {
+		if r < utf8.RuneSelf {
+			narrow++
+		} else {
+			wide++
+		}
 	}
 
-	if len(g.Params) == 0 {
-		return name
-	}
-
-	params := make([]string, len(g.Params))
-	for i, v := range g.Params {
-		params[i] = fmt.Sprint(v)
-	}
-
-	return name + "(" + strings.Join(params, ",") + ")"
+	return narrow*(fontSize*2+2)/3 + wide*fontSize
 }
 
-func (s *subroutine) argumentWidth(fontSize int) int {
-	if slices.IsSorted(s.Qubits) {
+func (l *Layout) argumentWidth(op ir.Op, qubits []ir.Qubit, fontSize int) int {
+	// Swapping the two targets has the same effect in either order.
+	if gate, ok := op.(*ir.Gate); ok && l.display[gate].swap {
 		return 0
 	}
 
-	// Reserve space for the widest argument number and a gap before the name.
-	digits := len(strconv.Itoa(len(s.Qubits) - 1))
-	return (digits + 1) * (fontSize*2 + 2) / 3
+	for i, q := range qubits {
+		if q != qubits[0]+ir.Qubit(i) {
+			// Allow for the widest argument number and a gap before the name.
+			digits := len(strconv.Itoa(len(qubits) - 1))
+			return (digits + 1) * (fontSize*2 + 2) / 3
+		}
+	}
+
+	return 0
+}
+
+func argumentLabel(b *strings.Builder, x, y, index, fontSize int, color string) {
+	fmt.Fprintf(b, `<text x="%d" y="%d" dominant-baseline="central" fill="%s" font-family="monospace" font-size="%d" class="argument-label">%d</text>`, x+5, y, color, fontSize, index)
 }
 
 func Render(layout *Layout, config Config) (string, error) {
@@ -68,6 +75,12 @@ func Render(layout *Layout, config Config) (string, error) {
 		config.WireStartY += config.FontSize + 16
 	}
 
+	// Keep the configured margin as a minimum for right-aligned wire labels.
+	for _, wire := range layout.Wires {
+		labelWidth := textWidth(wire.Label(), config.FontSize)
+		config.WireStartX = max(config.WireStartX, labelWidth+16)
+	}
+
 	// Grow only columns that need extra space for their labels.
 	width := config.WireStartX + config.WireGap/2
 	widths := make([]int, len(layout.Layers))
@@ -75,25 +88,31 @@ func Render(layout *Layout, config Config) (string, error) {
 		widths[i] = config.OpWidth
 		for _, op := range layer.Ops {
 			var label string
-			var argumentWidth int
+			var qubits []ir.Qubit
 			switch op := op.(type) {
 			case *ir.Gate:
+				targets, err := op.Targets()
+				if err != nil {
+					return "", err
+				}
+
+				qubits = targets
 				label = layout.gateLabel(op)
 			case *subroutine:
 				label = op.Name
-				argumentWidth = op.argumentWidth(config.FontSize)
+				qubits = op.Qubits
 			default:
 				continue
 			}
 
-			widths[i] = max(widths[i], argumentWidth+utf8.RuneCountInString(label)*(config.FontSize*2+2)/3+12)
+			widths[i] = max(widths[i], layout.argumentWidth(op, qubits, config.FontSize)+textWidth(label, config.FontSize)+12)
 		}
 
 		width += config.WireGap + widths[i] - config.OpWidth
 	}
 
 	if phaseLabel != "" {
-		width = max(width, utf8.RuneCountInString(phaseLabel)*(config.FontSize*2+2)/3+32)
+		width = max(width, textWidth(phaseLabel, config.FontSize)+32)
 	}
 
 	height := config.WireStartY + len(layout.Wires)*config.WireGap
@@ -158,55 +177,28 @@ func Render(layout *Layout, config Config) (string, error) {
 					return "", err
 				}
 
-				targets, err := o.Targets()
-				if err != nil {
-					return "", err
+				targets := o.Qubits[len(controls):]
+				if len(o.Qubits) > 1 {
+					top := config.WireStartY + int(slices.Min(o.Qubits))*config.WireGap
+					bottom := config.WireStartY + int(slices.Max(o.Qubits))*config.WireGap
+					fmt.Fprintf(&b, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="2" />`,
+						x+opWidth/2, top, x+opWidth/2, bottom, config.Theme.GateStroke)
 				}
 
-				var positive, negative []ir.Qubit
-				for _, control := range controls {
-					if control.Negative {
-						negative = append(negative, control.Qubit)
+				for _, c := range controls {
+					y := config.WireStartY + int(c.Qubit)*config.WireGap
+					if c.Negative {
+						fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="6" fill="%s" stroke="%s" stroke-width="2" />`,
+							x+opWidth/2, y, config.Theme.Background, config.Theme.GateStroke)
 					} else {
-						positive = append(positive, control.Qubit)
+						fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="6" fill="%s" />`,
+							x+opWidth/2, y, config.Theme.GateStroke)
 					}
-				}
-
-				// wires
-				for _, c := range slices.Concat(positive, negative) {
-					for _, t := range targets {
-						cy := config.WireStartY + int(c)*config.WireGap
-						ty := config.WireStartY + int(t)*config.WireGap
-
-						fmt.Fprintf(&b, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="2" />`,
-							x+opWidth/2,
-							cy,
-							x+opWidth/2,
-							ty,
-							config.Theme.GateStroke,
-						)
-					}
-				}
-
-				for _, c := range positive {
-					fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="6" fill="%s" />`,
-						x+opWidth/2,
-						config.WireStartY+int(c)*config.WireGap,
-						config.Theme.GateStroke,
-					)
-				}
-
-				for _, c := range negative {
-					fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="6" fill="%s" stroke="%s" stroke-width="2" />`,
-						x+opWidth/2,
-						config.WireStartY+int(c)*config.WireGap,
-						config.Theme.Background,
-						config.Theme.GateStroke,
-					)
 				}
 
 				// operation box
-				for _, t := range targets {
+				padding := layout.argumentWidth(o, targets, config.FontSize)
+				for index, t := range targets {
 					y := config.WireStartY + int(t)*config.WireGap
 
 					fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" rx="%d" fill="%s" stroke="%s" stroke-width="2"/>`,
@@ -219,8 +211,12 @@ func Render(layout *Layout, config Config) (string, error) {
 						config.Theme.GateStroke,
 					)
 
+					if padding > 0 {
+						argumentLabel(&b, x, y, index, config.FontSize, config.Theme.GateStroke)
+					}
+
 					fmt.Fprintf(&b, `<text x="%d" y="%d" text-anchor="middle" fill="%s" class="gate-label">%s</text>`,
-						x+opWidth/2,
+						x+(opWidth+padding)/2,
 						y+config.OpHeight/2-13,
 						config.Theme.Text,
 						html.EscapeString(layout.gateLabel(o)),
@@ -248,17 +244,16 @@ func Render(layout *Layout, config Config) (string, error) {
 					config.Theme.SubStroke,
 				)
 
-				argumentWidth := o.argumentWidth(config.FontSize)
-				if argumentWidth > 0 {
+				padding := layout.argumentWidth(o, o.Qubits, config.FontSize)
+				if padding > 0 {
 					for index, wire := range o.Qubits {
 						y := config.WireStartY + int(wire)*config.WireGap
-						fmt.Fprintf(&b, `<text x="%d" y="%d" dominant-baseline="central" fill="%s" font-family="monospace" font-size="%d" class="argument-label">%d</text>`,
-							x+5, y, config.Theme.SubStroke, config.FontSize, index)
+						argumentLabel(&b, x, y, index, config.FontSize, config.Theme.SubStroke)
 					}
 				}
 
 				fmt.Fprintf(&b, `<text x="%d" y="%d" text-anchor="middle" fill="%s" class="gate-label">%s</text>`,
-					x+(opWidth+argumentWidth)/2,
+					x+(opWidth+padding)/2,
 					centerY+config.OpHeight/2-13,
 					config.Theme.Text,
 					html.EscapeString(o.Name),

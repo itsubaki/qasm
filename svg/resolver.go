@@ -31,10 +31,12 @@ type gateInfo struct {
 	arity    int
 	controls int
 	target   string
+	swap     bool
 }
 
 type resolver struct {
-	params    map[*ir.Gate]string
+	names     map[string]bool
+	display   map[*ir.Gate]gateDisplay
 	qubits    []ir.Wire
 	clbits    []ir.Wire
 	ops       []ir.Op
@@ -49,7 +51,8 @@ type resolver struct {
 
 func newResolver(circuit *ir.Circuit) *resolver {
 	return &resolver{
-		params:    make(map[*ir.Gate]string),
+		names:     make(map[string]bool),
+		display:   make(map[*ir.Gate]gateDisplay),
 		qubits:    slices.Clone(circuit.Qubits),
 		clbits:    slices.Clone(circuit.Clbits),
 		registers: make(map[string]register),
@@ -98,8 +101,10 @@ func (r *resolver) operation(op ir.Op) error {
 		}
 		return nil
 	case *ir.GateCall:
+		r.names[op.Name] = true
 		return r.gateCall(op)
 	case *ir.Gate:
+		r.names[op.Name] = true
 		return r.gate(op, nil)
 	case *ir.Measurement:
 		return r.measurement(op.Qubits, op.Clbits)
@@ -484,6 +489,7 @@ func standardGate(name string) gateInfo {
 	case "cswap":
 		return gateInfo{arity: 3, controls: 1, target: "SWAP"}
 	}
+
 	return gateInfo{}
 }
 
@@ -491,6 +497,26 @@ func standardGate(name string) gateInfo {
 // the same name without having the standard gate's control semantics.
 func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
 	plain := gateInfo{arity: len(def.Qubits)}
+
+	// The standard swap alternates the direction of three CX calls.
+	if def.Name == "swap" && plain.arity == 2 && len(def.Params) == 0 && len(def.Body) == 3 {
+		for i, op := range def.Body {
+			call, ok := op.(*ir.GateCall)
+			if !ok || r.gates[call.Name] != standardGate("cx") || len(call.Operands) != 2 ||
+				len(call.Modifiers) != 0 || len(call.Params) != 0 {
+				return plain
+			}
+
+			for j, operand := range call.Operands {
+				if id, ok := operand.(*ir.Identifier); !ok || id.Name != def.Qubits[(i+j)%2] {
+					return plain
+				}
+			}
+		}
+
+		return gateInfo{arity: 2, swap: true}
+	}
+
 	info := standardGate(def.Name)
 	if info.controls == 0 || info.arity != plain.arity {
 		return plain
@@ -502,28 +528,34 @@ func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
 		if len(body) != 2 || len(params) != 4 {
 			return plain
 		}
+
 		phase, ok := body[0].(*ir.GateCall)
 		if !ok || phase.Name != "p" || len(phase.Operands) != 1 || len(phase.Modifiers) != 0 {
 			return plain
 		}
+
 		if id, ok := phase.Operands[0].(*ir.Identifier); !ok || id.Name != def.Qubits[0] {
 			return plain
 		}
+
 		body, params = body[1:], params[:3]
 	}
 
 	if len(body) != 1 {
 		return plain
 	}
+
 	call, ok := body[0].(*ir.GateCall)
 	if !ok || len(call.Operands) != plain.arity || len(call.Params) != len(params) {
 		return plain
 	}
+
 	for i, operand := range call.Operands {
 		if id, ok := operand.(*ir.Identifier); !ok || id.Name != def.Qubits[i] {
 			return plain
 		}
 	}
+
 	for i, param := range call.Params {
 		if id, ok := param.(*ir.Identifier); !ok || id.Name != params[i] {
 			return plain
@@ -533,10 +565,16 @@ func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
 	if len(call.Modifiers) == 0 && r.gates[call.Name] == info {
 		return info
 	}
+
 	target := strings.ToLower(info.target)
 	if info.target == "CU" {
 		target = "U"
 	}
+
+	if info.target == "SWAP" {
+		info.swap = r.gates[target].swap
+	}
+
 	if call.Name != target || len(call.Modifiers) != 1 || call.Modifiers[0].Kind != ir.Ctrl {
 		return plain
 	}
@@ -545,6 +583,7 @@ func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
 	if !ok || count.Value != int64(info.controls) {
 		return plain
 	}
+
 	return info
 }
 
@@ -680,8 +719,16 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	}
 
 	if op.Name != "gphase" {
-		if source != nil && len(source.Params) > 0 {
-			r.params[op] = expressionList(source.Params)
+		var display gateDisplay
+		if source != nil {
+			display.swap = r.gates[source.Name].swap
+			display.params = expressionList(source.Params)
+		} else {
+			display.swap = op.Body == nil && strings.EqualFold(op.Name, "swap")
+		}
+
+		if display.swap || display.params != "" {
+			r.display[op] = display
 		}
 
 		r.ops = append(r.ops, op)
@@ -702,7 +749,7 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 				params[i] = fmt.Sprint(value)
 			}
 
-			phase = strings.ToLower(gateName(op)) + "(" + strings.Join(params, ",") + ")"
+			phase = gateName(op, op.Name) + "(" + strings.Join(params, ",") + ")"
 		}
 
 		r.phases = append(r.phases, phase)
@@ -714,7 +761,7 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	gate := *op
 	gate.Name = "P"
 	if source != nil {
-		r.params[&gate] = expressionList(source.Params)
+		r.display[&gate] = gateDisplay{params: expressionList(source.Params)}
 	}
 
 	gate.Modifiers = slices.Clone(op.Modifiers)
@@ -821,6 +868,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	scope := *r
 	scope.values = maps.Clone(function.values)
 	var qubits []ir.Qubit
+	var params []ir.Expr
 	seen := make(map[ir.Qubit]bool)
 	for i, arg := range expr.Args {
 		param := function.Params[i]
@@ -837,6 +885,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 				}
 			}
 
+			params = append(params, arg)
 			scope.values[param.Name] = v
 			continue
 		}
@@ -872,8 +921,13 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	}
 
 	if len(qubits) > 0 {
+		label := expr.Name
+		if len(params) > 0 {
+			label += "(" + expressionList(params) + ")"
+		}
+
 		r.ops = append(r.ops, &subroutine{
-			Name:   strings.ToUpper(expr.Name),
+			Name:   label,
 			Qubits: qubits,
 		})
 	} else if !asValue {
@@ -979,18 +1033,21 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		return r.cast(v, expr.Type)
 	case *ir.UnaryExpr:
 		v, err := r.eval(expr.Value)
 		if err != nil {
 			return nil, err
 		}
+
 		if !isStatic(v) {
 			if expr.Operator == "~" || expr.Operator == "+" {
 				return v, nil
 			}
 			return nil, nil
 		}
+
 		return value.Unary(expr.Operator, v)
 	case *ir.BinaryExpr:
 		left, err := r.eval(expr.Left)
@@ -1017,6 +1074,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		if !isStatic(left) || !isStatic(right) {
 			switch expr.Operator {
 			case "<<", ">>":
@@ -1026,13 +1084,16 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 				if a.kind == "bit" && b.kind == "bit" && a.width != b.width {
 					return nil, fmt.Errorf("bitwise operands have different sizes: %d and %d", a.width, b.width)
 				}
+
 				if a.kind == "bit" {
 					return a, nil
 				}
+
 				if b.kind == "bit" {
 					return b, nil
 				}
 			}
+
 			return nil, nil
 		}
 
@@ -1048,7 +1109,11 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 	case *ir.SetExpr:
 		return nil, r.evalAll(expr.Values)
 	case *ir.RangeExpr:
-		return nil, r.evalAll([]ir.Expr{expr.Start, expr.Step, expr.Stop})
+		return nil, r.evalAll([]ir.Expr{
+			expr.Start,
+			expr.Step,
+			expr.Stop,
+		})
 	case *ir.IndexExpr:
 		v, err := r.eval(expr.Value)
 		if err != nil {
@@ -1079,7 +1144,11 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			if !multiple {
 				return nil, nil
 			}
-			return runtimeValue{kind: "bit", width: len(indices)}, nil
+
+			return runtimeValue{
+				kind:  "bit",
+				width: len(indices),
+			}, nil
 		}
 
 		if !multiple {
@@ -1107,7 +1176,7 @@ func (r *resolver) evalAll(exprs []ir.Expr) error {
 	return nil
 }
 
-func gateName(gate *ir.Gate) string {
+func gateName(gate *ir.Gate, name string) string {
 	var b strings.Builder
 	for _, mod := range gate.Modifiers {
 		switch mod.Kind {
@@ -1118,7 +1187,7 @@ func gateName(gate *ir.Gate) string {
 		}
 	}
 
-	b.WriteString(strings.ToUpper(gate.Name))
+	b.WriteString(name)
 	return b.String()
 }
 
@@ -1164,8 +1233,10 @@ func expressionText(expr ir.Expr) string {
 			if !strings.ContainsAny(text, ".eE") {
 				text += ".0"
 			}
+
 			return text
 		}
+
 		return fmt.Sprint(expr.Value)
 	case *ir.Identifier:
 		return expr.Name

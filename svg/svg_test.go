@@ -298,7 +298,7 @@ func TestSVG_controlledGates(t *testing.T) {
 	}
 }
 
-func TestSVG_subroutineArguments(t *testing.T) {
+func TestSVG_argumentLabels(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
@@ -312,7 +312,52 @@ func TestSVG_subroutineArguments(t *testing.T) {
 		{
 			name: "forwardNonAdjacent",
 			text: "f(q[0],q[2]);",
+			want: []int{0, 2},
+		},
+		{
+			name: "nonAdjacentSwap",
+			text: `include "stdgates.inc"; swap q[0],q[2];`,
 			want: nil,
+		},
+		{
+			name: "reverseSwap",
+			text: `include "stdgates.inc"; swap q[2],q[0];`,
+			want: nil,
+		},
+		{
+			name: "reverseControlledSwap",
+			text: `include "stdgates.inc"; cswap q[1],q[2],q[0];`,
+			want: nil,
+		},
+		{
+			name: "reverseSwapWithModifier",
+			text: `include "stdgates.inc"; ctrl @ swap q[1],q[2],q[0];`,
+			want: nil,
+		},
+		{
+			name: "customSwap",
+			text: "gate swap a,b { U(pi,0,pi) a; } swap q[2],q[0];",
+			want: []int{2, 0},
+		},
+		{
+			name: "customControlledSwap",
+			text: "gate swap a,b { U(pi,0,pi) a; } gate cswap c,a,b { ctrl @ swap c,a,b; } cswap q[1],q[2],q[0];",
+			want: []int{2, 0},
+		},
+		{
+			name: "gateForward",
+			text: "foo q[0], q[1];",
+			want: nil,
+		},
+		{
+			name: "gateReverse",
+			text: "foo q[1], q[0];",
+			want: []int{1, 0},
+		},
+		{
+			name: "controlledGateReverse",
+			text: "ctrl @ foo q[0], q[2], q[1];",
+			want: []int{2, 1},
 		},
 		{
 			name: "reverse",
@@ -322,7 +367,11 @@ func TestSVG_subroutineArguments(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		circuit, err := compiler.Compile(`def f(qubit a, qubit b) { U(pi,0,pi) a; } qubit[3] q; ` + c.text)
+		circuit, err := compiler.Compile(`
+			gate foo a, b { U(pi,0,pi) a; }
+			def f(qubit a, qubit b) { U(pi,0,pi) a; }
+			qubit[3] q;
+		` + c.text)
 		if err != nil {
 			t.Errorf("%s: Compile(%q): %v", c.name, c.text, err)
 			continue
@@ -553,7 +602,7 @@ func TestSVG_elements(t *testing.T) {
 			name: "phaseCall",
 			text: `def flip(qubit a) -> float { U(pi,0,pi) a; return 0; } qubit q; gphase(flip(q));`,
 			want: want{
-				Contains: []string{">FLIP</text>"},
+				Contains: []string{">flip</text>"},
 			},
 		},
 		{
@@ -592,10 +641,37 @@ func TestSVG_elements(t *testing.T) {
 			},
 		},
 		{
+			name: "caseSensitiveNames",
+			text: `
+				gate foo a { U(pi,0,pi) a; }
+				gate Foo a { U(0,0,pi) a; }
+				def flip(qubit a) { foo a; }
+				def Flip(qubit a) { Foo a; }
+				qubit q; foo q; Foo q; flip(q); Flip(q);
+			`,
+			want: want{
+				Contains: []string{">foo</text>", ">Foo</text>", ">flip</text>", ">Flip</text>"},
+			},
+		},
+		{
+			name: "uppercaseGateAndStandardGate",
+			text: `include "stdgates.inc"; gate X a { U(0,0,pi) a; } qubit q; x q; X q;`,
+			want: want{
+				Contains: []string{">x</text>", ">X</text>"},
+			},
+		},
+		{
+			name: "interleavedParameters",
+			text: `def rotate(float t, qubit a, float p) { U(t,p,0) a; } qubit q; rotate(pi,q,pi/2);`,
+			want: want{
+				Contains: []string{">rotate(pi,pi/2)</text>"},
+			},
+		},
+		{
 			name: "customCX",
 			text: `gate cx a, b { U(pi,0,pi) b; } qubit[2] q; cx q[0], q[1];`,
 			want: want{
-				Contains: []string{">CX</text>"},
+				Contains: []string{">cx</text>"},
 				Excludes: "<circle",
 			},
 		},
@@ -603,21 +679,21 @@ func TestSVG_elements(t *testing.T) {
 			name: "parameterSizedRegister",
 			text: `def f(int n, qubit[n] a) { nop a; } qubit[2] q; f(2, q);`,
 			want: want{
-				Contains: []string{">F</text>"},
+				Contains: []string{">f(2)</text>"},
 			},
 		},
 		{
 			name: "shadowedRegisterWidth",
 			text: `const int n = 2; def f(qubit[n] a) { nop a; } qubit[2] q; { int n = 1; f(q); }`,
 			want: want{
-				Contains: []string{">F</text>"},
+				Contains: []string{">f</text>"},
 			},
 		},
 		{
 			name: "shortCircuitSkipsCall",
 			text: `def flip(qubit a) -> bool { U(pi,0,pi) a; return true; } qubit q; bool b = false && flip(q);`,
 			want: want{
-				Excludes: ">FLIP</text>",
+				Excludes: ">flip</text>",
 			},
 		},
 		{
@@ -625,7 +701,7 @@ func TestSVG_elements(t *testing.T) {
 			text: `def flip(qubit a) -> int { U(pi,0,pi) a; return 1; } qubit q; int n = 2 + flip(q); bit b = measure q;`,
 			want: want{
 				Contains: []string{
-					`>FLIP</text>`,
+					`>flip</text>`,
 					`<polygon`,
 				},
 			},
@@ -635,7 +711,7 @@ func TestSVG_elements(t *testing.T) {
 			text: `def readout(qubit a) -> bit { return measure a; } qubit q; bit b = readout(q);`,
 			want: want{
 				Contains: []string{
-					`>READOUT</text>`,
+					`>readout</text>`,
 				},
 			},
 		},
@@ -740,7 +816,7 @@ func TestSVG_elements(t *testing.T) {
 				qubit[2] q; reset q; oracle(pi, q);
 			`,
 			want: want{
-				Contains: []string{">ORACLE</text>"},
+				Contains: []string{">oracle(pi)</text>"},
 				Excludes: "|0⟩",
 			},
 		},
@@ -777,4 +853,84 @@ func TestSVG_elements(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestSVG_swapPairs(t *testing.T) {
+	const text = `include "stdgates.inc"; qubit[4] q; swap q[0],q[2]; swap q[1],q[3];`
+	circuit, err := compiler.Compile(text)
+	if err != nil {
+		t.Fatalf("Compile(%q): %v", text, err)
+	}
+
+	config := svg.DefaultConfig
+	diagram, err := svg.SVG(circuit, config)
+	if err != nil {
+		t.Fatalf("SVG(%q): %v", text, err)
+	}
+
+	type line struct {
+		X1 int `xml:"x1,attr"`
+		X2 int `xml:"x2,attr"`
+		Y1 int `xml:"y1,attr"`
+		Y2 int `xml:"y2,attr"`
+	}
+	var root struct {
+		Lines []line `xml:"line"`
+	}
+	if err := xml.Unmarshal([]byte(diagram), &root); err != nil {
+		t.Fatalf("invalid SVG XML: %v", err)
+	}
+
+	var links []line
+	for _, l := range root.Lines {
+		if l.X1 == l.X2 {
+			links = append(links, l)
+		}
+	}
+	if len(links) != 2 || links[0].X1 >= links[1].X1 {
+		t.Fatalf("SVG(%q) vertical lines = %+v, want two separate columns", text, links)
+	}
+
+	for i, l := range links {
+		top := config.WireStartY + i*config.WireGap
+		bottom := top + 2*config.WireGap
+		if l.Y1 != top || l.Y2 != bottom {
+			t.Errorf("SVG(%q) pair %d spans %d..%d, want %d..%d", text, i, l.Y1, l.Y2, top, bottom)
+		}
+	}
+}
+
+func TestSVG_longWireLabels(t *testing.T) {
+	const text = `qubit q; bit[2] very_long_classical_register; measure q -> very_long_classical_register[0];`
+	circuit, err := compiler.Compile(text)
+	if err != nil {
+		t.Fatalf("Compile(%q): %v", text, err)
+	}
+
+	config := svg.DefaultConfig
+	diagram, err := svg.SVG(circuit, config)
+	if err != nil {
+		t.Fatalf("SVG(%q): %v", text, err)
+	}
+
+	var root struct {
+		Labels []struct {
+			X    int    `xml:"x,attr"`
+			Text string `xml:",chardata"`
+		} `xml:"text"`
+	}
+	if err := xml.Unmarshal([]byte(diagram), &root); err != nil {
+		t.Fatalf("invalid SVG XML: %v", err)
+	}
+
+	const label = "very_long_classical_register[1]"
+	for _, l := range root.Labels {
+		if l.Text == label {
+			if minX := len(label) * config.FontSize * 3 / 5; l.X < minX {
+				t.Errorf("SVG(%q) label x = %d, want at least %d", text, l.X, minX)
+			}
+			return
+		}
+	}
+	t.Errorf("SVG(%q) missing label %q", text, label)
 }

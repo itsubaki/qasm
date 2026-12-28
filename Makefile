@@ -54,11 +54,17 @@ svg:
 	go run main.go -svg --theme cyber < testdata/svg/barrier.qasm               > testdata/svg/barrier.svg
 	go run main.go -svg --theme cyber < testdata/svg/bell.qasm                  > testdata/svg/bell.svg
 	go run main.go -svg --theme cyber < testdata/svg/broadcast.qasm             > testdata/svg/broadcast.svg
+	go run main.go -svg --theme cyber < testdata/svg/gate_arguments.qasm        > testdata/svg/gate_arguments.svg
 	go run main.go -svg --theme cyber < testdata/svg/ghz.qasm                   > testdata/svg/ghz.svg
 	go run main.go -svg --theme cyber < testdata/svg/gphase.qasm                > testdata/svg/gphase.svg
 	go run main.go -svg --theme cyber < testdata/svg/grover.qasm                > testdata/svg/grover.svg
 	go run main.go -svg --theme cyber < testdata/svg/inv_qft.qasm               > testdata/svg/inv_qft.svg
+	go run main.go -svg --theme cyber < testdata/svg/long_wire_labels.qasm      > testdata/svg/long_wire_labels.svg
 	go run main.go -svg --theme cyber < testdata/svg/measurement.qasm           > testdata/svg/measurement.svg
+	go run main.go -svg --theme cyber < testdata/svg/name_case.qasm             > testdata/svg/name_case.svg
 	go run main.go -svg --theme cyber < testdata/svg/negctrl.qasm               > testdata/svg/negctrl.svg
 	go run main.go -svg --theme cyber < testdata/svg/quantum_teleportation.qasm > testdata/svg/quantum_teleportation.svg
 	go run main.go -svg --theme cyber < testdata/svg/shor15.qasm                > testdata/svg/shor15.svg
+	go run main.go -svg --theme cyber < testdata/svg/subroutine_parameters.qasm > testdata/svg/subroutine_parameters.svg
+	go run main.go -svg --theme cyber < testdata/svg/subroutine_wires.qasm      > testdata/svg/subroutine_wires.svg
+	go run main.go -svg --theme cyber < testdata/svg/swap_pairs.qasm            > testdata/svg/swap_pairs.svg
