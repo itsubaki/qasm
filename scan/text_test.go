@@ -23,11 +23,18 @@ func ExampleText() {
 }
 
 func TestText(t *testing.T) {
+	longLine := "//" + strings.Repeat("a", 66000)
+
 	cases := []struct {
 		name  string
 		input string
 		want  string
 	}{
+		{
+			name:  "longLine",
+			input: longLine + "\r\nqubit q;",
+			want:  longLine + "\nqubit q;\n",
+		},
 		{
 			name:  "appendNewline",
 			input: "const int a = 42;",
@@ -48,7 +55,7 @@ func TestText(t *testing.T) {
 	for _, c := range cases {
 		got, err := scan.Text(strings.NewReader(c.input))
 		if err != nil {
-			t.Errorf("%s: Text(%q): %v", c.name, c.input, err)
+			t.Errorf("%s: Text(%d bytes): %v", c.name, len(c.input), err)
 			continue
 		}
 

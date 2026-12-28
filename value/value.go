@@ -184,6 +184,8 @@ func (v *Value) Pow(w *Value) (*Value, error) {
 		return New(Pow(left, b.v.(int))), nil
 	case int64:
 		return New(Pow(left, b.v.(int64))), nil
+	case uint:
+		return New(Pow(left, b.v.(uint))), nil
 	case float64:
 		return New(math.Pow(left, b.v.(float64))), nil
 	}

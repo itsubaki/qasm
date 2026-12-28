@@ -4,11 +4,20 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 )
 
-func Text(r io.Reader) (string, error) {
+// NewScanner scans source lines without the default 64 KiB token limit.
+// Its buffer grows on demand.
+func NewScanner(r io.Reader) *bufio.Scanner {
 	scanner := bufio.NewScanner(r)
+	scanner.Buffer(nil, math.MaxInt)
+	return scanner
+}
+
+func Text(r io.Reader) (string, error) {
+	scanner := NewScanner(r)
 
 	var text strings.Builder
 	for scanner.Scan() {

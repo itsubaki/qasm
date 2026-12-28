@@ -26,9 +26,9 @@ func TestCloneSession(t *testing.T) {
 			name: "shared scalar bit",
 			first: `
 				bit b = true;
-				def clear() { b = false; }
+				def clear(bit b) -> bit { b = false; return b; }
 			`,
-			next: `clear();`,
+			next: `b = clear(b);`,
 			want: want{
 				Clbits: map[string][]bool{
 					"b": {
@@ -45,10 +45,10 @@ func TestCloneSession(t *testing.T) {
 			name: "register shared by definitions",
 			first: `
 				bit[2] b = "10";
-				def update() { b[0] = false; b[1] = true; }
-				def readBits() -> bit[2] { return b; }
+				def update(bit[2] b) -> bit[2] { b[0] = false; b[1] = true; return b; }
+				def readBits(bit[2] b) -> bit[2] { return b; }
 			`,
-			next: `update(); bit[2] observed = readBits();`,
+			next: `b = update(b); bit[2] observed = readBits(b);`,
 			want: want{
 				Clbits: map[string][]bool{
 					"b": {
@@ -71,10 +71,10 @@ func TestCloneSession(t *testing.T) {
 			first: `
 				array[int, 2] a = {1, 2};
 				def update(mutable array[int, 2] data) { data[0] += 1; }
-				def change() { update(a); }
-				def readFirst() -> int { return a[0]; }
+				def change(mutable array[int, 2] a) { update(a); }
+				def readFirst(readonly array[int, 2] a) -> int { return a[0]; }
 			`,
-			next: `change(); int observed = readFirst();`,
+			next: `change(a); int observed = readFirst(a);`,
 			want: want{
 				Variables: map[string]any{
 					"a": []any{
@@ -97,9 +97,9 @@ func TestCloneSession(t *testing.T) {
 					column[0] += 10;
 					column[1] += 20;
 				}
-				def change() { update(a[0:1, 1]); }
+				def change(mutable array[int, 2, 2] a) { update(a[0:1, 1]); }
 			`,
-			next: `change();`,
+			next: `change(a);`,
 			want: want{
 				Variables: map[string]any{
 					"a": []any{
@@ -125,48 +125,44 @@ func TestCloneSession(t *testing.T) {
 		{
 			name: "scope cycle through recursive definition",
 			first: `
-				int calls;
-				def visit(int depth) -> int {
-					calls += 1;
-					if (depth == 0) { return calls; }
-					return visit(depth - 1);
+				array[int, 1] calls;
+				def visit(mutable array[int, 1] calls, int depth) -> int {
+					calls[0] += 1;
+					if (depth == 0) { return calls[0]; }
+					return visit(calls, depth - 1);
 				}
 			`,
-			next: `int observed = visit(2);`,
+			next: `int observed = visit(calls, 2);`,
 			want: want{
 				Variables: map[string]any{
-					"calls":    int64(3),
+					"calls":    []any{int64(3)},
 					"observed": int64(3),
 				},
 				OriginalVariables: map[string]any{
-					"calls": int64(0),
+					"calls": []any{int64(0)},
 				},
 				OriginalClbits: map[string][]bool{},
 			},
 		},
 		{
-			name: "scope cycles through mutually recursive definitions",
+			name: "recursive definition calling an earlier function",
 			first: `
-				int calls;
-				def even(int n) -> bool {
-					calls += 1;
+				array[int, 1] calls;
+				def count(mutable array[int, 1] calls) { calls[0] += 1; }
+				def even(mutable array[int, 1] calls, int n) -> bool {
+					count(calls);
 					if (n == 0) { return true; }
-					return odd(n - 1);
-				}
-				def odd(int n) -> bool {
-					calls += 1;
-					if (n == 0) { return false; }
-					return even(n - 1);
+					return !even(calls, n - 1);
 				}
 			`,
-			next: `bool observed = even(4);`,
+			next: `bool observed = even(calls, 4);`,
 			want: want{
 				Variables: map[string]any{
-					"calls":    int64(5),
+					"calls":    []any{int64(5)},
 					"observed": true,
 				},
 				OriginalVariables: map[string]any{
-					"calls": int64(0),
+					"calls": []any{int64(0)},
 				},
 				OriginalClbits: map[string][]bool{},
 			},

@@ -49,7 +49,7 @@ func angleToRadians(v any) any {
 
 // Number converts a scalar or bit vector to a numeric value.
 func Number(val any) (float64, error) {
-	switch val := angleToRadians(val).(type) {
+	switch val := angleToRadians(Unwrap(val)).(type) {
 	case float64:
 		if math.IsNaN(val) || math.IsInf(val, 0) {
 			return 0, fmt.Errorf("non-finite number")
@@ -85,7 +85,7 @@ func Number(val any) (float64, error) {
 
 // Integer requires an integer representable as int64.
 func Integer(val any) (int64, error) {
-	switch val := val.(type) {
+	switch val := Unwrap(val).(type) {
 	case int64:
 		return val, nil
 	case int:
@@ -115,6 +115,31 @@ func Boolean(val any) (bool, error) {
 	return n != 0, err
 }
 
+// Keep integer widths during expression evaluation. Public results still
+// expose ordinary int64 and uint values.
+type sizedInteger struct {
+	value any
+	width int
+}
+
+// CastOperand is like Cast but retains integer widths for subsequent operators.
+func CastOperand(val any, kind string, width int) (any, error) {
+	v, err := Cast(val, kind, width)
+	if err != nil || width == Unsized || (kind != "int" && kind != "uint") {
+		return v, err
+	}
+
+	return sizedInteger{value: v, width: width}, nil
+}
+
+// Unwrap removes the integer width metadata from an evaluated operand.
+func Unwrap(v any) any {
+	if n, ok := v.(sizedInteger); ok {
+		return n.value
+	}
+	return v
+}
+
 // Cast converts a value to a classical scalar or bit vector.
 // Pass Unsized when no width was specified and nil for default initialization.
 func Cast(val any, kind string, width int) (any, error) {
@@ -122,6 +147,19 @@ func Cast(val any, kind string, width int) (any, error) {
 		return nil, fmt.Errorf("invalid size %d", width)
 	}
 
+	// Check explicit widths before discarding the integer operand's type.
+	switch v := val.(type) {
+	case sizedInteger:
+		if kind == "bit" && width != Unsized && v.width != width {
+			return nil, fmt.Errorf("integer to bit width mismatch: got=%d, want=%d", v.width, width)
+		}
+	case []bool:
+		if (kind == "int" || kind == "uint") && width != Unsized && len(v) != width {
+			return nil, fmt.Errorf("bit to integer width mismatch: got=%d, want=%d", len(v), width)
+		}
+	}
+
+	val = Unwrap(val)
 	if val == nil {
 		val = int64(0)
 	}
@@ -184,6 +222,13 @@ func castBit(val any, width int) (any, error) {
 		return Boolean(val)
 	}
 
+	if b, ok := val.(bool); ok {
+		if width != 1 {
+			return nil, fmt.Errorf("bool to bit requires width 1")
+		}
+		return []bool{b}, nil
+	}
+
 	bits := make([]bool, width)
 	if src, ok := val.([]bool); ok {
 		if len(src) != width {
@@ -233,11 +278,7 @@ func castAngle(val any, width int) (any, error) {
 
 		// Preserve all encoded bits, including those beyond float64's
 		// precision, through assignments and subroutine arguments.
-		return &angle.Angle{
-			Bits:      uint(width),
-			K:         encoded,
-			BitString: fmt.Sprintf("%0*b", width, encoded),
-		}, nil
+		return encodedAngle(uint(width), encoded), nil
 	}
 
 	if phase, ok := val.(*angle.Angle); ok && phase.Bits == uint(width) {
@@ -319,4 +360,14 @@ func bitInteger(bits []bool) (uint, error) {
 	}
 
 	return n, nil
+}
+
+// encodedAngle keeps the low width bits without converting through radians.
+func encodedAngle(width, k uint) *angle.Angle {
+	k &= (1 << width) - 1
+	return &angle.Angle{
+		Bits:      width,
+		K:         k,
+		BitString: fmt.Sprintf("%0*b", width, k),
+	}
 }

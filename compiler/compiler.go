@@ -211,18 +211,6 @@ func (c *compiler) enclosed() *compiler {
 }
 
 func (c *compiler) statements(statements []parser.IStatementOrScopeContext) ([]ir.Op, error) {
-	// Function bodies may call functions defined later in the same scope.
-	for _, s := range statements {
-		if s.Statement() == nil || s.Statement().DefStatement() == nil {
-			continue
-		}
-
-		ctx := s.Statement().DefStatement().(*parser.DefStatementContext)
-		if err := c.declareFunction(ctx); err != nil {
-			return nil, fmt.Errorf("line %d:%d: %w", ctx.GetStart().GetLine(), ctx.GetStart().GetColumn(), err)
-		}
-	}
-
 	ops := make([]ir.Op, 0)
 	for _, s := range statements {
 		compiled, err := c.statement(s)
@@ -273,6 +261,10 @@ func (c *compiler) statement(ctx parser.IStatementOrScopeContext) ([]ir.Op, erro
 		case *parser.IncludeStatementContext:
 			return c.include(ctx)
 		case *parser.GateStatementContext:
+			if c.env.outer != nil {
+				return nil, fmt.Errorf("gate declarations require global scope")
+			}
+
 			op, err := c.gateDefinition(ctx)
 			if err != nil {
 				return nil, err
@@ -287,6 +279,15 @@ func (c *compiler) statement(ctx parser.IStatementOrScopeContext) ([]ir.Op, erro
 
 			return []ir.Op{op}, nil
 		case *parser.DefStatementContext:
+			if c.env.outer != nil {
+				return nil, fmt.Errorf("def declarations require global scope")
+			}
+
+			// Make the function visible to its own body, but not to earlier statements.
+			if err := c.declareFunction(ctx); err != nil {
+				return nil, err
+			}
+
 			op, err := c.functionDefinition(ctx)
 			if err != nil {
 				return nil, err
@@ -402,8 +403,8 @@ func (c *compiler) statement(ctx parser.IStatementOrScopeContext) ([]ir.Op, erro
 				return nil, err
 			}
 
-			if !c.quantum(value) {
-				return nil, fmt.Errorf("alias must refer to quantum operands")
+			if !c.aliasable(value) {
+				return nil, fmt.Errorf("alias must refer to quantum operands declared by name")
 			}
 
 			if err := c.env.declare(ctx.Identifier().GetText(), symbol{kind: "qubit"}); err != nil {
@@ -665,6 +666,10 @@ func (c *compiler) includeStandardGates() ([]ir.Op, error) {
 }
 
 func (c *compiler) declaration(op *ir.Declaration, initializer parser.IDeclarationExpressionContext) (ir.Op, error) {
+	if c.env.outer != nil && (op.Type.Kind == "qubit" || op.Type.Kind == "array") {
+		return nil, fmt.Errorf("%s declarations require global scope", op.Type.Kind)
+	}
+
 	if initializer != nil {
 		value, err := c.expr(initializer)
 		if err != nil {
@@ -675,7 +680,9 @@ func (c *compiler) declaration(op *ir.Declaration, initializer parser.IDeclarati
 	}
 
 	kind := "value"
-	if op.Constant || op.Input {
+	if op.Input {
+		kind = "input"
+	} else if op.Constant {
 		kind = "constant"
 	} else if op.Type.Kind == "qubit" || op.Type.Kind == "bit" {
 		kind = op.Type.Kind
@@ -804,30 +811,22 @@ func (c *compiler) switchStatement(ctx *parser.SwitchStatementContext) (ir.Op, e
 	}, nil
 }
 
-// gateScope excludes mutable globals and registers while retaining visible gate
-// definitions, math functions, and constants for lexical name checking.
-func (c *compiler) gateScope() *scope {
+// Definitions can refer to global constants and callable symbols, but
+// mutable values and qubits must be supplied as arguments.
+func (c *compiler) definitionScope() *scope {
 	captured := newScope(nil)
-	seen := make(map[string]bool)
-	for current := c.env; current != nil; current = current.outer {
-		for name, sym := range current.symbols {
-			if seen[name] {
-				continue
-			}
-
-			seen[name] = true
-			if sym.kind == "gate" || sym.kind == "function" || sym.kind == "constant" {
-				captured.symbols[name] = sym
-			}
+	for name, sym := range c.env.symbols {
+		if sym.kind == "gate" || sym.kind == "function" || sym.kind == "constant" {
+			captured.symbols[name] = sym
 		}
 	}
 
-	return captured
+	return newScope(captured)
 }
 
 func (c *compiler) gateDefinition(ctx *parser.GateStatementContext) (ir.Op, error) {
 	enclosed := c.enclosed()
-	enclosed.env = newScope(c.gateScope())
+	enclosed.env = c.definitionScope()
 	enclosed.inGate = true
 	enclosed.inFunction = false
 	enclosed.inLoop = false
@@ -886,6 +885,7 @@ func (c *compiler) functionDefinition(ctx *parser.DefStatementContext) (ir.Op, e
 	}
 
 	enclosed := c.enclosed()
+	enclosed.env = c.definitionScope()
 	enclosed.inFunction = true
 	enclosed.inGate = false
 	enclosed.inLoop = false
@@ -1059,10 +1059,22 @@ func (c *compiler) operands(ctx parser.IGateOperandListContext) ([]ir.Expr, erro
 	return operands, nil
 }
 
+func (c *compiler) hardwareQubit(text string) (ir.Expr, error) {
+	if c.inGate || c.inFunction {
+		return nil, fmt.Errorf("physical qubit %s cannot be referenced inside a gate or subroutine definition", text)
+	}
+
+	index, err := strconv.ParseInt(text[1:], 10, 64)
+	if err != nil {
+		return nil, err
+	}
+
+	return &ir.HardwareQubit{Index: index}, nil
+}
+
 func (c *compiler) operand(ctx parser.IGateOperandContext) (ir.Expr, error) {
 	if ctx.HardwareQubit() != nil {
-		index, err := strconv.ParseInt(ctx.HardwareQubit().GetText()[1:], 10, 64)
-		return &ir.HardwareQubit{Index: index}, err
+		return c.hardwareQubit(ctx.HardwareQubit().GetText())
 	}
 
 	name := ctx.IndexedIdentifier().Identifier().GetText()
@@ -1071,25 +1083,19 @@ func (c *compiler) operand(ctx parser.IGateOperandContext) (ir.Expr, error) {
 		return nil, fmt.Errorf("undefined quantum operand %q", name)
 	}
 
-	if c.inGate && len(ctx.IndexedIdentifier().AllIndexOperator()) > 0 {
-		return nil, fmt.Errorf("cannot index gate operand %q", name)
-	}
-
 	return c.indexed(ctx.IndexedIdentifier())
 }
 
-func (c *compiler) quantum(expr ir.Expr) bool {
+func (c *compiler) aliasable(expr ir.Expr) bool {
 	switch expr := expr.(type) {
 	case *ir.Identifier:
 		sym, ok := c.env.get(expr.Name)
 		return ok && sym.kind == "qubit"
-	case *ir.HardwareQubit:
-		return true
 	case *ir.IndexExpr:
-		return c.quantum(expr.Value)
+		return c.aliasable(expr.Value)
 	case *ir.ConcatExpr:
 		for _, value := range expr.Values {
-			if !c.quantum(value) {
+			if !c.aliasable(value) {
 				return false
 			}
 		}
@@ -1204,14 +1210,7 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 				Value: text,
 			}, nil
 		case ctx.HardwareQubit() != nil:
-			index, err := strconv.ParseInt(text[1:], 10, 64)
-			if err != nil {
-				return nil, err
-			}
-
-			return &ir.HardwareQubit{
-				Index: index,
-			}, nil
+			return c.hardwareQubit(text)
 		default:
 			return nil, fmt.Errorf("literal %q: %w", ctx.GetText(), ErrNotSupported)
 		}
@@ -1255,15 +1254,7 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 			return nil, err
 		}
 
-		indices, err := c.indices(ctx.IndexOperator())
-		if err != nil {
-			return nil, err
-		}
-
-		return &ir.IndexExpr{
-			Value:   value,
-			Indices: indices,
-		}, nil
+		return c.indexExpr(value, ctx.IndexOperator())
 	case *parser.CallExpressionContext:
 		name := ctx.Identifier().GetText()
 		sym, ok := c.env.get(name)
@@ -1483,18 +1474,32 @@ func (c *compiler) indexed(ctx parser.IIndexedIdentifierContext) (ir.Expr, error
 
 	var value ir.Expr = &ir.Identifier{Name: name}
 	for _, index := range ctx.AllIndexOperator() {
-		indices, err := c.indices(index)
+		var err error
+		value, err = c.indexExpr(value, index)
 		if err != nil {
 			return nil, err
-		}
-
-		value = &ir.IndexExpr{
-			Value:   value,
-			Indices: indices,
 		}
 	}
 
 	return value, nil
+}
+
+func (c *compiler) indexExpr(value ir.Expr, index parser.IIndexOperatorContext) (ir.Expr, error) {
+	if id, ok := value.(*ir.Identifier); ok && c.inGate {
+		if sym, ok := c.env.get(id.Name); ok && sym.kind == "qubit" {
+			return nil, fmt.Errorf("cannot index gate operand %q", id.Name)
+		}
+	}
+
+	indices, err := c.indices(index)
+	if err != nil {
+		return nil, err
+	}
+
+	return &ir.IndexExpr{
+		Value:   value,
+		Indices: indices,
+	}, nil
 }
 
 func (c *compiler) typ(tree antlr.ParseTree) (ir.Type, error) {

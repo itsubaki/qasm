@@ -15,6 +15,11 @@ func TestRunREPL(t *testing.T) {
 		want            string
 	}{
 		{
+			name:  "longLineThenDeclaration",
+			input: "//" + strings.Repeat("a", 66000) + "\nint n;\n:q\n",
+			want:  "qasm> OPENQASM 3.0;\nqasm> qasm> qasm> ",
+		},
+		{
 			name: "end of input",
 			want: "qasm> OPENQASM 3.0;\nqasm> ",
 		},
