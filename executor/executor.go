@@ -1393,6 +1393,20 @@ func (e *executor) assignment(op *ir.Assignment) error {
 		return err
 	}
 
+	// Check the destination before evaluating the measurement, which
+	// collapses the quantum state and consumes randomness.
+	if _, ok := op.Value.(*ir.MeasureExpr); ok {
+		if reg, ok := target.value.(register); ok && len(reg.clbits) > 1 {
+			seen := make(map[*bool]int, len(reg.clbits))
+			for i, bit := range reg.clbits {
+				if first, ok := seen[bit]; ok {
+					return fmt.Errorf("duplicate measurement target at positions %d and %d", first, i)
+				}
+				seen[bit] = i
+			}
+		}
+	}
+
 	var left any
 	if op.Operator != "=" {
 		left = read(target.value)

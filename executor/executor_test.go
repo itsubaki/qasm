@@ -906,6 +906,11 @@ func TestExecute_clbits(t *testing.T) {
 		want string
 	}{
 		{
+			name: "reorderedMeasurementTargets",
+			text: `qubit[2] q; U(pi, 0, pi) q[0]; bit[2] b; b[{1, 0}] = measure q;`,
+			want: "01",
+		},
+		{
 			name: "physicalQubitArgument",
 			text: `gate flip a { U(pi, 0, pi) a; } def f(qubit a) { flip a; } reset $0; f($0); bit b = measure $0;`,
 			want: "1",
@@ -1887,6 +1892,52 @@ func TestExecute_hardwareQubits(t *testing.T) {
 			if cmplx.Abs(got[i]-v) > 1e-8 {
 				t.Errorf("amplitude[%d]=%v, want=%v", i, got[i], v)
 			}
+		}
+	}
+}
+
+func TestExecute_duplicateMeasurementTarget(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+	}{
+		{
+			name: "assignment",
+			text: `b[{0, 0}] = measure q;`,
+		},
+		{
+			name: "arrow",
+			text: `measure q -> b[{1, 1}];`,
+		},
+		{
+			name: "compoundAssignment",
+			text: `b[{0, 0}] ^= measure q;`,
+		},
+		{
+			name: "nestedSlice",
+			text: `b[0:1][{1, 1}] = measure q;`,
+		},
+	}
+
+	for _, c := range cases {
+		text := `qubit[2] q; U(pi/2, 0, pi) q; bit[2] b; ` + c.text
+		circuit, err := compiler.Compile(text)
+		if err != nil {
+			t.Errorf("%s: Compile(%q): %v", c.name, text, err)
+			continue
+		}
+
+		var calls int
+		_, err = executor.Execute(circuit, executor.WithRand(func() float64 {
+			calls++
+			return 0.5
+		}))
+		if err == nil || !strings.Contains(err.Error(), "duplicate measurement target") {
+			t.Errorf("%s: Execute(%q) error = %v, want duplicate measurement target", c.name, text, err)
+		}
+
+		if calls != 0 {
+			t.Errorf("%s: Execute(%q) called the random source %d times, want 0", c.name, text, calls)
 		}
 	}
 }

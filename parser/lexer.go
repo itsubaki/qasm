@@ -6,15 +6,9 @@ import (
 	"github.com/itsubaki/qasm/listener"
 )
 
-// Lex lexes the input text and returns the list of tokens.
-func Lex(text string) []antlr.Token {
-	lexer := parser.Newqasm3Lexer(antlr.NewInputStream(text))
-	return lexer.GetAllTokens()
-}
-
-// LexWithError returns all tokens or the first lexical error.
+// Lex returns all tokens or the first lexical error.
 // It does not check whether the tokens form a valid program.
-func LexWithError(text string) ([]antlr.Token, error) {
+func Lex(text string) ([]antlr.Token, error) {
 	errs := &listener.ErrorListener{}
 	lexer := parser.Newqasm3Lexer(antlr.NewInputStream(text))
 	setErrorListener(lexer, errs)

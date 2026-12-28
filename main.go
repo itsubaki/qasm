@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"flag"
 	"fmt"
 	"io"
@@ -50,7 +49,7 @@ func main() {
 			os.Exit(1)
 		}
 
-		tokens, err := parser.LexWithError(text)
+		tokens, err := parser.Lex(text)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -193,7 +192,7 @@ func repl(in io.Reader, out io.Writer, signals <-chan os.Signal, includeStdgates
 	go func() {
 		defer close(input)
 
-		s := bufio.NewScanner(in)
+		s := scan.NewScanner(in)
 		for s.Scan() {
 			select {
 			case input <- line{text: s.Text()}:
