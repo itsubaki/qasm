@@ -36,7 +36,7 @@ func Unary(op string, operand any) (any, error) {
 		case "+":
 			return a, nil
 		case "-":
-			return angle.New(a.Bits, -a.Radian()), nil
+			return encodedAngle(a.Bits, -a.K), nil
 		case "~":
 			return encodedAngle(a.Bits, ^a.K), nil
 		}

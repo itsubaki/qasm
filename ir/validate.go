@@ -20,7 +20,7 @@ func Validate(circuit *Circuit) error {
 
 	visiting := make(map[*Gate]bool)
 	for i, op := range circuit.Ops {
-		if err := validate(op, numQubits, numClbits, visiting); err != nil {
+		if err := validate(op, numQubits, numClbits, visiting, flowContext{}); err != nil {
 			return fmt.Errorf("operation[%d]: %w", i, err)
 		}
 	}
@@ -28,7 +28,7 @@ func Validate(circuit *Circuit) error {
 	return nil
 }
 
-func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
+func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool, flow flowContext) error {
 	qubits := func(ids []Qubit, size int) error {
 		seen := make(map[Qubit]bool)
 		for _, id := range ids {
@@ -81,7 +81,7 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
 				return fmt.Errorf("gate %q body[%d]: non-unitary gate operation %T", op.Name, i, child)
 			}
 
-			if err := validate(child, len(targets), 0, visiting); err != nil {
+			if err := validate(child, len(targets), 0, visiting, flowContext{inGate: true}); err != nil {
 				return fmt.Errorf("gate %q body[%d]: %w", op.Name, i, err)
 			}
 		}
@@ -128,7 +128,7 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
 				return fmt.Errorf("reset mixes resolved and symbolic operands")
 			}
 
-			return walk(op.Operand, numQubits, numClbits, make(map[any]bool), flowContext{})
+			return walk(op.Operand, numQubits, numClbits, make(map[any]bool), flow)
 		}
 
 		if len(op.Qubits) == 0 {
@@ -146,7 +146,7 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
 		}
 
 		for _, operand := range op.Operands {
-			if err := walk(operand, numQubits, numClbits, make(map[any]bool), flowContext{}); err != nil {
+			if err := walk(operand, numQubits, numClbits, make(map[any]bool), flow); err != nil {
 				return err
 			}
 		}
@@ -170,7 +170,7 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
 			}
 
 			for _, operand := range op.Operands {
-				if err := walk(operand, numQubits, numClbits, make(map[any]bool), flowContext{}); err != nil {
+				if err := walk(operand, numQubits, numClbits, make(map[any]bool), flow); err != nil {
 					return err
 				}
 			}
@@ -178,7 +178,7 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
 
 		return qubits(op.Qubits, numQubits)
 	default:
-		return walk(op, numQubits, numClbits, make(map[any]bool), flowContext{})
+		return walk(op, numQubits, numClbits, make(map[any]bool), flow)
 	}
 }
 
@@ -204,7 +204,7 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowCo
 
 	switch node := node.(type) {
 	case *Gate, *Measurement, *Reset, *Barrier, *Nop:
-		return validate(node.(Op), numQubits, numClbits, make(map[*Gate]bool))
+		return validate(node.(Op), numQubits, numClbits, make(map[*Gate]bool), flow)
 	case *Literal, *Identifier, *HardwareQubit, *UnaryExpr, *BinaryExpr, *IndexExpr,
 		*RangeExpr, *ArrayExpr, *SetExpr, *ConcatExpr, *CallExpr, *CastExpr, *MeasureExpr,
 		*Type, *Declaration, *Alias, *GateCall, *GateDefinition, *FunctionDefinition,
@@ -261,6 +261,9 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowCo
 			return fmt.Errorf("identifier has no name")
 		}
 	case *HardwareQubit:
+		if flow.inGate || flow.inFunction {
+			return fmt.Errorf("physical qubit cannot be referenced inside a gate or subroutine definition")
+		}
 		if node.Index < 0 {
 			return fmt.Errorf("negative hardware qubit")
 		}

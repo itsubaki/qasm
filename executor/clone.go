@@ -65,7 +65,10 @@ func (c *cloner) scope(s *scope) *scope {
 		return scope
 	}
 
-	next := newScope(nil)
+	next := &scope{captureLimit: s.captureLimit}
+	if s.symbols != nil {
+		next.symbols = make(map[string]*binding, len(s.symbols))
+	}
 	c.scopes[s] = next
 	next.outer = c.scope(s.outer)
 	for name, sym := range s.symbols {

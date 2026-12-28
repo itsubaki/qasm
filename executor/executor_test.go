@@ -1154,6 +1154,71 @@ func TestExecute_clbits(t *testing.T) {
 		want string
 	}{
 		{
+			name: "mixedBitwiseLeftBit",
+			text: `bit a=true; bit[1] b=bit[1](angle[1](a & true));`,
+			want: "1",
+		},
+		{
+			name: "mixedBitwiseRightBit",
+			text: `bit a=true; bit[1] b=bit[1](angle[1](true & a));`,
+			want: "1",
+		},
+		{
+			name: "wordSubscriptComparison",
+			text: `uint[4] v=5; bit b=v[0]<"1";`,
+			want: "1",
+		},
+		{
+			name: "wordNestedSubscript",
+			text: `uint[4] v=5; bit b=v[1][0];`,
+			want: "1",
+		},
+		{
+			name: "wordNestedWrite",
+			text: `uint[4] v=5; v[0][0]=true; bit[4] b=v;`,
+			want: "1101",
+		},
+		{
+			name: "signedSlice",
+			text: `int[4] n=-3; bit[2] b=n[0:1];`,
+			want: "11",
+		},
+		{
+			name: "signedSignBitWrite",
+			text: `int[4] n=5; n[0]=1; bit b=n==-3;`,
+			want: "1",
+		},
+		{
+			name: "angleSliceWrite",
+			text: `angle[4] a=pi; a[-2:-1]="11"; bit[4] b=bit[4](a);`,
+			want: "1011",
+		},
+		{
+			name: "angleElementSlice",
+			text: `array[angle[4],1] a={pi}; a[0][0]^=true; bit[4] b=bit[4](a[0]);`,
+			want: "0000",
+		},
+		{
+			name: "signedAngleDivision",
+			text: `angle[4] a=7*pi/8; a/=2; bit[4] b=bit[4](a);`,
+			want: "0011",
+		},
+		{
+			name: "angleNarrowEven",
+			text: `angle[4] a=angle[4]("0101"); bit[3] b=bit[3](angle[3](a));`,
+			want: "010",
+		},
+		{
+			name: "angleNarrowOdd",
+			text: `angle[4] a=angle[4]("0111"); bit[3] b=bit[3](angle[3](a));`,
+			want: "100",
+		},
+		{
+			name: "constantRankAndIntegerSwitch",
+			text: `const int n=1; def f(readonly array[int,#dim=n] a)->bit {switch(a[0]){case 2{return true;}} return false;} array[int,1] v={2}; bit b=f(v);`,
+			want: "1",
+		},
+		{
 			name: "qubitParameterSize",
 			text: `def f(int n, qubit[n] a){U(pi,0,0) a[1];} qubit[2] q; f(2,q); bit b=measure q[1];`,
 			want: "1",
@@ -2391,6 +2456,16 @@ func TestExecute_invalidMeasurement(t *testing.T) {
 		want string
 	}{
 		{
+			name: "arithmeticBeforeMeasurement",
+			text: `b[0]+=measure q[0];`,
+			want: "unsupported measurement assignment",
+		},
+		{
+			name: "shiftBeforeMeasurement",
+			text: `b[0]<<=measure q[0];`,
+			want: "unsupported measurement assignment",
+		},
+		{
 			name: "registerWidth",
 			text: `bit[3] c = measure q;`,
 			want: "measurement size mismatch",
@@ -2461,6 +2536,106 @@ func TestExecute_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "unreachableControlWithoutTarget",
+			text: `const int n=2; qubit[2] q; if(false){ctrl(n) @ U(0,0,0) q[0],q[1];}`,
+			want: "invalid control count",
+		},
+		{
+			name: "bitAndBoolToFloat",
+			text: `bit a=true; float f=float(a & true);`,
+			want: "cannot convert bit",
+		},
+		{
+			name: "boolAndBitToFloat",
+			text: `bit a=true; float f=float(true & a);`,
+			want: "cannot convert bit",
+		},
+		{
+			name: "scalarBitToWideInteger",
+			text: `bit a=true; uint[4] n=uint[4](a);`,
+			want: "width mismatch",
+		},
+		{
+			name: "wideIntegerToScalarBit",
+			text: `int[4] n=2; bit a=bit(n);`,
+			want: "width mismatch",
+		},
+		{
+			name: "floatToScalarBit",
+			text: `bit a=bit(1.5);`,
+			want: "cannot convert float",
+		},
+		{
+			name: "signedAngleDivisionToInteger",
+			text: `angle[4] a=pi; int n=int(a/2);`,
+			want: "cannot convert angle",
+		},
+		{
+			name: "negativeAngleDivisor",
+			text: `angle[4] a=pi; a/=-2;`,
+			want: "negative angle divisor",
+		},
+		{
+			name: "uncalledFloatSumSubject",
+			text: `def f(float n){switch(n+1){case 0{}}}`,
+			want: "requires an integer",
+		},
+		{
+			name: "uncalledFloatProductSubject",
+			text: `def f(int n){switch(n*0.5){case 0{}}}`,
+			want: "requires an integer",
+		},
+		{
+			name: "uncalledBuiltinSubject",
+			text: `def f(int n){switch(sin(n)){case 0{}}}`,
+			want: "requires an integer",
+		},
+		{
+			name: "uncalledIndexedSubject",
+			text: `def f(readonly array[float,2] a){switch(a[0]){case 0{}}}`,
+			want: "requires an integer",
+		},
+		{
+			name: "uncalledCastWidth",
+			text: `def f(int n)->int {return int[n](1);}`,
+			want: "constant expression",
+		},
+		{
+			name: "unreachableCastWidth",
+			text: `int n=4; if(false){int v=int[n](1);}`,
+			want: "constant expression",
+		},
+		{
+			name: "shortCircuitCastWidth",
+			text: `int n=4; bool b=true || int[n](1)==1;`,
+			want: "constant expression",
+		},
+		{
+			name: "unreachableZeroControl",
+			text: `const int n=1; qubit[2] q; if(false){ctrl(n-1) @ U(0,0,0) q[0],q[1];}`,
+			want: "invalid control count",
+		},
+		{
+			name: "uncalledNegativeControl",
+			text: `const int n=1; gate g a,b {negctrl(-n) @ U(0,0,0) a,b;}`,
+			want: "invalid control count",
+		},
+		{
+			name: "unreachableFractionalControl",
+			text: `const float n=1.5; qubit[2] q; if(false){ctrl(n) @ U(0,0,0) q[0],q[1];}`,
+			want: "integer",
+		},
+		{
+			name: "variableArrayRank",
+			text: `def f(int n, readonly array[int,#dim=n] a) {}`,
+			want: "array rank requires a constant",
+		},
+		{
+			name: "functionArrayRank",
+			text: `def stop()->int{end;} def f(readonly array[int,#dim=stop()] a) {}`,
+			want: "array rank requires a constant",
+		},
 		{
 			name: "variableReturnWidth",
 			text: `def f(int n) -> int[n] {return 1;}`,
@@ -3091,7 +3266,7 @@ func TestExecute_invalid(t *testing.T) {
 				bit b = "0";
 				b += measure q;
 			`,
-			want: "unexpected bool + bool",
+			want: "unsupported measurement assignment",
 		},
 		{
 			name: "index",
@@ -5614,6 +5789,46 @@ func TestExecute_scalarExpression(t *testing.T) {
 		text string
 		want any
 	}{
+		{
+			name: "angleComplementOrdering",
+			text: `angle a=pi; bool result=(~a)<a;`,
+			want: true,
+		},
+		{
+			name: "angleComplementEquality",
+			text: `angle a=pi; bool result=(~a)==a;`,
+			want: false,
+		},
+		{
+			name: "angleAdditionKeepsEncoding",
+			text: `angle a=~angle(pi); angle zero=0.; bool result=bit[64](a+zero)==bit[64](a);`,
+			want: true,
+		},
+		{
+			name: "angleSubtractionKeepsEncoding",
+			text: `angle a=~angle(pi); angle zero=0.; bool result=bit[64](a-zero)==bit[64](a);`,
+			want: true,
+		},
+		{
+			name: "angleNegationKeepsEncoding",
+			text: `angle a=~angle(pi); bool result=bit[64](-(-a))==bit[64](a);`,
+			want: true,
+		},
+		{
+			name: "angleProductKeepsEncoding",
+			text: `angle a=~angle(pi); bool result=bit[64](a*1)==bit[64](a);`,
+			want: true,
+		},
+		{
+			name: "unreachableSwitchDoesNotEvaluateSubject",
+			text: `int result=1; if(false){switch(1/0){case 1{result=2;}}}`,
+			want: int64(1),
+		},
+		{
+			name: "signedDivisionKeepsEncoding",
+			text: `angle a=~angle(pi); bool result=bit[64](a/1)==bit[64](a);`,
+			want: true,
+		},
 		{
 			name: "unsizedAngleDivisionUsesIntegerArithmetic",
 			text: `angle a = pi; angle b = pi/2; float result = (a/b)/3;`,

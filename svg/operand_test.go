@@ -18,6 +18,77 @@ func TestNewLayout_operand(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "complementPreservesBit",
+			decl: `bit a; bit b; qubit q;`,
+			call: `bool r=(~a)<b; rx(r) q;`,
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "bitwisePreservesBit",
+			decl: `bit a; bit b; qubit q;`,
+			call: `bool r=(a & b)<b; rx(r) q;`,
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "shiftPreservesBit",
+			decl: `bit a; bit b; qubit q;`,
+			call: `bool r=(a<<1)<b; rx(r) q;`,
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "wordSliceChainedNegativeIndex",
+			decl: `const uint[4] v=5; qubit[2] q;`,
+			call: `x q[int(v[0:1][-1])];`,
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
+			name: "indexedSignedAndAngle",
+			decl: `const int[4] i=-1; const angle[4] a=pi; qubit[2] q;`,
+			call: `x q[int(i[0][0])]; x q[int(a[-1])];`,
+			qubits: [][]ir.Qubit{
+				{1},
+				{0},
+			},
+		},
+		{
+			name: "wordAndArrayMeasurements",
+			decl: `qubit[2] q; uint[4] v; array[bit,2,2] a;`,
+			call: `v[-1]=measure q[0]; a[0]=measure q; a[0:1,1]=measure q;`,
+			qubits: [][]ir.Qubit{
+				{0},
+				{0},
+				{1},
+				{0},
+				{1},
+			},
+		},
+		{
+			name: "negativeMeasurementIndex",
+			decl: `array[bit,2] a; qubit q;`,
+			call: `a[-1]=measure q;`,
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "measuredArrayRetainsShape",
+			decl: `qubit[2] q;`,
+			call: `array[bit,2] a=measure q; bit b=a[-1]; a[-1]=measure q[0];`,
+			qubits: [][]ir.Qubit{
+				{0},
+				{1},
+				{0},
+			},
+		},
+		{
 			name:   "vectorLogicalNot",
 			decl:   `bit[2] b; qubit q;`,
 			call:   `rx(!b) q;`,
@@ -37,7 +108,7 @@ func TestNewLayout_operand(t *testing.T) {
 		{
 			name: "unsignedBitSelection",
 			decl: `const uint[4] n=8; input uint[4] v; qubit[2] q;`,
-			call: `x q[int(n[0])]; rx(-v) q[0]; ry(v[1:2]) q[1];`,
+			call: `x q[int(n[0])]; rx(-v) q[0]; ry(uint(v[1:2])) q[1];`,
 			qubits: [][]ir.Qubit{
 				{1},
 				{0},
@@ -80,7 +151,7 @@ func TestNewLayout_operand(t *testing.T) {
 		{
 			name: "runtimeShiftCount",
 			decl: "bit[2] b; uint[2] n = uint[2](b); bit[2] v = b << n; qubit q;",
-			call: "rx(v) q;",
+			call: "rx(uint(v)) q;",
 			qubits: [][]ir.Qubit{
 				{0},
 			},
@@ -121,6 +192,56 @@ func TestNewLayout_invalidOperand(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "scalarBitArgument",
+			text: `bit b; qubit q; rx(b) q;`,
+			want: "numeric argument",
+		},
+		{
+			name: "bitSliceArgument",
+			text: `bit[2] b; qubit q; rx(b[0:1]) q;`,
+			want: "numeric argument",
+		},
+		{
+			name: "scalarBitBuiltin",
+			text: `bit b; float a=sin(b);`,
+			want: "numeric argument",
+		},
+		{
+			name: "vectorFloatCast",
+			text: `bit[2] b; float f=float(b);`,
+			want: "cannot convert bit",
+		},
+		{
+			name: "scalarBitIndexedAgain",
+			text: `bit[2] b; bool a=b[0][0];`,
+			want: "cannot index",
+		},
+		{
+			name: "scalarBitIndex",
+			text: `bit b; qubit q; rx(b[0]) q;`,
+			want: "cannot index",
+		},
+		{
+			name: "bitArrayScalarIndex",
+			text: `array[bit,2] a; bit b=a[0][0];`,
+			want: "cannot index",
+		},
+		{
+			name: "variableControl",
+			text: `int n=1; qubit[2] q; ctrl(n) @ x q[0],q[1];`,
+			want: "constant expression",
+		},
+		{
+			name: "negativeControlExpression",
+			text: `int n=2; qubit[2] q; negctrl(n-1) @ x q[0],q[1];`,
+			want: "constant expression",
+		},
+		{
+			name: "measurementSetIndex",
+			text: `qubit[2] q; array[bit,2] a; a[{0,1}]=measure q;`,
+			want: "set indexing",
+		},
 		{
 			name: "boolOrdering",
 			text: `input bool a; bool b=a<true;`,
@@ -258,7 +379,7 @@ func TestNewLayout_invalidOperand(t *testing.T) {
 		},
 		{
 			name: "shiftByBuiltinFloat",
-			text: `bit[2] b; bit[2] c = b >> sqrt(b);`,
+			text: `bit[2] b; bit[2] c = b >> sqrt(uint(b));`,
 			want: "shift count",
 		},
 		{

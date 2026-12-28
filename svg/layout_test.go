@@ -48,13 +48,20 @@ func TestNewLayout(t *testing.T) {
 				array[bit,2] a;
 				{ measure q[0] -> a[1]; }
 				measure q[1] -> a[0];
+				array[bit,2,2] data;
+				data[0:1,1] = measure q;
+				data[-1][-1] = measure ancilla;
+				uint[4] v;
+				v[1:2][-1] = measure q[0];
+				v[2] = measure q[1];
+				v[2][0] = measure ancilla;
 			`
 
 	want := struct {
 		Labels       []string
 		Measurements []ir.Measurement
 	}{
-		Labels: []string{"ancilla", "q[0]", "q[1]", "r[0]", "flag", "c[0]", "c[1]", "a[0]", "a[1]"},
+		Labels: []string{"ancilla", "q[0]", "q[1]", "r[0]", "flag", "c[0]", "c[1]", "a[0]", "a[1]", "data[1]", "data[3]", "v[2]"},
 		Measurements: []ir.Measurement{
 			{
 				Qubits: []ir.Qubit{0},
@@ -75,6 +82,30 @@ func TestNewLayout(t *testing.T) {
 			{
 				Qubits: []ir.Qubit{2},
 				Clbits: []ir.Clbit{3},
+			},
+			{
+				Qubits: []ir.Qubit{1},
+				Clbits: []ir.Clbit{5},
+			},
+			{
+				Qubits: []ir.Qubit{2},
+				Clbits: []ir.Clbit{6},
+			},
+			{
+				Qubits: []ir.Qubit{0},
+				Clbits: []ir.Clbit{6},
+			},
+			{
+				Qubits: []ir.Qubit{1},
+				Clbits: []ir.Clbit{7},
+			},
+			{
+				Qubits: []ir.Qubit{2},
+				Clbits: []ir.Clbit{7},
+			},
+			{
+				Qubits: []ir.Qubit{0},
+				Clbits: []ir.Clbit{7},
 			},
 		},
 	}

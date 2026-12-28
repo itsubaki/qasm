@@ -171,7 +171,7 @@ func TestNewLayout_array(t *testing.T) {
 		{
 			name: "scalarBitArrayElement",
 			decl: `array[bit,2] a={true,false}; qubit[2] q;`,
-			call: `x q[int(a[0][0])];`,
+			call: `x q[int(a[0])];`,
 			qubits: [][]ir.Qubit{
 				{1},
 			},

@@ -57,6 +57,7 @@ type Result struct {
 }
 
 type binding struct {
+	order       int
 	value       any
 	typ         ir.Type
 	constant    bool
@@ -148,11 +149,24 @@ type state struct {
 }
 
 type scope struct {
-	outer   *scope
-	symbols map[string]*binding
+	// A definition sees only constants and callables through this declaration.
+	captureLimit int
+	outer        *scope
+	symbols      map[string]*binding
 }
 
 func (s *scope) get(name string) (*binding, bool) {
+	if s.symbols == nil {
+		sym, ok := s.outer.symbols[name]
+		if !ok || sym.order > s.captureLimit {
+			return nil, false
+		}
+		if _, callable := sym.value.(*definition); !callable && !sym.compileTime {
+			return nil, false
+		}
+		return sym, true
+	}
+
 	if sym, ok := s.symbols[name]; ok {
 		return sym, true
 	}
@@ -169,6 +183,7 @@ func (s *scope) declare(name string, sym *binding) error {
 		return fmt.Errorf("%q redeclared", name)
 	}
 
+	sym.order = len(s.symbols) + 1
 	s.symbols[name] = sym
 	return nil
 }
@@ -183,14 +198,9 @@ func newScope(outer *scope) *scope {
 // Match the compiler's definition scope for circuits supplied directly as IR.
 // Only constants and definitions already in scope can be captured.
 func (s *scope) definitionScope() *scope {
-	captured := newScope(nil)
-	for name, sym := range s.symbols {
-		if _, callable := sym.value.(*definition); callable || sym.compileTime {
-			captured.symbols[name] = sym
-		}
-	}
-
-	return captured
+	// Scopes are append-only. Share the table instead of copying its prefix
+	// for every definition and every subsequent session fragment.
+	return &scope{outer: s, captureLimit: len(s.symbols)}
 }
 
 type executor struct {
@@ -397,10 +407,57 @@ func (e *executor) checkWidth(typ ir.Type) error {
 		return fmt.Errorf("%s size requires a constant expression", typ.Kind)
 	}
 
+	if !e.constantExpr(typ.Rank) {
+		return fmt.Errorf("array rank requires a constant expression")
+	}
+	if err := e.checkCasts(typ.Dimensions...); err != nil {
+		return err
+	}
+	if typ.Kind == "qubit" {
+		return e.checkCasts(typ.Size)
+	}
+
 	if typ.Element != nil {
 		return e.checkWidth(*typ.Element)
 	}
 
+	return nil
+}
+
+// Inspect cast types without evaluating values, including short-circuited operands.
+func (e *executor) checkCasts(exprs ...ir.Expr) error {
+	for _, expr := range exprs {
+		var err error
+		switch x := expr.(type) {
+		case *ir.CastExpr:
+			if err = e.checkWidth(x.Type); err == nil {
+				err = e.checkCasts(x.Value)
+			}
+		case *ir.UnaryExpr:
+			err = e.checkCasts(x.Value)
+		case *ir.BinaryExpr:
+			err = e.checkCasts(x.Left, x.Right)
+		case *ir.IndexExpr:
+			if err = e.checkCasts(x.Value); err == nil {
+				err = e.checkCasts(x.Indices...)
+			}
+		case *ir.RangeExpr:
+			err = e.checkCasts(x.Start, x.Step, x.Stop)
+		case *ir.ArrayExpr:
+			err = e.checkCasts(x.Values...)
+		case *ir.SetExpr:
+			err = e.checkCasts(x.Values...)
+		case *ir.ConcatExpr:
+			err = e.checkCasts(x.Values...)
+		case *ir.CallExpr:
+			err = e.checkCasts(x.Args...)
+		case *ir.MeasureExpr:
+			err = e.checkCasts(x.Operand)
+		}
+		if err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -428,17 +485,79 @@ func (e *executor) checkOp(op ir.Op) error {
 			return err
 		}
 
+		if err := e.checkCasts(op.Value); err != nil {
+			return err
+		}
 		e.env.symbols[op.Name] = &binding{typ: op.Type}
 	case *ir.Alias:
+		if err := e.checkCasts(op.Value); err != nil {
+			return err
+		}
 		e.env.symbols[op.Name] = &binding{}
+	case *ir.Assignment:
+		return e.checkCasts(op.Target, op.Value)
+	case *ir.ExpressionStatement:
+		return e.checkCasts(op.Expression)
+	case *ir.Return:
+		return e.checkCasts(op.Value)
+	case *ir.Reset:
+		return e.checkCasts(op.Operand)
+	case *ir.Barrier:
+		return e.checkCasts(op.Operands...)
+	case *ir.Nop:
+		return e.checkCasts(op.Operands...)
 	case *ir.GateCall:
+		if err := e.checkCasts(op.Params...); err != nil {
+			return err
+		}
+		if err := e.checkCasts(op.Operands...); err != nil {
+			return err
+		}
+		remaining := len(op.Operands)
 		for _, mod := range op.Modifiers {
-			if (mod.Kind == ir.Ctrl || mod.Kind == ir.NegCtrl) && !e.constantExpr(mod.Argument) {
+			if mod.Kind != ir.Ctrl && mod.Kind != ir.NegCtrl {
+				if err := e.checkCasts(mod.Argument); err != nil {
+					return err
+				}
+				continue
+			}
+			if !e.constantExpr(mod.Argument) {
 				return fmt.Errorf("control count requires a constant expression")
 			}
+			v, err := e.expr(mod.Argument)
+			if err != nil {
+				return err
+			}
+			n, err := integer(v)
+			if err != nil {
+				return err
+			}
+			if n < 1 || n > int64(remaining) {
+				return fmt.Errorf("invalid control count %d", n)
+			}
+			remaining -= int(n)
 		}
+		if remaining != len(op.Operands) {
+			arity := -1
+			switch op.Name {
+			case "U":
+				arity = 1
+			case "gphase":
+				arity = 0
+			default:
+				if sym, ok := e.env.get(op.Name); ok {
+					if def, ok := sym.value.(*definition); ok && def.gate != nil {
+						arity = len(def.gate.Qubits)
+					}
+				}
+			}
+			if arity >= 0 && remaining != arity {
+				return fmt.Errorf("invalid control count for %q: got %d targets, want %d", op.Name, remaining, arity)
+			}
+		}
+		return e.checkCasts(op.Duration)
 	case *ir.GateDefinition:
-		e.env.symbols[op.Name] = &binding{}
+		e.env.symbols[op.Name] = &binding{value: &definition{gate: op}}
 		child := e.enclosed()
 		for _, name := range op.Params {
 			child.env.symbols[name] = &binding{}
@@ -475,14 +594,23 @@ func (e *executor) checkOp(op ir.Op) error {
 	case *ir.Block:
 		return e.enclosed().checkBlock(op.Body)
 	case *ir.If:
+		if err := e.checkCasts(op.Condition); err != nil {
+			return err
+		}
 		if err := e.enclosed().checkBlock(op.Then); err != nil {
 			return err
 		}
 
 		return e.enclosed().checkBlock(op.Else)
 	case *ir.While:
+		if err := e.checkCasts(op.Condition); err != nil {
+			return err
+		}
 		return e.enclosed().checkBlock(op.Body)
 	case *ir.For:
+		if err := e.checkCasts(op.Iterable); err != nil {
+			return err
+		}
 		if err := e.checkWidth(op.Type); err != nil {
 			return err
 		}
@@ -494,6 +622,9 @@ func (e *executor) checkOp(op ir.Op) error {
 
 		return child.checkBlock(op.Body)
 	case *ir.Switch:
+		if err := e.checkCasts(op.Value); err != nil {
+			return err
+		}
 		if _, err := e.switchCases(op); err != nil {
 			return err
 		}
@@ -513,49 +644,131 @@ func (e *executor) checkOp(op ir.Op) error {
 }
 
 func (e *executor) checkSubject(expr ir.Expr) error {
-	var kind string
-	switch x := expr.(type) {
-	case *ir.Identifier:
-		if sym, ok := e.env.get(x.Name); ok {
-			kind = sym.typ.Kind
-		}
-	case *ir.CastExpr:
-		kind = x.Type.Kind
-	case *ir.BinaryExpr:
-		switch x.Operator {
-		case "==", "!=", "<", "<=", ">", ">=", "&&", "||":
-			kind = "bool"
-		}
-	case *ir.UnaryExpr:
-		if x.Operator == "!" {
-			kind = "bool"
-		}
-	case *ir.CallExpr:
-		if sym, ok := e.env.get(x.Name); ok {
-			if def, ok := sym.value.(*definition); ok && def.function != nil && def.function.ReturnType != nil {
-				kind = def.function.ReturnType.Kind
-			}
-		}
-	}
-
+	kind := e.subjectType(expr).Kind
 	if kind != "" && kind != "int" && kind != "uint" {
 		return fmt.Errorf("switch requires an integer")
 	}
-
-	if kind == "" && e.constantExpr(expr) {
-		v, err := e.expr(expr)
-		if err != nil {
-			return err
-		}
-
-		if _, err := switchKey(v); err != nil {
-			return err
-		}
-
-		return nil
-	}
-
 	return nil
+}
+
+// Infer the controlling type without executing the switch expression.
+// An unknown result is checked by switchKey when execution reaches it.
+func (e *executor) subjectType(expr ir.Expr) ir.Type {
+	switch x := expr.(type) {
+	case *ir.Literal:
+		if x.Kind != "" {
+			return ir.Type{Kind: x.Kind}
+		}
+		kind, _ := value.OperandType(x.Value)
+		return ir.Type{Kind: kind}
+	case *ir.Identifier:
+		if sym, ok := e.env.get(x.Name); ok {
+			if sym.typ.Kind != "" {
+				return sym.typ
+			}
+			kind, _ := value.OperandType(sym.value)
+			return ir.Type{Kind: kind}
+		}
+	case *ir.CastExpr:
+		return x.Type
+	case *ir.UnaryExpr:
+		if x.Operator == "!" {
+			return ir.Type{Kind: "bool"}
+		}
+		return e.subjectType(x.Value)
+	case *ir.BinaryExpr:
+		switch x.Operator {
+		case "==", "!=", "<", "<=", ">", ">=", "&&", "||":
+			return ir.Type{Kind: "bool"}
+		case "<<", ">>":
+			return e.subjectType(x.Left)
+		}
+		left, right := e.subjectType(x.Left), e.subjectType(x.Right)
+		if x.Operator == "/" && left.Kind == "angle" && right.Kind == "angle" {
+			return ir.Type{Kind: "uint"}
+		}
+		if left.Kind == "float" || right.Kind == "float" {
+			return ir.Type{Kind: "float"}
+		}
+		if left.Kind == "angle" || right.Kind == "angle" {
+			return ir.Type{Kind: "angle"}
+		}
+		if left.Kind == "bit" || right.Kind == "bit" {
+			return ir.Type{Kind: "bit"}
+		}
+		if left.Kind == "bool" && right.Kind == "bool" {
+			return left
+		}
+		if x.Operator == "**" && e.constantExpr(x.Right) {
+			if v, err := e.expr(x.Right); err == nil {
+				if n, err := integer(v); err == nil && n < 0 {
+					return ir.Type{Kind: "float"}
+				}
+			}
+		}
+		return left
+	case *ir.IndexExpr:
+		// Each scalar subscript removes one axis. A range preserves it.
+		var removed int64
+		for {
+			for _, idx := range x.Indices {
+				if _, ranged := idx.(*ir.RangeExpr); !ranged {
+					removed++
+				}
+			}
+			parent, ok := x.Value.(*ir.IndexExpr)
+			if !ok {
+				break
+			}
+			x = parent
+		}
+		t := e.subjectType(x.Value)
+		if t.Kind != "array" {
+			return ir.Type{Kind: "bit"}
+		}
+		if t.Element == nil {
+			return ir.Type{}
+		}
+		rank := int64(len(t.Dimensions))
+		if t.Rank != nil {
+			if !e.constantExpr(t.Rank) {
+				return ir.Type{}
+			}
+			v, err := e.expr(t.Rank)
+			if err != nil {
+				return ir.Type{}
+			}
+			rank, err = integer(v)
+			if err != nil {
+				return ir.Type{}
+			}
+		}
+		if removed == rank {
+			return *t.Element
+		}
+		if removed > rank {
+			return ir.Type{Kind: "bit"}
+		}
+		return t
+	case *ir.CallExpr:
+		if sym, ok := e.env.get(x.Name); ok {
+			if def, ok := sym.value.(*definition); ok && def.function != nil {
+				if def.function.ReturnType == nil {
+					return ir.Type{Kind: "void"}
+				}
+				return *def.function.ReturnType
+			}
+		} else if x.Name == "mod" && len(x.Args) == 2 {
+			return e.subjectType(&ir.BinaryExpr{Operator: "%", Left: x.Args[0], Right: x.Args[1]})
+		} else {
+			return ir.Type{Kind: "float"}
+		}
+	case *ir.MeasureExpr:
+		return ir.Type{Kind: "bit"}
+	case *ir.ArrayExpr, *ir.SetExpr:
+		return ir.Type{Kind: "array"}
+	}
+	return ir.Type{}
 }
 
 // The nil key denotes default. A matching case can itself have an empty body.
@@ -1097,7 +1310,7 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 
 		return value.Binary(expr.Operator, left, read(right))
 	case *ir.IndexExpr:
-		var view uintView
+		var view wordView
 		item, err := e.reference(expr, &view, false)
 		if err != nil {
 			return nil, err
@@ -1151,10 +1364,6 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 
 		return result, nil
 	case *ir.CastExpr:
-		if err := e.checkWidth(expr.Type); err != nil {
-			return nil, err
-		}
-
 		val, err := e.expr(expr.Value)
 		if err != nil {
 			return nil, err
@@ -1261,11 +1470,11 @@ type indexKind int
 const (
 	registerIndex indexKind = iota
 	arrayIndex
-	uintIndex
+	wordIndex
 )
 
 func (e *executor) indices(expr ir.Expr, length int, kind indexKind) ([]int, bool, error) {
-	// Negative range endpoints and array or uint indices count from the end.
+	// Negative range endpoints and array or word indices count from the end.
 	normalize := func(n int64) int64 {
 		if n < 0 {
 			return n + int64(length)
@@ -1322,7 +1531,7 @@ func (e *executor) indices(expr ir.Expr, length int, kind indexKind) ([]int, boo
 				return nil, false, err
 			}
 
-			if kind == uintIndex {
+			if kind == wordIndex {
 				n = normalize(n)
 			}
 			if n < 0 || n >= int64(length) {
@@ -1904,16 +2113,17 @@ func (e *executor) declaration(op *ir.Declaration) error {
 	})
 }
 
-// Indexed reads and writes to a uint use a temporary register. Nested indices select
+// Indexed reads and writes to a fixed-width value use a temporary register. Nested indices select
 // cells in the same register, so each index expression is evaluated once.
-type uintView struct {
-	word *binding
-	bits register
+type wordView struct {
+	single bool
+	word   *binding
+	bits   register
 }
 
 // Populate the selected cells only after all index expressions have run.
 // They may mutate the underlying word via a mutable array argument.
-func (dst *uintView) refresh() error {
+func (dst *wordView) refresh() error {
 	current, err := value.Cast(dst.word.value, "bit", len(dst.bits.clbits))
 	if err != nil {
 		return err
@@ -1926,7 +2136,7 @@ func (dst *uintView) refresh() error {
 	return nil
 }
 
-func (e *executor) reference(expr ir.Expr, dst *uintView, write bool) (*binding, error) {
+func (e *executor) reference(expr ir.Expr, dst *wordView, write bool) (*binding, error) {
 	switch expr := expr.(type) {
 	case *ir.Identifier:
 		sym, ok := e.env.get(expr.Name)
@@ -1949,14 +2159,24 @@ func (e *executor) reference(expr ir.Expr, dst *uintView, write bool) (*binding,
 			return nil, err
 		}
 
-		if kind, width := value.OperandType(sym.value); kind == "uint" && width > 0 {
+		if kind, width := value.OperandType(sym.value); (kind == "uint" || kind == "int" || kind == "angle") && width > 0 {
 			dst.word = sym
 			dst.bits = classical(make([]bool, width), true)
-			return e.index(dst.bits, uintIndex, expr.Indices...)
+			item, err := e.index(dst.bits, wordIndex, expr.Indices...)
+			if err != nil {
+				return nil, err
+			}
+			// A single bit slice is still a register of width one.
+			reg := item.value.(register)
+			dst.single = !reg.array
+			reg.array = true
+			item.value = reg
+			return item, nil
 		}
 
 		if dst.word != nil {
-			return e.index(sym.value, uintIndex, expr.Indices...)
+			dst.single = false
+			return e.index(sym.value, wordIndex, expr.Indices...)
 		}
 
 		return e.index(sym.value, registerIndex, expr.Indices...)
@@ -1975,7 +2195,7 @@ func (e *executor) reference(expr ir.Expr, dst *uintView, write bool) (*binding,
 }
 
 func (e *executor) assignment(op *ir.Assignment) error {
-	var dst uintView
+	var dst wordView
 	target, err := e.reference(op.Target, &dst, true)
 	if err != nil {
 		return err
@@ -1989,6 +2209,11 @@ func (e *executor) assignment(op *ir.Assignment) error {
 
 	typ := target.typ
 	reg, isBit := target.value.(register)
+	if dst.single {
+		// A single indexed destination also accepts scalar measurements.
+		reg.array = false
+		target.value = reg
+	}
 	if isBit {
 		typ = reg.bitType()
 	}
@@ -2019,6 +2244,13 @@ func (e *executor) assignment(op *ir.Assignment) error {
 		left = read(target.value)
 	}
 
+	if _, measuring := op.Value.(*ir.MeasureExpr); measuring {
+		switch op.Operator {
+		case "=", "&=", "|=", "^=":
+		default:
+			return fmt.Errorf("unsupported measurement assignment %s", op.Operator)
+		}
+	}
 	val, err := e.destinationValue(op.Value, typ)
 	if err != nil {
 		return err

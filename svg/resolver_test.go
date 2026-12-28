@@ -298,9 +298,9 @@ func TestNewLayout_resolution(t *testing.T) {
 			},
 		},
 		{
-			name: "scalarBitIndex",
-			decl: `bit b; qubit q;`,
-			call: `rx(b[0]) q;`,
+			name: "singleBitRegisterIndex",
+			decl: `bit[1] b; qubit q;`,
+			call: `rx(int(b[0])) q;`,
 			qubits: [][]ir.Qubit{
 				{0},
 			},
@@ -316,7 +316,7 @@ func TestNewLayout_resolution(t *testing.T) {
 		{
 			name: "measuredBitsToFloat",
 			decl: "qubit[2] q; bit[2] b=measure q;",
-			call: "U(float[64](b),0,0) q[0];",
+			call: "U(float[64](uint(b)),0,0) q[0];",
 			qubits: [][]ir.Qubit{
 				{0},
 				{1},
@@ -325,7 +325,7 @@ func TestNewLayout_resolution(t *testing.T) {
 		},
 		{
 			name: "bitVectorToFloat",
-			decl: "bit[4] b; float[32] theta=b; qubit q;",
+			decl: "bit[4] b; float[32] theta=uint(b); qubit q;",
 			call: "rx(theta) q;",
 			qubits: [][]ir.Qubit{
 				{0},
@@ -334,7 +334,7 @@ func TestNewLayout_resolution(t *testing.T) {
 		{
 			name: "singleBitConversions",
 			decl: "bit[2] b; bit[1] a = b[0]; bit c = a; bit[1] d = c; qubit q;",
-			call: "rx(d) q;",
+			call: "rx(uint(d)) q;",
 			qubits: [][]ir.Qubit{
 				{0},
 			},
@@ -455,8 +455,8 @@ func TestNewLayout_invalidResolution(t *testing.T) {
 			want: "cannot index",
 		},
 		{
-			name: "scalarBitOutOfRange",
-			text: `bit b; qubit q; rx(b[1]) q;`,
+			name: "singleBitRegisterOutOfRange",
+			text: `bit[1] b; qubit q; rx(int(b[1])) q;`,
 			want: "out of range",
 		},
 		{

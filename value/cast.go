@@ -199,6 +199,9 @@ func Cast(val any, kind string, width int) (any, error) {
 	// Check explicit widths before discarding the integer operand's type.
 	switch v := val.(type) {
 	case Bit:
+		if (kind == "int" || kind == "uint") && width != Unsized && width != 1 {
+			return nil, fmt.Errorf("bit to integer width mismatch: got=1, want=%d", width)
+		}
 		if kind == "float" {
 			return nil, fmt.Errorf("cannot convert bit to float")
 		}
@@ -206,6 +209,9 @@ func Cast(val any, kind string, width int) (any, error) {
 			val = []bool{bool(v)}
 		}
 	case sizedInteger:
+		if kind == "bit" && width == Unsized && v.width != 1 {
+			return nil, fmt.Errorf("integer to bit width mismatch: got=%d, want=1", v.width)
+		}
 		if kind == "bit" && width != Unsized && v.width != width {
 			return nil, fmt.Errorf("integer to bit width mismatch: got=%d, want=%d", v.width, width)
 		}
@@ -249,6 +255,9 @@ func Cast(val any, kind string, width int) (any, error) {
 }
 
 func castBit(val any, width int) (any, error) {
+	if _, ok := val.(float64); ok && width == Unsized {
+		return nil, fmt.Errorf("cannot convert float to bit")
+	}
 	if phase, ok := val.(*angle.Angle); ok {
 		if width == Unsized {
 			return nil, fmt.Errorf("angle to bit requires an explicit width")
@@ -338,8 +347,23 @@ func castAngle(val any, width int) (any, error) {
 		return encodedAngle(uint(width), encoded), nil
 	}
 
-	if phase, ok := val.(*angle.Angle); ok && phase.Bits == uint(width) {
-		return phase, nil
+	if phase, ok := val.(*angle.Angle); ok {
+		bits := uint(width)
+		if bits == phase.Bits {
+			return phase, nil
+		}
+		if bits > phase.Bits {
+			return encodedAngle(bits, phase.K<<(bits-phase.Bits)), nil
+		}
+		// Round to nearest, breaking ties toward an even encoding.
+		shift := phase.Bits - bits
+		k := phase.K >> shift
+		rest := phase.K - (k << shift)
+		half := uint(1) << (shift - 1)
+		if rest > half || rest == half && k&1 != 0 {
+			k++
+		}
+		return encodedAngle(bits, k), nil
 	}
 
 	n, err := Number(val)

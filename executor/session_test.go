@@ -728,3 +728,29 @@ func TestResult_Index_resolved(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkSession_Execute(b *testing.B) {
+	for _, count := range []int{100, 200, 400, 800} {
+		b.Run(fmt.Sprintf("definitions%d", count), func(b *testing.B) {
+			setup := &ir.Circuit{}
+			for i := range count {
+				setup.Ops = append(setup.Ops, &ir.FunctionDefinition{
+					Name: fmt.Sprintf("f%d", i),
+				})
+			}
+
+			session := executor.NewSession()
+			if _, err := session.Execute(setup); err != nil {
+				b.Fatalf("setup: %v", err)
+			}
+
+			fragment := &ir.Circuit{}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := session.Execute(fragment); err != nil {
+					b.Fatalf("execute: %v", err)
+				}
+			}
+		})
+	}
+}

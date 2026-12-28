@@ -221,6 +221,42 @@ func TestValidate_invalid(t *testing.T) {
 		want    string
 	}{
 		{
+			name: "physicalQubitInGate",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.GateDefinition{
+						Name:   "g",
+						Qubits: []string{"a"},
+						Body: []ir.Op{
+							&ir.GateCall{
+								Name: "x",
+								Operands: []ir.Expr{
+									&ir.HardwareQubit{Index: 0},
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "physical qubit",
+		},
+		{
+			name: "physicalQubitInSubroutineReset",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{
+							&ir.Reset{
+								Operand: &ir.HardwareQubit{Index: 0},
+							},
+						},
+					},
+				},
+			},
+			want: "physical qubit",
+		},
+		{
 			name: "breakInFunctionNestedInLoop",
 			circuit: &ir.Circuit{
 				Ops: []ir.Op{

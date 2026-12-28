@@ -17,10 +17,13 @@ func isScalarBit(v any) bool {
 }
 
 // Normalize the types that the executor reads from classical registers.
-// A machine-sized angle retains its encoding, and a scalar bit reads as bool.
+// Keep the encoding of scalar bits and machine-sized angles.
 func runtimeOperand(v any) runtimeValue {
 	src, ok := v.(runtimeValue)
 	if !ok {
+		if isScalarBit(v) {
+			return runtimeValue{kind: "bit", width: value.Unsized}
+		}
 		kind, width := value.OperandType(v)
 		return runtimeValue{kind: kind, width: width}
 	}
@@ -30,13 +33,8 @@ func runtimeOperand(v any) runtimeValue {
 		return runtimeValue{kind: "bit", width: width, dynamicWidth: width == value.Unsized}
 	}
 
-	if src.array == nil && src.width == value.Unsized && !src.dynamicWidth {
-		switch src.kind {
-		case "bit":
-			src.kind = "bool"
-		case "angle":
-			src.width = value.DefaultAngleWidth
-		}
+	if src.kind == "angle" && src.array == nil && src.width == value.Unsized && !src.dynamicWidth {
+		src.width = value.DefaultAngleWidth
 	}
 
 	return src
@@ -49,11 +47,11 @@ func runtimeUnary(op string, src runtimeValue) (runtimeValue, error) {
 
 	switch op {
 	case "+", "-":
-		if src.kind != "bool" && !src.isBitVector() {
+		if src.kind != "bool" && src.kind != "bit" {
 			return src, nil
 		}
 	case "~":
-		if src.canBeInteger() || src.kind == "angle" || src.kind == "bool" || src.isBitVector() {
+		if src.canBeInteger() || src.kind == "angle" || src.kind == "bool" || src.kind == "bit" {
 			return src, nil
 		}
 	case "!":
@@ -143,6 +141,9 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 			return a, nil
 		}
 
+		if isScalarBit(left) && (isScalarBit(right) || b.kind == "bool") || isScalarBit(right) && a.kind == "bool" {
+			return runtimeValue{kind: "bit", width: value.Unsized}, nil
+		}
 		if a.kind == "bool" && b.kind == "bool" {
 			return boolean, nil
 		}
@@ -158,11 +159,11 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 			return boolean, nil
 		}
 
-		if !a.isBitVector() && !b.isBitVector() && a.kind != "bool" && b.kind != "bool" {
+		if a.kind != "bit" && b.kind != "bit" && a.kind != "bool" && b.kind != "bool" {
 			return boolean, nil
 		}
 	case "**":
-		if a.kind == "angle" || b.kind == "angle" || a.kind == "bool" || b.kind == "bool" || a.isBitVector() || b.isBitVector() {
+		if a.kind == "angle" || b.kind == "angle" || a.kind == "bool" || b.kind == "bool" || a.kind == "bit" || b.kind == "bit" {
 			return runtimeValue{}, fmt.Errorf("invalid exponentiation operands %s and %s", a.kind, b.kind)
 		}
 		// A negative exponent can change an integer result to floating point.
@@ -178,14 +179,14 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 			return floating, nil
 		}
 	case "+", "-", "*", "/":
-		if a.kind == "bool" || b.kind == "bool" || a.isBitVector() || b.isBitVector() {
+		if a.kind == "bool" || b.kind == "bool" || a.kind == "bit" || b.kind == "bit" {
 			break
 		}
 
 		if op == "/" && a.canBeInteger() && b.kind == "angle" {
 			return runtimeValue{}, fmt.Errorf("cannot divide an integer by an angle")
 		}
-		if op == "/" && a.kind == "angle" && b.kind == "uint" {
+		if op == "/" && a.kind == "angle" && b.canBeInteger() {
 			return a, nil
 		}
 

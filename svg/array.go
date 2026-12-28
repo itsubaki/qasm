@@ -13,7 +13,6 @@ import (
 // checked when an initializer or a mutable argument depends on execution.
 type arrayValue struct {
 	shape  []int
-	clbits []ir.Clbit
 	items  []any
 	zero   bool        // Default-initialized arrays need no per-element storage.
 	origin *arrayValue // Slices share the original mutable argument.
@@ -452,4 +451,142 @@ func (r *resolver) indexRange(expr *ir.RangeExpr, size int) (arraySelection, err
 	}
 
 	return sel, nil
+}
+
+// Resolve a measurement destination as a view of the original storage.
+// The flattened offset gives the same wire to overlapping array slices.
+func (r *resolver) measureTarget(target ir.Expr) (register, error) {
+	base := target
+	var chain []*ir.IndexExpr
+	for {
+		index, ok := base.(*ir.IndexExpr)
+		if !ok {
+			break
+		}
+		chain = append(chain, index)
+		base = index.Value
+	}
+	id, ok := base.(*ir.Identifier)
+	if !ok {
+		return r.operand(target)
+	}
+	if _, ok := r.registers[id.Name]; ok {
+		return r.operand(target)
+	}
+	v, ok := r.values[id.Name].(*variable)
+	if !ok {
+		return register{}, fmt.Errorf("undefined register %q", id.Name)
+	}
+	slices.Reverse(chain)
+	src, ok := v.value.(runtimeValue)
+	if !ok {
+		src = runtimeOperand(v.value)
+	}
+	var shape, strides []int
+	width := max(1, src.width)
+	if src.array != nil {
+		shape = slices.Clone(src.array.shape)
+		strides = make([]int, len(shape))
+		stride := width
+		for i := len(shape) - 1; i >= 0; i-- {
+			if shape[i] <= 0 || stride > math.MaxInt/shape[i] {
+				return register{}, fmt.Errorf("invalid register size %d", shape[i])
+			}
+			strides[i] = stride
+			stride *= shape[i]
+		}
+	}
+	offset := 0
+	for len(shape) > 0 && len(chain) > 0 {
+		indices := chain[0].Indices
+		chain = chain[1:]
+		if len(indices) > len(shape) {
+			return register{}, fmt.Errorf("too many array indices")
+		}
+		axis := 0
+		for _, index := range indices {
+			sel, err := r.arraySelection(index, shape[axis])
+			if err != nil {
+				return register{}, err
+			}
+			if sel.count < 1 {
+				return register{}, fmt.Errorf("measurement requires static nonempty indices")
+			}
+			offset += int(sel.start) * strides[axis]
+			if sel.step == 0 {
+				shape = slices.Delete(shape, axis, axis+1)
+				strides = slices.Delete(strides, axis, axis+1)
+				continue
+			}
+			shape[axis] = sel.count
+			strides[axis] *= int(sel.step)
+			axis++
+		}
+	}
+	word := src.isWord()
+	if !word && src.kind != "bit" {
+		return register{}, fmt.Errorf("undefined register %q", id.Name)
+	}
+	if src.dynamicWidth || (word && len(chain) == 0) {
+		return register{}, fmt.Errorf("measurement target must be a bit register")
+	}
+	multiple := src.isBitVector() || word
+	var offsets []int
+	if len(shape) > 0 {
+		if len(shape) != 1 || src.kind != "bit" || src.width != value.Unsized {
+			return register{}, fmt.Errorf("measurement requires a one-dimensional bit array")
+		}
+		multiple = true
+		for i := range shape[0] {
+			offsets = append(offsets, offset+i*strides[0])
+		}
+	} else {
+		for i := range width {
+			offsets = append(offsets, offset+i)
+		}
+	}
+	for i, index := range chain {
+		if !multiple || len(index.Indices) != 1 {
+			return register{}, fmt.Errorf("expected one register index")
+		}
+		indices, array, err := r.indices(index.Indices[0], len(offsets), word)
+		if err != nil {
+			return register{}, err
+		}
+		next := make([]int, len(indices))
+		for i, n := range indices {
+			next[i] = offsets[n]
+		}
+		// The first word index yields a one-bit vector for further indexing.
+		offsets, multiple = next, array || (word && i == 0 && len(chain) > 1)
+	}
+	if src.array != nil {
+		src.array.items, src.array.zero = nil, false
+	} else {
+		v.value = src
+	}
+	if v.wires == nil {
+		v.wires = make(map[int]ir.Clbit)
+		// A one-dimensional bit array has the same wire order as bit[n].
+		if src.isBitArray() {
+			for i := range src.array.shape[0] {
+				r.measureWire(v, id.Name, i)
+			}
+		}
+	}
+	out := register{array: multiple}
+	for _, index := range offsets {
+		out.clbits = append(out.clbits, r.measureWire(v, id.Name, index))
+	}
+	return out, nil
+}
+
+func (r *resolver) measureWire(v *variable, name string, index int) ir.Clbit {
+	if wire, ok := v.wires[index]; ok {
+		return wire
+	}
+	wire := ir.Clbit(len(r.clbits))
+	v.wires[index] = wire
+	r.clbits = append(r.clbits, ir.Wire{Name: name, Index: &index})
+	return wire
 }
