@@ -24,6 +24,7 @@ func Unary(op string, operand any) (any, error) {
 		case "-":
 			return angle.New(a.Bits, -a.Radian()), nil
 		}
+
 		operand = a.Radian()
 	}
 

@@ -143,7 +143,8 @@ func (r *resolver) operation(op ir.Op) error {
 		}
 
 		if len(qubits) > 0 {
-			r.ops = append(r.ops, &ir.Barrier{Qubits: qubits})
+			r.ops = append(r.ops, &ir.Barrier{
+				Qubits: qubits})
 		}
 
 		return nil
@@ -177,7 +178,9 @@ func (r *resolver) operation(op ir.Op) error {
 		}
 	case *ir.Block:
 		registers, values, functions, gates := r.registers, r.values, r.functions, r.gates
-		defer func() { r.registers, r.values, r.functions, r.gates = registers, values, functions, gates }()
+		defer func() {
+			r.registers, r.values, r.functions, r.gates = registers, values, functions, gates
+		}()
 
 		r.registers = maps.Clone(r.registers)
 		r.values = maps.Clone(r.values)
@@ -206,11 +209,15 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 		if err != nil {
 			return err
 		}
+
 		if n < 1 || n > int64(math.MaxInt) {
 			return fmt.Errorf("invalid register size %d", n)
 		}
+
 		size = n
-		typ.Size = &ir.Literal{Value: size}
+		typ.Size = &ir.Literal{
+			Value: size,
+		}
 	}
 
 	var initial any
@@ -223,16 +230,19 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 	} else if op.Value != nil && !op.Input {
 		initial, err = r.eval(op.Value)
 	}
+
 	if err != nil {
 		return err
 	}
 
 	switch typ.Kind {
 	case "int", "uint", "float", "angle", "bool", "bit":
-		initial, err = r.cast(initial, typ)
+		v, err := r.cast(initial, typ)
 		if err != nil {
 			return err
 		}
+
+		initial = v
 	}
 
 	if typ.Kind != "qubit" && typ.Kind != "bit" {
@@ -261,7 +271,6 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 
 	var qubits []ir.Qubit
 	var clbits []ir.Clbit
-
 	for i := range int(size) {
 		var index *int
 		if op.Type.Size != nil {
@@ -364,6 +373,7 @@ func (r *resolver) operand(expr ir.Expr) (register, error) {
 				if seen[id] {
 					return register{}, fmt.Errorf("duplicate qubit %d in register concatenation", id)
 				}
+
 				seen[id] = true
 				qubits = append(qubits, id)
 			}
@@ -429,13 +439,16 @@ func (r *resolver) indexSet(expr ir.Expr, size int) ([]int64, bool, error) {
 		if err != nil {
 			return nil, false, fmt.Errorf("invalid register range: %w", err)
 		}
+
 		if span.count < 0 {
 			return nil, false, fmt.Errorf("register range bounds must be static numbers")
 		}
+
 		indices := make([]int64, span.count)
 		for i := range indices {
 			indices[i] = span.start + int64(i)*span.step
 		}
+
 		return indices, true, nil
 	default:
 		index, err := r.integer(expr)
@@ -448,13 +461,29 @@ func (r *resolver) indexSet(expr ir.Expr, size int) ([]int64, bool, error) {
 func standardGate(name string) gateInfo {
 	switch strings.ToLower(name) {
 	case "cx", "cy", "cz", "ch", "cp", "cphase", "crx", "cry", "crz":
-		return gateInfo{arity: 2, controls: 1, target: strings.ToUpper(name[1:])}
+		return gateInfo{
+			arity:    2,
+			controls: 1,
+			target:   strings.ToUpper(name[1:]),
+		}
 	case "cu":
-		return gateInfo{arity: 2, controls: 1, target: "CU"}
+		return gateInfo{
+			arity:    2,
+			controls: 1,
+			target:   "CU",
+		}
 	case "ccx":
-		return gateInfo{arity: 3, controls: 2, target: "X"}
+		return gateInfo{
+			arity:    3,
+			controls: 2,
+			target:   "X",
+		}
 	case "cswap":
-		return gateInfo{arity: 3, controls: 1, target: "SWAP"}
+		return gateInfo{
+			arity:    3,
+			controls: 1,
+			target:   "SWAP",
+		}
 	}
 
 	return gateInfo{}
@@ -634,7 +663,10 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 	name := op.Name
 	if info.controls > 0 {
 		name = info.target
-		modifiers = append(modifiers, ir.Modifier{Kind: ir.Ctrl, Count: info.controls})
+		modifiers = append(modifiers, ir.Modifier{
+			Kind:  ir.Ctrl,
+			Count: info.controls,
+		})
 	}
 
 	for i := range size {
@@ -671,7 +703,10 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 
 		gate := *op
 		gate.Name = info.target
-		gate.Modifiers = append(slices.Clone(op.Modifiers), ir.Modifier{Kind: ir.Ctrl, Count: info.controls})
+		gate.Modifiers = append(slices.Clone(op.Modifiers), ir.Modifier{
+			Kind:  ir.Ctrl,
+			Count: info.controls,
+		})
 		op = &gate
 	}
 
@@ -757,8 +792,15 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	negative := controls[len(controls)-1].Negative
 
 	flip := func() {
-		x := &ir.Gate{Name: "X", Qubits: target}
-		r.display[x] = gateDisplay{standardTarget: true}
+		x := &ir.Gate{
+			Name:   "X",
+			Qubits: target,
+		}
+
+		r.display[x] = gateDisplay{
+			standardTarget: true,
+		}
+
 		r.ops = append(r.ops, x)
 	}
 
@@ -781,11 +823,15 @@ func (r *resolver) measurement(qubits []ir.Qubit, clbits []ir.Clbit) error {
 
 	for i, qubit := range qubits {
 		m := &ir.Measurement{
-			Qubits: []ir.Qubit{qubit},
+			Qubits: []ir.Qubit{
+				qubit,
+			},
 		}
 
 		if len(clbits) > 0 {
-			m.Clbits = []ir.Clbit{clbits[i]}
+			m.Clbits = []ir.Clbit{
+				clbits[i],
+			}
 		}
 
 		r.ops = append(r.ops, m)
@@ -1227,7 +1273,9 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			}
 
 			// Other binary expressions produce a scalar even when its value is unknown.
-			return runtimeValue{width: value.Unsized}, nil
+			return runtimeValue{
+				width: value.Unsized,
+			}, nil
 		}
 
 		return value.Binary(expr.Operator, left, right)
@@ -1240,8 +1288,10 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			if err != nil {
 				return nil, err
 			}
+
 			items[i] = v
 		}
+
 		return items, nil
 	case *ir.SetExpr:
 		return nil, r.evalAll(expr.Values)

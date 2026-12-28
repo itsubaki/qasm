@@ -278,8 +278,7 @@ func (f *Formatter) Format() string {
 		}
 
 		if pending {
-			continuation := code != nil && (f.braces[code.GetTokenIndex()] == scopeClose && (kind == "ELSE" || kind == "RPAREN") ||
-				f.braces[code.GetTokenIndex()] == scopeOpen && f.braces[index] == scopeClose)
+			continuation := code != nil && (f.braces[code.GetTokenIndex()] == scopeClose && (kind == "ELSE" || kind == "RPAREN") || f.braces[code.GetTokenIndex()] == scopeOpen && f.braces[index] == scopeClose)
 			if !continuation {
 				gap = newline
 			}

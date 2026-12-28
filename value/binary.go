@@ -29,6 +29,7 @@ func Binary(operator string, left, right any) (any, error) {
 			if err != nil {
 				return nil, err
 			}
+
 			return encodedAngle(phase.Bits, k.(uint)), nil
 		}
 	} else if lw > 0 && rw > 0 {
@@ -78,6 +79,7 @@ func mixedIntegers(u uint, uw int, signed any, nw int) (any, any) {
 	if nw > uw {
 		return int64(u), n
 	}
+
 	return u, uint(n) & (1<<uw - 1)
 }
 
@@ -114,6 +116,7 @@ func binary(operator string, left, right any) (any, error) {
 				if len(a) != len(b) {
 					return nil, fmt.Errorf("bit comparison requires equal widths")
 				}
+
 				// Registers store the most significant bit first. Compare
 				// directly so vectors wider than a machine word work too.
 				order := slices.CompareFunc(a, b, func(x, y bool) int {
@@ -123,8 +126,10 @@ func binary(operator string, left, right any) (any, error) {
 					if x {
 						return 1
 					}
+
 					return -1
 				})
+
 				left, right = order, 0
 			}
 		}
@@ -146,6 +151,7 @@ func binary(operator string, left, right any) (any, error) {
 		if _, ok := left.(uint); ok {
 			right = promoteUnsigned(right)
 		}
+
 		if _, ok := right.(uint); ok {
 			left = promoteUnsigned(left)
 		}
@@ -198,6 +204,7 @@ func binary(operator string, left, right any) (any, error) {
 	default:
 		return nil, fmt.Errorf("unsupported binary operator %q", operator)
 	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -226,6 +233,7 @@ func binaryAngle(op string, left, right any) *angle.Angle {
 	if a == nil {
 		a, right = b, left
 	}
+
 	if a == nil {
 		return nil
 	}
@@ -276,6 +284,7 @@ func power(left, right any) (any, error) {
 			if y == 0 {
 				return uint(1), nil
 			}
+
 			return Pow(x, y), nil
 		}
 	}
@@ -285,6 +294,7 @@ func power(left, right any) (any, error) {
 			if y == 0 {
 				return int64(1), nil
 			}
+
 			return Pow(x, y), nil
 		}
 	}

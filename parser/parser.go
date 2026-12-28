@@ -9,7 +9,6 @@ import (
 // Parse parses the input text and returns the AST (abstract syntax tree) of the program.
 func Parse(text string) (parser.IProgramContext, error) {
 	errs := &listener.ErrorListener{}
-
 	lexer := parser.Newqasm3Lexer(antlr.NewInputStream(text))
 	lexer.RemoveErrorListeners()
 	lexer.AddErrorListener(errs)
@@ -29,7 +28,6 @@ func Parse(text string) (parser.IProgramContext, error) {
 // StringTree parses the input text and returns the string tree of the program.
 func StringTree(text string) (string, error) {
 	errs := &listener.ErrorListener{}
-
 	lexer := parser.Newqasm3Lexer(antlr.NewInputStream(text))
 	lexer.RemoveErrorListeners()
 	lexer.AddErrorListener(errs)

@@ -19,6 +19,7 @@ func Builtin(name string, args ...any) (any, error) {
 			case float64, *angle.Angle:
 				return true
 			}
+
 			return false
 		}
 

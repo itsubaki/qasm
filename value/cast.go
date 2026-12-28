@@ -44,6 +44,7 @@ func angleToRadians(v any) any {
 	if a, ok := v.(*angle.Angle); ok {
 		return a.Radian()
 	}
+
 	return v
 }
 
@@ -137,6 +138,7 @@ func Unwrap(v any) any {
 	if n, ok := v.(sizedInteger); ok {
 		return n.value
 	}
+
 	return v
 }
 
@@ -247,6 +249,7 @@ func castBit(val any, width int) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		n = uint64(signed)
 	}
 

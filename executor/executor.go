@@ -1919,6 +1919,7 @@ func (e *executor) decorate(plan *unitary, mods []ir.Modifier, qubits []q.Qubit)
 		Qubits:    ids,
 		Modifiers: mods,
 	}
+
 	controls, err := gate.Controls()
 	if err != nil {
 		return nil, err
@@ -1984,9 +1985,11 @@ func (e *executor) power(plan *unitary, exponent float64) (*unitary, error) {
 	dim := 1 << len(qubits)
 	m := matrix.Zero(dim, dim)
 	qsim := q.New()
+
 	for col := range dim {
 		amplitude := make([]complex128, dim)
 		amplitude[col] = 1
+
 		qsim.Qubit().Set(vector.New(amplitude...))
 		if err := local.apply(qsim, nil, e.tick); err != nil {
 			return nil, err

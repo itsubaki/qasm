@@ -132,16 +132,19 @@ func (v *Value) bitshift(w *Value, left bool) (*Value, error) {
 		if left {
 			return New(val << count), nil
 		}
+
 		return New(val >> count), nil
 	case int64:
 		if left {
 			return New(val << count), nil
 		}
+
 		return New(val >> count), nil
 	case uint:
 		if left {
 			return New(val << count), nil
 		}
+
 		return New(val >> count), nil
 	case bool:
 		return New(val && count == 0), nil
