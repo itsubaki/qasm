@@ -146,6 +146,7 @@ The [equivalent expression cases](program_test.go) check executor probabilities 
 | B29 | Reading scalar bit cells separately lost the truth of each row. | Combine complete candidate rows before merging. | `nonzeroRow`, `middleAxis`, `mixedRow` |
 | B30 | Angle and float choices lost a shared truth value. | Check the same truth before and after converting an array. | `angleChoices`, `floatChoices`, `zeroFloats` |
 | B31 | Identity operations lost nonzero information. | Preserve it through safe masks, zero shifts and negation, and resolve integer zero comparisons. | `nonzeroExpressions`, `maskedCandidate` |
+| B32 | Ordering a scalar bit against a one-bit register or word subscript produced a type error. | Promote the scalar to a one-bit register in either operand position, as for bitwise operations. | `mixedBitComparison`, `compareBitWithSingleBitRegister`, `compareWordSubscriptWithBit` |
 
 ## Run history
 

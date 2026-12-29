@@ -1016,6 +1016,12 @@ func TestNewLayout_equivalentExpressions(t *testing.T) {
 		wire  ir.Qubit
 	}{
 		{
+			name:  "mixedBitComparison",
+			decl:  `bit b; b=measure q[0]; bit a=0; bit[1] v="1"; uint[2] w=2;`,
+			exprs: []string{"a<v", "v>a", "a<=w[0]", "w[0]>=a"},
+			wire:  1,
+		},
+		{
 			name:  "middleAxis",
 			decl:  `bit b; array[bit,2,2,2] a={{{0,0},{1,1}},{{0,0},{1,1}}}; b=measure q[0];`,
 			exprs: []string{"bool(a[int(b),:,0])", "uint(a[int(b),:,0])", "uint(a[int(b)][:,0])", "uint(a[int(b),1:-1:0,0])>>1"},

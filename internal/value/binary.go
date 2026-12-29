@@ -18,6 +18,9 @@ func Binary(operator string, left, right any) (any, error) {
 		if aBit && bBit {
 			return binary(operator, []bool{bool(a)}, []bool{bool(b)})
 		}
+
+		// Mixed bit and bit[1] operands use the same promotion as bitwise operations.
+		fallthrough
 	case "&", "|", "^":
 		if a, ok := left.(Bit); ok {
 			if b, ok := right.([]bool); ok && len(b) == 1 {

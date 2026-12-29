@@ -6064,6 +6064,16 @@ func TestExecute_scalarExpression(t *testing.T) {
 			want: int64(32),
 		},
 		{
+			name: "compareBitWithSingleBitRegister",
+			text: `bit a = 0; bit[1] b = "1"; bool result = a < b;`,
+			want: true,
+		},
+		{
+			name: "compareWordSubscriptWithBit",
+			text: `uint[2] a = 2; bit b = 0; bool result = a[0] > b;`,
+			want: true,
+		},
+		{
 			name: "compareBitRegisters",
 			text: `bit[3] a = "011"; bit[3] b = "100"; bool result = a < b && b > a && a <= a && b >= b;`,
 			want: true,
