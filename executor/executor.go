@@ -14,6 +14,7 @@ import (
 	"github.com/itsubaki/q/math/matrix"
 	"github.com/itsubaki/q/math/vector"
 	"github.com/itsubaki/qasm/angle"
+	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/value"
 )
@@ -403,25 +404,21 @@ func (e *executor) execute(ops []ir.Op) error {
 }
 
 func (e *executor) checkWidth(typ ir.Type) error {
-	if typ.Kind != "qubit" && !e.constantExpr(typ.Size) {
-		return fmt.Errorf("%s size requires a constant expression", typ.Kind)
-	}
-
-	if !e.constantExpr(typ.Rank) {
-		return fmt.Errorf("array rank requires a constant expression")
-	}
-	if err := e.checkCasts(typ.Dimensions...); err != nil {
+	if err := constant.Lookup(e.lookupConstant).CheckWidth(typ, e.size); err != nil {
 		return err
 	}
-	if typ.Kind == "qubit" {
-		return e.checkCasts(typ.Size)
+	for {
+		if err := e.checkCasts(typ.Dimensions...); err != nil {
+			return err
+		}
+		if typ.Kind == "qubit" {
+			return e.checkCasts(typ.Size)
+		}
+		if typ.Element == nil {
+			return nil
+		}
+		typ = *typ.Element
 	}
-
-	if typ.Element != nil {
-		return e.checkWidth(*typ.Element)
-	}
-
-	return nil
 }
 
 // Inspect cast types without evaluating values, including short-circuited operands.
@@ -1923,44 +1920,13 @@ func switchKey(v any) (any, error) {
 	return nil, fmt.Errorf("switch requires an integer")
 }
 
-func (e *executor) constantType(t ir.Type) bool {
-	return e.constantExpr(t.Size, t.Rank) && e.constantExpr(t.Dimensions...) && (t.Element == nil || e.constantType(*t.Element))
+func (e *executor) lookupConstant(name string) (bool, bool) {
+	sym, ok := e.env.get(name)
+	return ok && sym.compileTime, ok
 }
 
 func (e *executor) constantExpr(exprs ...ir.Expr) bool {
-	for _, expr := range exprs {
-		var ok bool
-		switch x := expr.(type) {
-		case nil, *ir.Literal:
-			continue
-		case *ir.Identifier:
-			sym, found := e.env.get(x.Name)
-			ok = found && sym.compileTime
-		case *ir.UnaryExpr:
-			ok = e.constantExpr(x.Value)
-		case *ir.BinaryExpr:
-			ok = e.constantExpr(x.Left, x.Right)
-		case *ir.CastExpr:
-			ok = e.constantType(x.Type) && e.constantExpr(x.Value)
-		case *ir.IndexExpr:
-			ok = e.constantExpr(x.Value) && e.constantExpr(x.Indices...)
-		case *ir.RangeExpr:
-			ok = e.constantExpr(x.Start, x.Step, x.Stop)
-		case *ir.ArrayExpr:
-			ok = e.constantExpr(x.Values...)
-		case *ir.SetExpr:
-			ok = e.constantExpr(x.Values...)
-		case *ir.CallExpr:
-			_, defined := e.env.get(x.Name)
-			ok = !defined && e.constantExpr(x.Args...)
-		}
-
-		if !ok {
-			return false
-		}
-	}
-
-	return true
+	return constant.Lookup(e.lookupConstant).Expr(exprs...)
 }
 
 // Check the destination before measurement changes the state or consumes randomness.
@@ -2034,7 +2000,7 @@ func (e *executor) declaration(op *ir.Declaration) error {
 		}
 	}
 
-	if op.Constant && (!e.constantExpr(op.Value) || !e.constantType(op.Type)) {
+	if op.Constant && (!e.constantExpr(op.Value) || !constant.Lookup(e.lookupConstant).Type(op.Type)) {
 		return fmt.Errorf("const %q requires a constant expression", op.Name)
 	}
 

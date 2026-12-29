@@ -12,10 +12,9 @@ import (
 // Keep the shape separate from the contents so bounds can still be
 // checked when an initializer or a mutable argument depends on execution.
 type arrayValue struct {
-	shape  []int
-	items  []any
-	zero   bool        // Default-initialized arrays need no per-element storage.
-	origin *arrayValue // Slices share the original mutable argument.
+	shape []int
+	items []any
+	zero  bool // Default-initialized arrays need no per-element storage.
 }
 
 func (v runtimeValue) isBitArray() bool {
@@ -44,7 +43,6 @@ func arrayOperand(v any) any {
 		return v
 	}
 
-	a.origin = &a
 	return runtimeValue{
 		kind:  "bit",
 		width: value.Unsized,
@@ -131,7 +129,6 @@ func (r *resolver) arrayDeclaration(op *ir.Declaration) (runtimeValue, error) {
 	}
 
 	a := &arrayValue{}
-	a.origin = a
 	for _, dim := range typ.Dimensions {
 		size, err := r.arraySize(dim)
 		if err != nil {
@@ -280,7 +277,7 @@ type arraySelection struct {
 }
 
 // Resolve each axis once. Ranges preserve their axis, scalar indices remove it.
-func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr) (any, error) {
+func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) (any, error) {
 	a := src.array
 	if len(exprs) > len(a.shape) {
 		return nil, fmt.Errorf("too many array indices: got=%d, rank=%d", len(exprs), len(a.shape))
@@ -300,6 +297,9 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr) (any, error) {
 		}
 	}
 
+	if ref != nil {
+		ref.selectAxes(a.shape, selections)
+	}
 	shape = append(shape, a.shape[len(exprs):]...)
 
 	var selected any
@@ -322,10 +322,9 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr) (any, error) {
 
 	items, _ := selected.([]any)
 	src.array = &arrayValue{
-		shape:  shape,
-		items:  items,
-		origin: a.origin,
-		zero:   a.zero,
+		shape: shape,
+		items: items,
+		zero:  a.zero,
 	}
 
 	return src, nil
@@ -453,6 +452,118 @@ func (r *resolver) indexRange(expr *ir.RangeExpr, size int) (arraySelection, err
 	return sel, nil
 }
 
+// Track the original cells of a mutable argument while evaluating its
+// indices once. A nil axis or bit selection denotes the entire variable.
+type arrayRef struct {
+	base *variable
+	axes []arraySelection
+	bits []int64
+}
+
+func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, error) {
+	var ref arrayRef
+	root := expr
+	for {
+		index, ok := root.(*ir.IndexExpr)
+		if !ok {
+			break
+		}
+		root = index.Value
+	}
+	id, ok := root.(*ir.Identifier)
+	if !ok {
+		return nil, ref, fmt.Errorf("requires an array reference")
+	}
+	ref.base, _ = r.values[id.Name].(*variable)
+	if !readonly && (ref.base == nil || ref.base.readOnly) {
+		return nil, ref, fmt.Errorf("cannot pass a readonly array to a mutable parameter")
+	}
+	if index, ok := expr.(*ir.IndexExpr); ok {
+		v, _, err := r.evalIndex(index, &ref)
+		return v, ref, err
+	}
+	v, err := r.eval(expr)
+	return v, ref, err
+}
+
+// Scalar subscripts fix an axis. Later subscripts operate on the remaining axes.
+func (ref *arrayRef) selectAxes(shape []int, selections []arraySelection) {
+	if ref.axes == nil {
+		for _, n := range shape {
+			ref.axes = append(ref.axes, arraySelection{count: n, step: 1})
+		}
+	}
+	i := 0
+	for j, axis := range ref.axes {
+		if i == len(selections) {
+			break
+		}
+		if axis.step == 0 {
+			continue
+		}
+		sel := selections[i]
+		i++
+		sel.start = axis.start + axis.step*sel.start
+		sel.step *= axis.step
+		if axis.count < 0 {
+			sel.count = value.Unsized
+		}
+		ref.axes[j] = sel
+	}
+}
+
+func (ref arrayRef) overlaps(previous []arrayRef) bool {
+	bits := make(map[int64]bool)
+	for _, bit := range ref.bits {
+		if bits[bit] {
+			return true
+		}
+		bits[bit] = true
+	}
+	for _, other := range previous {
+		if ref.base != other.base {
+			continue
+		}
+		if len(ref.axes) == 0 || len(other.axes) == 0 || ref.intersects(other) {
+			if ref.bits == nil || other.bits == nil {
+				return true
+			}
+			for _, bit := range other.bits {
+				if bits[bit] {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (ref arrayRef) intersects(other arrayRef) bool {
+	for i, axis := range ref.axes {
+		if !axis.intersects(other.axes[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// An unknown bound cannot prove that two mutable references are disjoint.
+func (a arraySelection) intersects(b arraySelection) bool {
+	if a.count < 0 || b.count < 0 {
+		return true
+	}
+	if a.count > b.count {
+		a, b = b, a
+	}
+	for i := range a.count {
+		d := a.start + int64(i)*a.step - b.start
+		if d == 0 || b.step != 0 && d%b.step == 0 && d/b.step >= 0 && d/b.step < int64(b.count) {
+			return true
+		}
+	}
+	return false
+}
+
 // Resolve a measurement destination as a view of the original storage.
 // The flattened offset gives the same wire to overlapping array slices.
 func (r *resolver) measureTarget(target ir.Expr) (register, error) {
@@ -530,7 +641,8 @@ func (r *resolver) measureTarget(target ir.Expr) (register, error) {
 	if src.dynamicWidth || (word && len(chain) == 0) {
 		return register{}, fmt.Errorf("measurement target must be a bit register")
 	}
-	multiple := src.isBitVector() || word
+	// Array indices have selected an element. Its own bit width still applies.
+	multiple := src.width != value.Unsized || word
 	var offsets []int
 	if len(shape) > 0 {
 		if len(shape) != 1 || src.kind != "bit" || src.width != value.Unsized {

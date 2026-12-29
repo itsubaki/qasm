@@ -18,6 +18,32 @@ func TestNewLayout_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name:   "disjointMutableSlices",
+			decl:   `def f(mutable array[int,2] a,mutable array[int,2] b,qubit c){} qubit q; array[int,4] v;`,
+			call:   `f(v[0:2:2],v[1:2:3],q);`,
+			qubits: [][]ir.Qubit{{0}},
+		},
+		{
+			name:   "disjointColumns",
+			decl:   `def f(mutable array[int,2] a,mutable array[int,2] b,qubit c){} qubit q; array[int,2,2] v;`,
+			call:   `f(v[0:1,0],v[0:1,1],q);`,
+			qubits: [][]ir.Qubit{{0}},
+		},
+		{
+			name:   "disjointRegisterSlices",
+			decl:   `def f(mutable array[bit,2] a,mutable array[bit,2] b,qubit c){} qubit q; bit[4] v;`,
+			call:   `f(v[0:2][0:1],v[{2,3}],q);`,
+			qubits: [][]ir.Qubit{{0}},
+		},
+		{
+			name: "dynamicArrayParameterLength",
+			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
+                def f(qubit b, readonly array[int[2],dim(b)] a) {}
+                qubit[2] q; array[int[2],2] a;`,
+			call:   `f(q[1],a);`,
+			qubits: [][]ir.Qubit{{1}, {1}},
+		},
+		{
 			name: "bitArrayMeasurement",
 			decl: `qubit[2] q; array[bit,2] dst;`,
 			call: `array[bit,2] a = measure q; dst = measure q;`,
@@ -41,29 +67,6 @@ func TestNewLayout_array(t *testing.T) {
 			qubits: [][]ir.Qubit{
 				{0},
 				{0},
-			},
-		},
-		{
-			name: "arrayParameterWidthAndLength",
-			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
-				def f(qubit[2] b, readonly array[int[dim(b[1])],dim(b[0])] a) {}
-				qubit[2] q;`,
-			call: `array[int[2],2] a; f(q,a);`,
-			qubits: [][]ir.Qubit{
-				{1},
-				{0},
-				{0, 1},
-			},
-		},
-		{
-			name: "arrayParameterRank",
-			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
-				def f(qubit b, readonly array[int,#dim=dim(b)] a) {}
-				qubit[2] q;`,
-			call: `array[int,1,1] a; f(q[1],a);`,
-			qubits: [][]ir.Qubit{
-				{1},
-				{1},
 			},
 		},
 		{
@@ -134,15 +137,6 @@ func TestNewLayout_array(t *testing.T) {
 			},
 		},
 		{
-			name: "arraySize",
-			decl: `array[int,2] a={1,2}; qubit[a[1]] q;`,
-			call: `x q;`,
-			qubits: [][]ir.Qubit{
-				{0},
-				{1},
-			},
-		},
-		{
 			name: "runtimeArrayIndex",
 			decl: `def f(qubit a) -> int { U(pi,0,pi) a; return 1; } array[int,2] a={0,1}; qubit[2] q;`,
 			call: `rx(a[f(q[1])]) q[0];`,
@@ -204,24 +198,6 @@ func TestNewLayout_array(t *testing.T) {
 			},
 		},
 		{
-			name: "arrayTypeAndInitializerOrder",
-			decl: "def f(qubit a) -> int { U(pi,0,pi) a; return 1; } qubit[3] q;",
-			call: "array[int[f(q[1])],f(q[0])] a = {f(q[2])};",
-			qubits: [][]ir.Qubit{
-				{1},
-				{0},
-				{2},
-			},
-		},
-		{
-			name: "dynamicBitArrayElementWidth",
-			decl: "def f(qubit a) -> int { U(pi,0,pi) a; return 2; } qubit q;",
-			call: "array[bit[f(q)],1] a; bit[2] b = a[0]; bit[2] c = b & a[0];",
-			qubits: [][]ir.Qubit{
-				{0},
-			},
-		},
-		{
 			name: "arrayDimensionBeforeMeasurement",
 			decl: "def f(qubit a) -> int { U(pi,0,pi) a; return 1; } qubit q;",
 			call: "array[int,f(q)] a; bit c = measure q;",
@@ -274,6 +250,85 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "mutableInput",
+			text: `def f(mutable array[bit,2] a,qubit c){} input bit[2] v; qubit q; f(v,q);`,
+			want: "readonly",
+		},
+		{
+			name: "overlappingRowAndColumn",
+			text: `def f(mutable array[int,2] a,mutable array[int,2] b,qubit c){} qubit q; array[int,2,2] v; f(v[0:1][0],v[0:1,0],q);`,
+			want: "overlapping mutable",
+		},
+		{
+			name: "overlappingRegisterSlices",
+			text: `def f(mutable array[bit,2] a,mutable array[bit,2] b,qubit c){} qubit q; bit[4] v; f(v[0:2][1:2],v[{2,3}],q);`,
+			want: "overlapping mutable",
+		},
+		{
+			name: "uncalledFractionalRank",
+			text: `def f(readonly array[int,#dim=1.5] a){}`,
+			want: "expected an integer",
+		},
+		{
+			name: "arrayParameterWidthAndLength",
+			text: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
+				def f(qubit[2] b, readonly array[int[dim(b[1])],dim(b[0])] a) {}
+				qubit[2] q; array[int[2],2] a; f(q,a);`,
+			want: "constant expression",
+		},
+		{
+			name: "arrayParameterRank",
+			text: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
+				def f(qubit b, readonly array[int,#dim=dim(b)] a) {}
+				qubit[2] q; array[int,1,1] a; f(q[1],a);`,
+			want: "constant expression",
+		},
+		{
+			name: "arraySize",
+			text: `array[int,2] a={1,2}; qubit[a[1]] q; x q;`,
+			want: "constant expression",
+		},
+		{
+			name: "arrayTypeAndInitializerOrder",
+			text: `def f(qubit a) -> int { U(pi,0,pi) a; return 1; } qubit[3] q; array[int[f(q[1])],f(q[0])] a = {f(q[2])};`,
+			want: "constant expression",
+		},
+		{
+			name: "dynamicBitArrayElementWidth",
+			text: `def f(qubit a) -> int { U(pi,0,pi) a; return 2; } qubit q; array[bit[f(q)],1] a; bit[2] b = a[0]; bit[2] c = b & a[0];`,
+			want: "constant expression",
+		},
+		{
+			name: "scalarMeasurementToBitVector",
+			text: `qubit q; array[bit[1],2] a; a[0]=measure q;`,
+			want: "measurement size mismatch",
+		},
+		{
+			name: "mutableOverlap",
+			text: `def f(mutable array[int,2] a,mutable array[int,2] b,qubit c){} qubit q; array[int,3] v; f(v[0:1],v[1:2],q);`,
+			want: "overlapping mutable",
+		},
+		{
+			name: "mutableDuplicateBit",
+			text: `def f(mutable array[bit,2] a,qubit c){} qubit q; bit[2] v; f(v[{0,0}],q);`,
+			want: "overlapping mutable",
+		},
+		{
+			name: "mutableConstantRegister",
+			text: `def f(mutable array[bit,2] a,qubit c){} qubit q; const bit[2] v="01"; f(v[0:1],q);`,
+			want: "readonly",
+		},
+		{
+			name: "mutableLiteral",
+			text: `def f(mutable array[bit,2] a,qubit c){} qubit q; f("10",q);`,
+			want: "array reference",
+		},
+		{
+			name: "mutableWord",
+			text: `def f(mutable array[bit,2] a,qubit c){} qubit q; uint[2] v; f(v[0:1],q);`,
+			want: "array reference",
+		},
 		{
 			name: "arrayInitializerElementType",
 			text: `array[float,2] a = {1.9,2.1}; array[int,2] b = a;`,

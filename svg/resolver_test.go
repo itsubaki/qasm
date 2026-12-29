@@ -253,40 +253,6 @@ func TestNewLayout_resolution(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
-			name: "discardedReturnWidth",
-			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
-				def f(qubit b) -> int[dim(b)] { return 0; }
-				qubit[2] q;`,
-			call: `f(q[1]);`,
-			qubits: [][]ir.Qubit{
-				{1},
-				{1},
-			},
-		},
-		{
-			name: "usedReturnWidth",
-			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
-				def f(qubit b) -> int[dim(b)] { return 0; }
-				qubit[2] q;`,
-			call: `int n = f(q[1]);`,
-			qubits: [][]ir.Qubit{
-				{1},
-				{1},
-			},
-		},
-		{
-			name: "scalarParameterWidth",
-			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
-				def f(qubit b, int[dim(b)] n) {}
-				qubit[2] q;`,
-			call: `f(q[1],dim(q[0]));`,
-			qubits: [][]ir.Qubit{
-				{0},
-				{1},
-				{1},
-			},
-		},
-		{
 			name: "qubitParameterSize",
 			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
 				def f(qubit b, qubit[dim(b)] a) {}
@@ -419,6 +385,67 @@ func TestNewLayout_invalidResolution(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "discardedReturnWidth",
+			text: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
+				def f(qubit b) -> int[dim(b)] { return 0; }
+				qubit[2] q; f(q[1]);`,
+			want: "constant expression",
+		},
+		{
+			name: "usedReturnWidth",
+			text: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
+				def f(qubit b) -> int[dim(b)] { return 0; }
+				qubit[2] q; int n = f(q[1]);`,
+			want: "constant expression",
+		},
+		{
+			name: "scalarParameterWidth",
+			text: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
+				def f(qubit b, int[dim(b)] n) {}
+				qubit[2] q; f(q[1],dim(q[0]));`,
+			want: "constant expression",
+		},
+		{
+			name: "variableQubitSize",
+			text: `int n=2; qubit[n] q;`,
+			want: "constant expression",
+		},
+		{
+			name: "variableBitSize",
+			text: `int n=2; bit[n] b;`,
+			want: "constant expression",
+		},
+		{
+			name: "variableElementWidth",
+			text: `int n=2; array[int[n],2] a;`,
+			want: "constant expression",
+		},
+		{
+			name: "variableCastWidth",
+			text: `int n=2; uint v=uint[n](1);`,
+			want: "constant expression",
+		},
+		{
+			name: "variableParameterWidth",
+			text: `def f(int n,int[n] a,qubit b){}`,
+			want: "constant expression",
+		},
+		{
+			name: "shortCircuitControl",
+			text: `bool b; qubit[2] q; ctrl(int(true || b)) @ x q[0],q[1];`,
+			want: "constant expression",
+		},
+		{
+			name: "indirectControl",
+			text: `int n=1; const int k=n; qubit[2] q; ctrl(k) @ x q[0],q[1];`,
+			want: "constant expression",
+		},
+		{
+			name: "staticBitVectorToFloat",
+			text: `qubit q; rx(float("11")) q;`,
+			want: "cannot convert bit",
+		},
 		{
 			name: "runtimeScalarBitAngleWidth",
 			text: `bit b; angle[2] a = angle[2](b);`,

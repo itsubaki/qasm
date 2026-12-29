@@ -2537,6 +2537,21 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "uncalledFractionalWidth",
+			text: `def f(){int[2.5] n;}`,
+			want: "expected an integer",
+		},
+		{
+			name: "unreachableBooleanCastWidth",
+			text: `if(false){int n=int[true](1);}`,
+			want: "expected an integer",
+		},
+		{
+			name: "uncalledFractionalRank",
+			text: `def f(readonly array[int,#dim=1.5] a){}`,
+			want: "expected an integer",
+		},
+		{
 			name: "unreachableControlWithoutTarget",
 			text: `const int n=2; qubit[2] q; if(false){ctrl(n) @ U(0,0,0) q[0],q[1];}`,
 			want: "invalid control count",

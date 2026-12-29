@@ -55,13 +55,18 @@ func TestNewLayout(t *testing.T) {
 				v[1:2][-1] = measure q[0];
 				v[2] = measure q[1];
 				v[2][0] = measure ancilla;
+				array[bit[2],2] bits;
+				bits[1] = measure q;
+				bits[1][0] = measure ancilla;
+				array[bit[1],2] single;
+				single[0] = measure r;
 			`
 
 	want := struct {
 		Labels       []string
 		Measurements []ir.Measurement
 	}{
-		Labels: []string{"ancilla", "q[0]", "q[1]", "r[0]", "flag", "c[0]", "c[1]", "a[0]", "a[1]", "data[1]", "data[3]", "v[2]"},
+		Labels: []string{"ancilla", "q[0]", "q[1]", "r[0]", "flag", "c[0]", "c[1]", "a[0]", "a[1]", "data[1]", "data[3]", "v[2]", "bits[2]", "bits[3]", "single[0]"},
 		Measurements: []ir.Measurement{
 			{
 				Qubits: []ir.Qubit{0},
@@ -106,6 +111,22 @@ func TestNewLayout(t *testing.T) {
 			{
 				Qubits: []ir.Qubit{0},
 				Clbits: []ir.Clbit{7},
+			},
+			{
+				Qubits: []ir.Qubit{1},
+				Clbits: []ir.Clbit{8},
+			},
+			{
+				Qubits: []ir.Qubit{2},
+				Clbits: []ir.Clbit{9},
+			},
+			{
+				Qubits: []ir.Qubit{0},
+				Clbits: []ir.Clbit{8},
+			},
+			{
+				Qubits: []ir.Qubit{3},
+				Clbits: []ir.Clbit{10},
 			},
 		},
 	}
@@ -530,7 +551,7 @@ func TestNewLayout_invalid(t *testing.T) {
 		{
 			name: "dynamicSize",
 			text: `input int n; qubit[n] q;`,
-			want: "static number",
+			want: "constant expression",
 		},
 		{
 			name: "indexOutOfRange",

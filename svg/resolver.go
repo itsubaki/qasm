@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/value"
 )
@@ -37,25 +38,25 @@ type gateInfo struct {
 
 // Block scopes share mutable values and the wires allocated on first measurement.
 type variable struct {
-	value any
-	wires map[int]ir.Clbit
+	readOnly bool
+	value    any
+	wires    map[int]ir.Clbit
 }
 
 type resolver struct {
-	constantOnly bool
-	names        map[string]bool
-	keepCase     map[string]bool
-	display      map[*ir.Gate]gateDisplay
-	qubits       []ir.Wire
-	clbits       []ir.Wire
-	ops          []ir.Op
-	phases       []string
-	registers    map[string]register
-	values       map[string]any
-	functions    map[string]functionInfo
-	gates        map[string]gateInfo
-	hardware     map[int64]ir.Qubit
-	ended        bool
+	names     map[string]bool
+	keepCase  map[string]bool
+	display   map[*ir.Gate]gateDisplay
+	qubits    []ir.Wire
+	clbits    []ir.Wire
+	ops       []ir.Op
+	phases    []string
+	registers map[string]register
+	values    map[string]any
+	functions map[string]functionInfo
+	gates     map[string]gateInfo
+	hardware  map[int64]ir.Qubit
+	ended     bool
 }
 
 func newResolver(circuit *ir.Circuit) *resolver {
@@ -110,6 +111,9 @@ func (r *resolver) operation(op ir.Op) error {
 		r.gates[op.Name] = r.gateInfo(op)
 		return nil
 	case *ir.FunctionDefinition:
+		if err := r.checkSignature(op); err != nil {
+			return err
+		}
 		r.names[op.Name] = true
 		r.functions[op.Name] = functionInfo{
 			FunctionDefinition: op,
@@ -213,7 +217,45 @@ func (r *resolver) operation(op ir.Op) error {
 	}
 }
 
+func (r *resolver) lookupConstant(name string) (bool, bool) {
+	v, ok := r.values[name]
+	_, mutable := v.(*variable)
+	_, function := r.functions[name]
+	_, register := r.registers[name]
+	return ok && !mutable, ok || function || register
+}
+
+func (r *resolver) checkSignature(fn *ir.FunctionDefinition) error {
+	params := make(map[string]bool)
+	var lookup constant.Lookup = func(name string) (bool, bool) {
+		if params[name] || name == fn.Name {
+			return false, true
+		}
+		return r.lookupConstant(name)
+	}
+	for _, p := range fn.Params {
+		if err := lookup.CheckWidth(p.Type, r.arraySize); err != nil {
+			return err
+		}
+		params[p.Name] = true
+	}
+	if fn.ReturnType != nil {
+		return lookup.CheckWidth(*fn.ReturnType, r.arraySize)
+	}
+	return nil
+}
+
 func (r *resolver) declaration(op *ir.Declaration) error {
+	lookup := constant.Lookup(r.lookupConstant)
+	if op.Constant && (!lookup.Expr(op.Value) || !lookup.Type(op.Type)) {
+		return fmt.Errorf("const %q requires a constant expression", op.Name)
+	}
+	if op.Type.Kind == "qubit" && !lookup.Expr(op.Type.Size) {
+		return fmt.Errorf("qubit size requires a constant expression")
+	}
+	if err := lookup.CheckWidth(op.Type, nil); err != nil {
+		return err
+	}
 	measure, measuring := op.Value.(*ir.MeasureExpr)
 	if measuring && op.Type.Kind == "array" && len(op.Type.Dimensions) == 1 &&
 		op.Type.Element.Kind == "bit" && op.Type.Element.Size == nil {
@@ -286,7 +328,7 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 	if typ.Kind != "qubit" && typ.Kind != "bit" {
 		delete(r.registers, op.Name)
 		if !op.Constant {
-			initial = &variable{value: initial}
+			initial = &variable{value: initial, readOnly: op.Input}
 		}
 		r.values[op.Name] = initial
 		return nil
@@ -303,7 +345,7 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 				width = int(size)
 			}
 
-			r.values[op.Name] = &variable{value: runtimeValue{kind: "bit", width: width}}
+			r.values[op.Name] = &variable{value: runtimeValue{kind: "bit", width: width}, readOnly: op.Input}
 		}
 	}
 
@@ -679,9 +721,10 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 
 		switch modifier.Kind {
 		case ir.Ctrl, ir.NegCtrl:
-			r.constantOnly = true
+			if !constant.Lookup(r.lookupConstant).Expr(modifier.Argument) {
+				return fmt.Errorf("control count requires a constant expression")
+			}
 			count, err := r.integer(modifier.Argument)
-			r.constantOnly = false
 			if err != nil {
 				return err
 			}
@@ -989,21 +1032,32 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 
 		return value.Builtin(expr.Name, args...)
 	}
-
-	if r.constantOnly {
-		return nil, fmt.Errorf("control count requires a constant expression")
-	}
 	if len(expr.Args) != len(function.Params) {
 		return nil, fmt.Errorf("%s argument count mismatch", expr.Name)
 	}
 
 	// Evaluate all arguments in the caller before any signature expressions.
 	args := make([]any, len(expr.Args))
+	var refs []arrayRef
 	for i, arg := range expr.Args {
 		var err error
-		if function.Params[i].Type.Kind == "qubit" {
+		param := function.Params[i]
+		switch param.Type.Kind {
+		case "array":
+			var ref arrayRef
+			args[i], ref, err = r.arrayArgument(arg, param.Type.ReadOnly)
+			if err != nil {
+				return nil, fmt.Errorf("array parameter %q: %w", param.Name, err)
+			}
+			if !param.Type.ReadOnly {
+				if ref.overlaps(refs) {
+					return nil, fmt.Errorf("overlapping mutable array argument %q", param.Name)
+				}
+				refs = append(refs, ref)
+			}
+		case "qubit":
 			args[i], err = r.quantum(arg)
-		} else {
+		default:
 			args[i], err = r.eval(arg)
 		}
 		if err != nil {
@@ -1022,7 +1076,6 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 
 	var qubits []ir.Qubit
 	var params []ir.Expr
-	var mutable []*arrayValue
 	seen := make(map[ir.Qubit]bool)
 	for i, param := range function.Params {
 		if param.Type.Kind != "qubit" {
@@ -1036,10 +1089,6 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 
 				if err := r.arrayParameter(param.Type, src); err != nil {
 					return nil, fmt.Errorf("array parameter %q: %w", param.Name, err)
-				}
-
-				if !param.Type.ReadOnly {
-					mutable = append(mutable, src.array.origin)
 				}
 			} else {
 				dst, err := r.scalarType(param.Type)
@@ -1100,9 +1149,11 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 
 	// The function body is not executed. Do not reuse values that it may
 	// have changed through a mutable array or one of its slices.
-	for _, a := range mutable {
-		a.items = nil
-		a.zero = false
+	for _, ref := range refs {
+		if src, ok := ref.base.value.(runtimeValue); ok && src.array != nil {
+			src.array.items = nil
+			src.array.zero = false
+		}
 	}
 
 	if len(qubits) > 0 {
@@ -1173,6 +1224,12 @@ func (dst runtimeValue) convert(number any) (any, error) {
 		return nil, fmt.Errorf("expected an integer, got float64")
 	}
 
+	if err := dst.validateWidth(); err != nil {
+		return nil, err
+	}
+	if dst.kind == "float" && src.kind == "bit" {
+		return nil, fmt.Errorf("cannot convert bit to float")
+	}
 	if dst.dynamicWidth {
 		return dst, nil
 	}
@@ -1194,14 +1251,6 @@ func (dst runtimeValue) convert(number any) (any, error) {
 	if isScalarBit(dst) && src.canBeInteger() && src.width > 1 {
 		return nil, fmt.Errorf("integer to bit width mismatch: got=%d, want=1", src.width)
 	}
-	if err := dst.validateWidth(); err != nil {
-		return nil, err
-	}
-
-	if dst.kind == "float" && src.kind == "bit" {
-		return nil, fmt.Errorf("cannot convert bit to float")
-	}
-
 	switch {
 	case dst.kind == "bit" && width == value.Unsized && src.kind == "angle":
 		return nil, fmt.Errorf("angle to bit requires an explicit width")
@@ -1295,9 +1344,6 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 	case *ir.Identifier:
 		v, ok := r.values[expr.Name]
 		if variable, mutable := v.(*variable); mutable {
-			if r.constantOnly {
-				return nil, fmt.Errorf("control count requires a constant expression")
-			}
 			return variable.value, nil
 		}
 		if !ok && len(r.registers[expr.Name].qubits) > 0 {
@@ -1308,6 +1354,9 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 	case *ir.HardwareQubit, *ir.ConcatExpr:
 		return nil, fmt.Errorf("expected a number, got quantum operand")
 	case *ir.CastExpr:
+		if err := constant.Lookup(r.lookupConstant).CheckWidth(expr.Type, nil); err != nil {
+			return nil, err
+		}
 		v, err := r.eval(expr.Value)
 		if err != nil {
 			return nil, err
@@ -1379,7 +1428,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			expr.Stop,
 		})
 	case *ir.IndexExpr:
-		v, _, err := r.evalIndex(expr)
+		v, _, err := r.evalIndex(expr, nil)
 		return v, err
 	}
 	return nil, nil
@@ -1387,12 +1436,12 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 
 // Track a word slice through chained indices so negative indices continue
 // to count from the end without changing the rules for ordinary registers.
-func (r *resolver) evalIndex(expr *ir.IndexExpr) (any, bool, error) {
+func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, error) {
 	var v any
 	var word bool
 	var err error
 	if parent, ok := expr.Value.(*ir.IndexExpr); ok {
-		v, word, err = r.evalIndex(parent)
+		v, word, err = r.evalIndex(parent, ref)
 	} else {
 		v, err = r.eval(expr.Value)
 	}
@@ -1401,7 +1450,7 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr) (any, bool, error) {
 	}
 	src, dynamic := v.(runtimeValue)
 	if dynamic && src.array != nil {
-		out, err := r.indexArray(src, expr.Indices)
+		out, err := r.indexArray(src, expr.Indices, ref)
 		return out, false, err
 	}
 	if len(expr.Indices) != 1 {
@@ -1419,6 +1468,20 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr) (any, bool, error) {
 	indices, multiple, err := r.indices(expr.Indices[0], src.width, word)
 	if err != nil {
 		return nil, false, err
+	}
+	if ref != nil {
+		if word {
+			return nil, false, fmt.Errorf("word slices are not array references")
+		}
+		if ref.bits != nil {
+			next := make([]int64, len(indices))
+			for i, n := range indices {
+				next[i] = ref.bits[n]
+			}
+			ref.bits = next
+		} else {
+			ref.bits = indices
+		}
 	}
 	multiple = multiple || first
 	if dynamic {
