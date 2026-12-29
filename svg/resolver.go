@@ -131,6 +131,9 @@ func (r *resolver) operation(op ir.Op) error {
 		return r.gateCall(op)
 	case *ir.Gate:
 		r.names[op.Name] = true
+		if err := checkResolvedGate(op); err != nil {
+			return err
+		}
 		return r.gate(op, nil)
 	case *ir.Measurement:
 		return r.measurement(op.Qubits, op.Clbits)
@@ -864,6 +867,35 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 	return nil
 }
 
+func checkResolvedGate(op *ir.Gate) error {
+	if op.Body != nil {
+		for _, child := range op.Body {
+			if gate, ok := child.(*ir.Gate); ok {
+				if err := checkResolvedGate(gate); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+
+	params, targets, known := ir.PrimitiveArity(op.Name)
+	if !known {
+		return nil
+	}
+	if len(op.Params) != params {
+		return fmt.Errorf("%s expects %d parameters, got %d", op.Name, params, len(op.Params))
+	}
+	operands, err := op.Targets()
+	if err != nil {
+		return err
+	}
+	if len(operands) != targets {
+		return fmt.Errorf("%s expects %d operands, got %d", op.Name, targets, len(operands))
+	}
+	return nil
+}
+
 func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	var display gateDisplay
 	if info := standardGate(op.Name); source == nil && op.Body == nil && info.controls > 0 {
@@ -1233,12 +1265,10 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	// have changed through a mutable array or one of its slices.
 	for _, ref := range refs {
 		if src, ok := ref.base.value.(runtimeValue); ok && src.array != nil {
-			src.array.invalidate(ref.axes)
-		} else if bits, ok := ref.base.value.([]bool); ok {
-			ref.base.value = runtimeValue{
-				kind:  "bit",
-				width: len(bits),
-			}
+			src.array.invalidate(ref.axes, ref.bits)
+		} else if src := runtimeOperand(ref.base.value); src.isBitVector() {
+			src.bits = nil
+			ref.base.value = src
 		}
 	}
 
@@ -1322,6 +1352,9 @@ func (dst runtimeValue) convert(number any) (any, error) {
 	if dst.dynamicWidth {
 		return dst, nil
 	}
+	if src.kind == dst.kind && src.width == dst.width {
+		dst.bits = src.bits
+	}
 
 	width := dst.width
 	if isStatic(number) {
@@ -1372,7 +1405,8 @@ type runtimeValue struct {
 	kind         string
 	width        int
 	array        *arrayValue
-	dynamicWidth bool // An explicit width whose value is not yet known.
+	bits         []any // Individual known and runtime bits of a partially written word.
+	dynamicWidth bool  // An explicit width whose value is not yet known.
 }
 
 // Use the executor's default conversion to check numeric widths without
@@ -1615,6 +1649,9 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 	}
 
 	multiple = multiple || first
+	if src.bits != nil {
+		return selectBits(src.bits, indices, multiple), word, nil
+	}
 	if dynamic {
 		width := value.Unsized
 		if multiple {

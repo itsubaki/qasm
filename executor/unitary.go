@@ -109,29 +109,8 @@ func (u *unitary) remap(indices map[q.Qubit]q.Qubit) *unitary {
 
 func primitive(name string, params []float64, targets []q.Qubit) (*unitary, error) {
 	var m *matrix.Matrix
-	var numParams, numTargets int
-	switch name {
-	case "gphase":
-		numParams = 1
-	case "U":
-		numParams, numTargets = 3, 1
-	case "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx", "id", "i":
-		numTargets = 1
-	case "p", "phase", "rx", "ry", "rz", "u1":
-		numParams, numTargets = 1, 1
-	case "u2":
-		numParams, numTargets = 2, 1
-	case "u3":
-		numParams, numTargets = 3, 1
-	case "cx", "CX", "cy", "cz", "ch", "swap":
-		numTargets = 2
-	case "cp", "cphase", "crx", "cry", "crz":
-		numParams, numTargets = 1, 2
-	case "cu":
-		numParams, numTargets = 4, 2
-	case "ccx", "cswap":
-		numTargets = 3
-	default:
+	numParams, numTargets, ok := ir.PrimitiveArity(name)
+	if !ok {
 		return nil, fmt.Errorf("unknown primitive gate %q", name)
 	}
 

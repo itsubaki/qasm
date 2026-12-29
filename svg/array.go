@@ -21,7 +21,12 @@ type arrayValue struct {
 
 // Slices share writes with their source until an expression copies the value.
 type arrayWrites struct {
-	writes [][]arraySelection
+	writes []arrayWrite
+}
+
+type arrayWrite struct {
+	axes []arraySelection
+	bits []int64 // nil denotes all bits of each selected element.
 }
 
 func (v runtimeValue) isBitArray() bool {
@@ -39,6 +44,7 @@ func arrayOperand(v any) any {
 		}
 
 		a.shape = []int{src.width}
+		a.items = src.bits
 	case []bool:
 		a.shape = []int{len(src)}
 
@@ -194,6 +200,12 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 			a.zero = src.array.zero
 			a.view = src.array.view
 			a.writes = slices.Clone(src.array.writes)
+			if !element.matchesElement(src) {
+				// A conversion can change the meaning of each bit position.
+				for i := range a.writes {
+					a.writes[i].bits = nil
+				}
+			}
 		}
 
 		a.items, err = element.arrayItems(a.shape, v, explicit, false)
@@ -258,17 +270,35 @@ func (src runtimeValue) bitRow(path []int) any {
 		return unknown
 	}
 
-	bits := make([]bool, width)
-	for i := range bits {
-		bit, ok := src.cell(append(path, i)).(value.Bit)
-		if !ok {
-			return unknown
-		}
+	items := make([]any, width)
+	for i := range items {
+		items[i] = src.cell(append(path, i))
+	}
+	return packBits(items)
+}
 
+func packBits(items []any) any {
+	bits := make([]bool, len(items))
+	for i, item := range items {
+		bit, ok := item.(value.Bit)
+		if !ok {
+			return runtimeValue{kind: "bit", width: len(items), bits: items}
+		}
 		bits[i] = bool(bit)
 	}
-
 	return bits
+}
+
+func selectBits(bits []any, indices []int64, multiple bool) any {
+	if !multiple {
+		return bits[indices[0]]
+	}
+
+	items := make([]any, len(indices))
+	for i, index := range indices {
+		items[i] = bits[index]
+	}
+	return packBits(items)
 }
 
 // Resolve one cell of a snapshot, including writes made through a slice.
@@ -285,28 +315,57 @@ func (src runtimeValue) cell(path []int) any {
 func (src runtimeValue) selectedCell(selections []arraySelection) any {
 	a := src.array
 	src.array = nil
+	var changed []int64
 	if len(a.writes) > 0 {
 		view := arrayRef{axes: slices.Clone(a.view)}
 		view.selectAxes(a.shape, selections)
 		for _, write := range a.writes {
-			if len(write) == 0 || view.intersects(arrayRef{axes: write}) {
+			if len(write.axes) != 0 && !view.intersects(arrayRef{axes: write.axes}) {
+				continue
+			}
+			if write.bits == nil {
 				return src
 			}
+			changed = append(changed, write.bits...)
 		}
 	}
 
+	var cell any
 	if a.zero && a.items == nil && !src.dynamicWidth {
-		if zero, err := value.CastOperand(nil, src.kind, src.width); err == nil {
-			return zero
-		}
+		cell, _ = value.CastOperand(nil, src.kind, src.width)
+	} else if !slices.ContainsFunc(selections, func(s arraySelection) bool { return s.count < 0 }) {
+		cell = selectArray(a.items, selections)
+	}
+	if cell == nil {
+		return src
+	}
+	if len(changed) == 0 {
+		return cell
 	}
 
-	if !slices.ContainsFunc(selections, func(s arraySelection) bool { return s.count < 0 }) {
-		if selected := selectArray(a.items, selections); selected != nil {
-			return selected
+	// Retain the original bits outside the selected writes.
+	if partial, ok := cell.(runtimeValue); ok {
+		if partial.bits == nil {
+			return src
+		}
+		src.bits = slices.Clone(partial.bits)
+	} else {
+		width := runtimeOperand(cell).width
+		if width < 1 {
+			return src
+		}
+		encoded, err := value.Cast(cell, "bit", width)
+		if err != nil {
+			return src
+		}
+		src.bits = make([]any, width)
+		for i, bit := range encoded.([]bool) {
+			src.bits[i] = value.Bit(bit)
 		}
 	}
-
+	for _, bit := range changed {
+		src.bits[bit] = runtimeValue{kind: "bit", width: value.Unsized}
+	}
 	return src
 }
 
@@ -358,7 +417,12 @@ func (src runtimeValue) snapshotItems(path []int, rank int) []any {
 		case rank < len(shape):
 			items[i] = src.bitRow(next)
 		case rank > len(shape):
-			bits, known := src.cell(next).([]bool)
+			cell := src.cell(next)
+			if partial, ok := cell.(runtimeValue); ok && partial.bits != nil {
+				items[i] = partial.bits
+				continue
+			}
+			bits, known := cell.([]bool)
 			row := make([]any, src.width)
 			for j := range row {
 				if known {
@@ -646,31 +710,32 @@ type arrayRef struct {
 	source runtimeValue
 }
 
-// A bit register selected from an array is represented by a slice of bools.
-// Check its source again after later arguments or cast dimensions have run,
-// without re-evaluating any subscript expressions.
+// Recheck a register after later arguments or cast dimensions have run.
+// Reuse the original indices so their expressions are evaluated just once.
 func (ref arrayRef) read(v any) any {
-	bits, ok := v.([]bool)
-	if !ok {
+	if src, ok := v.(runtimeValue); ok && src.array != nil {
+		return v
+	}
+	reg := runtimeOperand(v)
+	if !reg.isBitVector() {
 		return v
 	}
 
 	if ref.source.array != nil {
-		if _, known := ref.source.selectedCell(ref.axes).([]bool); !known {
-			return runtimeValue{
-				kind:  "bit",
-				width: len(bits),
+		if current, ok := ref.source.selectedCell(ref.axes).(runtimeValue); ok {
+			if current.bits != nil && ref.bits != nil {
+				return selectBits(current.bits, ref.bits, true)
 			}
+			if ref.bits == nil {
+				return current
+			}
+			return runtimeValue{kind: "bit", width: reg.width}
 		}
 	} else if ref.base != nil {
 		if src, ok := ref.base.value.(runtimeValue); ok && src.isBitVector() {
-			return runtimeValue{
-				kind:  "bit",
-				width: len(bits),
-			}
+			return runtimeValue{kind: "bit", width: reg.width}
 		}
 	}
-
 	return v
 }
 
@@ -716,11 +781,11 @@ func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, er
 
 // Discard only cells that may have changed. Tracking ranges keeps a large
 // default-initialized array sparse and preserves known values outside a slice.
-func (a *arrayValue) invalidate(axes []arraySelection) {
+func (a *arrayValue) invalidate(axes []arraySelection, bits []int64) {
 	if len(axes) == 0 && a.view == nil {
 		a.items = nil
 		a.zero = false
-		a.writes = [][]arraySelection{nil}
+		a.writes = []arrayWrite{{}}
 		return
 	}
 
@@ -730,7 +795,7 @@ func (a *arrayValue) invalidate(axes []arraySelection) {
 		axes = view.axes
 	}
 
-	a.writes = append(a.writes, axes)
+	a.writes = append(a.writes, arrayWrite{axes: axes, bits: bits})
 }
 
 // Scalar subscripts fix an axis. Later subscripts operate on the remaining axes.
@@ -973,8 +1038,19 @@ func (r *resolver) measureTarget(target ir.Expr) (register, error) {
 	}
 
 	if src.array != nil {
-		src.array.invalidate(ref.axes)
+		if len(chain) > 0 {
+			for _, index := range offsets {
+				ref.bits = append(ref.bits, int64(index-offset))
+			}
+		}
+		src.array.invalidate(ref.axes, ref.bits)
 	} else {
+		if src.bits != nil {
+			src.bits = slices.Clone(src.bits)
+			for _, index := range offsets {
+				src.bits[index] = runtimeValue{kind: "bit", width: value.Unsized}
+			}
+		}
 		v.value = src
 	}
 

@@ -49,6 +49,7 @@ func runtimeOperand(v any) runtimeValue {
 }
 
 func runtimeUnary(op string, src runtimeValue) (runtimeValue, error) {
+	src.bits = nil
 	if src.array != nil {
 		return runtimeValue{}, fmt.Errorf("unexpected array operand for %s", op)
 	}
@@ -72,6 +73,7 @@ func runtimeUnary(op string, src runtimeValue) (runtimeValue, error) {
 // Infer only properties that do not depend on the unknown operand values.
 func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 	a, b := runtimeOperand(left), runtimeOperand(right)
+	a.bits, b.bits = nil, nil
 	if a.array != nil || b.array != nil {
 		return runtimeValue{}, fmt.Errorf("unexpected array operand for %s", op)
 	}
