@@ -1,0 +1,66 @@
+package qa
+
+import (
+	"context"
+	"encoding/xml"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestCLI(t *testing.T) {
+	t.Chdir("../..")
+	binary := filepath.Join(t.TempDir(), "qasm")
+	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v: %s", err, out)
+	}
+	run := func(input string, code int, args ...string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, binary, args...)
+		cmd.Stdin = strings.NewReader(input)
+		out, err := cmd.CombinedOutput()
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != code {
+			t.Fatalf("qasm %v: %v, expected exit %d: %s", args, err, code, out)
+		}
+		return string(out)
+	}
+	src, err := os.ReadFile("testdata/bell.qasm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bell := string(src)
+	if run(bell, 0, "-lex") == "" || run(bell, 0, "-parse") == "" {
+		t.Fatal("missing tokens or parse tree")
+	}
+	formatted := run(bell, 0, "-format")
+	if formatted == "" || run(formatted, 0, "-format") != formatted {
+		t.Fatal("unstable formatting")
+	}
+	run("invalid;", 0, "-validate")
+	run("int x=;", 1, "-validate")
+	run(bell, 1, "-max-qubits", "1")
+	states := run(bell, 0, "-f", "testdata/bell.qasm")
+	if states != run(bell, 0) || !strings.Contains(states, "[00]") || !strings.Contains(states, "[11]") || strings.Count(states, "0.5000") != 2 {
+		t.Fatalf("unexpected Bell output: %s", states)
+	}
+	paths, err := filepath.Glob("testdata/svg/*.qasm")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("missing SVG examples: %v", err)
+	}
+	for _, path := range paths {
+		for _, theme := range []string{"cyber", "paper"} {
+			out := run("", 0, "-svg", "-theme", theme, "-f", path)
+			var doc struct {
+				XMLName xml.Name `xml:"svg"`
+			}
+			if err := xml.Unmarshal([]byte(out), &doc); err != nil {
+				t.Errorf("%s %s: %v", path, theme, err)
+			}
+		}
+	}
+}

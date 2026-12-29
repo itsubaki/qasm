@@ -3,6 +3,7 @@ package value
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"slices"
 	"strings"
 
@@ -70,15 +71,26 @@ func Number(val any) (float64, error) {
 
 		return 0, nil
 	case []bool:
-		var n float64
-		for _, bit := range val {
-			n *= 2
+		// Round once, after collecting all significant bits. Rounding each
+		// prefix to float64 loses low bits that can break a tie.
+		if len(val) <= 64 {
+			n, err := bitInteger(val)
+			return float64(n), err
+		}
+
+		var n big.Int
+		for i, bit := range val {
 			if bit {
-				n++
+				position := len(val) - 1 - i
+				if position >= 1024 {
+					return math.Inf(1), nil
+				}
+				n.SetBit(&n, position, 1)
 			}
 		}
 
-		return n, nil
+		result, _ := n.Float64()
+		return result, nil
 	default:
 		return 0, fmt.Errorf("expected a number, got %T", val)
 	}

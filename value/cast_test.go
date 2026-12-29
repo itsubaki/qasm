@@ -2,6 +2,7 @@ package value_test
 
 import (
 	"fmt"
+	"math"
 	"reflect"
 	"testing"
 
@@ -180,6 +181,33 @@ func TestOperandType(t *testing.T) {
 		kind, width := value.OperandType(operand)
 		if kind != c.want.Kind || width != c.want.Width {
 			t.Errorf("OperandType(%s[%d]) = (%q, %d), want (%q, %d)", c.kind, c.width, kind, width, c.want.Kind, c.want.Width)
+		}
+	}
+}
+
+// A bit vector and the same unsigned integer must round identically.
+func TestNumberBitRounding(t *testing.T) {
+	for _, n := range []uint{1<<53 + 1, 1<<54 + 3, 1<<54 + 5, 1<<63 + 1025, ^uint(0)} {
+		for _, width := range []int{64, 65, 128} {
+			bits := make([]bool, width)
+			for i := range bits {
+				bits[width-1-i] = n>>i&1 != 0
+			}
+			got, err := value.Number(bits)
+			if err != nil || got != float64(n) {
+				t.Errorf("width=%d n=%d: got %.0f, %v; want %.0f", width, n, got, err, float64(n))
+			}
+		}
+	}
+}
+
+func TestNumberWideBits(t *testing.T) {
+	for _, power := range []int{64, 1023, 1024} {
+		bits := make([]bool, power+1)
+		bits[0] = true
+		got, err := value.Number(bits)
+		if want := math.Ldexp(1, power); err != nil || got != want {
+			t.Errorf("2^%d: got %v, %v; want %v", power, got, err, want)
 		}
 	}
 }

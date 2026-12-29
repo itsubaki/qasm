@@ -35,6 +35,7 @@ jobs:
       - name: Unit Tests
         run: |
           make test
+          make qa
 
       - name: Lex
         run: |
@@ -59,3 +60,13 @@ jobs:
       - name: Quantum Counting
         run: |
           make counting
+
+      - name: Record minimized fuzz inputs in the job log
+        if: failure()
+        run: |
+          for input in tools/qa/testdata/fuzz/FuzzProgram/* executor/testdata/fuzz/FuzzPow/*; do
+            if test -f "$input"; then
+              echo "$input"
+              cat "$input"
+            fi
+          done

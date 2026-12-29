@@ -110,3 +110,8 @@ subroutine: []
 ```
 
 ![circuit](https://raw.githubusercontent.com/itsubaki/qasm/refs/heads/main/testdata/svg/shor15.svg)
+
+## Verification
+
+Run `make qa` for the full test suite, static checks, and bounded fuzzing.
+See the [audit plan and verification log](tools/qa/AUDIT.md) for scope, known ambiguities, and reproduction steps.

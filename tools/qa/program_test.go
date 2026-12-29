@@ -1,0 +1,190 @@
+// Package qa tests contracts across OpenQASM processing phases.
+package qa
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/itsubaki/qasm/compiler"
+	"github.com/itsubaki/qasm/executor"
+	"github.com/itsubaki/qasm/formatter"
+	"github.com/itsubaki/qasm/ir"
+	"github.com/itsubaki/qasm/parser"
+)
+
+func checkIR(t *testing.T, src string, allowFiles bool) (*ir.Circuit, *ir.Circuit) {
+	t.Helper()
+	formatted, err := formatter.Format(src)
+	if err != nil {
+		t.Fatalf("%s: %v", src, err)
+	}
+	again, err := formatter.Format(formatted)
+	if err != nil || again != formatted {
+		t.Fatalf("unstable: %q -> %q: %v", formatted, again, err)
+	}
+	compile := func(s string) *ir.Circuit {
+		t.Helper()
+		c, err := compiler.Compile(s, compiler.WithFileIncludes(allowFiles))
+		if err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+		return c
+	}
+	c := compile(src)
+	copyIR, err := ir.Clone(c)
+	if err != nil || !ir.Equal(c, copyIR) || !ir.Equal(c, compile(formatted)) {
+		t.Fatalf("IR changed: %s -> %s: %v", src, formatted, err)
+	}
+	return c, copyIR
+}
+
+func checkProgram(t *testing.T, src string, want uint) {
+	t.Helper()
+	c, copyIR := checkIR(t, src, false)
+	opts := []executor.Option{executor.WithMaxSteps(512), executor.WithMaxQubits(4), executor.WithRand(func() float64 { return 0.5 })}
+	session := executor.NewSession(opts...)
+	for _, run := range []func(*ir.Circuit) (*executor.Result, error){
+		func(c *ir.Circuit) (*executor.Result, error) { return executor.Execute(c, opts...) }, session.Execute,
+	} {
+		result, err := run(c)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		if got := result.Variables["answer"]; got != want {
+			t.Fatalf("%s: got %v (%T), want %d", src, got, got, want)
+		}
+		if !ir.Equal(c, copyIR) {
+			t.Fatalf("execution mutated IR: %s", src)
+		}
+	}
+}
+
+func TestConformance(t *testing.T) {
+	for _, version := range []string{"", "OPENQASM 3;", "OPENQASM 3.0;", "OPENQASM 3.1;"} {
+		checkProgram(t, version+`bit[2] b="00"; b[0]=true; uint[2] answer=uint[2](b);`, 2)
+	}
+	checkProgram(t, `include "stdgates.inc"; qubit[3] q; x q; inv @ x q[1]; bit[3] b=measure q; uint[3] answer=uint[3](b);`, 5)
+	checkProgram(t, `array[int,3] a={1,2,4}; int n=0; for int i in [2:-1:0] { if(i==1){continue;} n+=a[i]; } uint answer=uint(n);`, 5)
+	for _, tc := range []struct {
+		src   string
+		phase string
+	}{
+		{"int x = ;", "syntax"}, {"OPENQASM 2.0;", "compile"}, {"int x=y;", "compile"},
+		{"bit[2] b; b[-1]=true;", "execute"}, {"bit[2] b; b[2]=true;", "execute"}, {"for int i in [0:0:1] {}", "execute"},
+		{"int n=2; uint[n] x;", "execute"},
+	} {
+		phase := "success"
+		if _, err := parser.Parse(tc.src); err != nil {
+			phase = "syntax"
+		} else if c, err := compiler.Compile(tc.src); err != nil {
+			phase = "compile"
+		} else if _, err := executor.Execute(c, executor.WithMaxSteps(32)); err != nil {
+			phase = "execute"
+		}
+		if phase != tc.phase {
+			t.Errorf("%s: got %s, want %s", tc.src, phase, tc.phase)
+		}
+	}
+}
+
+// Generate a bounded statement list. The oracle updates a host integer in
+// MSB-first order independently of the interpreter's register representation.
+func program(width int, initial uint, operations []byte) (string, uint) {
+	mask := uint(1)<<width - 1
+	n := initial & mask
+	var src strings.Builder
+	fmt.Fprintf(&src, "const uint w=%d; bit[w] b=\"%0*b\";", width, width, n)
+	for _, op := range operations {
+		i := int(op>>3) % width
+		if op>>3 == 31 {
+			i = width - 1 // Exercise the last bit even for registers wider than 32.
+		}
+		bit := uint(1) << (width - 1 - i)
+		switch op % 8 {
+		case 0:
+			fmt.Fprintf(&src, "b[%d]=true;", i)
+			n |= bit
+		case 1:
+			fmt.Fprintf(&src, "b[%d]=false;", i)
+			n &^= bit
+		case 2:
+			fmt.Fprintf(&src, "b=b<<%d;", i+1)
+			n = n << (i + 1) & mask
+		case 3:
+			fmt.Fprintf(&src, "b=b>>%d;", i+1)
+			n >>= i + 1
+		case 4:
+			src.WriteString("b=~b;")
+			n ^= mask
+		case 5:
+			fmt.Fprintf(&src, "if(b[%d]){b[0]=true;}", i)
+			if n&bit != 0 {
+				n |= 1 << (width - 1)
+			}
+		case 6:
+			fmt.Fprintf(&src, "b=b^\"%0*b\";", width, bit)
+			n ^= bit
+		case 7:
+			src.WriteString("/* copy */ b=b[0:w-1];")
+		}
+	}
+	src.WriteString("uint[w] answer=uint[w](b);")
+	return src.String(), n
+}
+
+func TestRegisterProperties(t *testing.T) {
+	for _, w := range []int{1, 2, 3, 7, 8, 16, 31, 32, 63, 64} {
+		for first := range 8 {
+			for last := range 8 {
+				s, n := program(w, ^uint(0)/3, []byte{byte(first), byte(31<<3 | last)})
+				checkProgram(t, s, n)
+			}
+		}
+	}
+}
+
+func FuzzProgram(f *testing.F) {
+	f.Add(uint8(0), uint64(1), []byte{0, 1, 2, 3, 4, 5, 6, 7})
+	f.Add(uint8(7), uint64(170), []byte{57, 11, 5})
+	f.Fuzz(func(t *testing.T, size uint8, initial uint64, ops []byte) {
+		s, n := program(int(size%64)+1, uint(initial), ops[:min(len(ops), 12)])
+		checkProgram(t, s, n)
+	})
+}
+
+func TestFixtureRoundTrip(t *testing.T) {
+	// bell.qasm includes a project-relative file. Only trusted fixtures may do so.
+	t.Chdir("../..")
+	for _, pattern := range []string{"testdata/*.qasm", "testdata/svg/*.qasm"} {
+		paths, err := filepath.Glob(pattern)
+		if err != nil || len(paths) == 0 {
+			t.Fatalf("%s: no fixtures or invalid pattern: %v", pattern, err)
+		}
+		for _, path := range paths {
+			t.Run(filepath.Base(filepath.Dir(path))+"/"+filepath.Base(path), func(t *testing.T) {
+				src, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch filepath.Base(path) {
+				case "invalid_syntax.qasm":
+					if _, err := formatter.Format(string(src)); err == nil {
+						t.Fatal("accepted invalid syntax")
+					}
+				case "invalid.qasm":
+					if _, err := parser.Parse(string(src)); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := compiler.Compile(string(src), compiler.WithFileIncludes(false)); err == nil {
+						t.Fatal("accepted undefined name")
+					}
+				default:
+					checkIR(t, string(src), filepath.ToSlash(path) == "testdata/bell.qasm")
+				}
+			})
+		}
+	}
+}
