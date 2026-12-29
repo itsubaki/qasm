@@ -19,18 +19,22 @@ func (lookup Lookup) CheckWidth(t ir.Type, size func(ir.Expr) (int, error)) erro
 	if err := lookup.CheckCasts(size, t.Dimensions...); err != nil {
 		return err
 	}
+
 	if err := lookup.CheckCasts(size, t.Size, t.Rank); err != nil {
 		return err
 	}
+
 	if t.Kind != "qubit" && t.Size != nil {
 		if !lookup.Expr(t.Size) {
 			return fmt.Errorf("%s size requires a constant expression", t.Kind)
 		}
+
 		if size != nil {
 			width, err := size(t.Size)
 			if err != nil {
 				return err
 			}
+
 			switch t.Kind {
 			case "float", "int", "uint", "angle":
 				if _, err := value.Cast(nil, t.Kind, width); err != nil {
@@ -44,6 +48,7 @@ func (lookup Lookup) CheckWidth(t ir.Type, size func(ir.Expr) (int, error)) erro
 		if !lookup.Expr(t.Rank) {
 			return fmt.Errorf("array rank requires a constant expression")
 		}
+
 		if size != nil {
 			if _, err := size(t.Rank); err != nil {
 				return err
@@ -54,6 +59,7 @@ func (lookup Lookup) CheckWidth(t ir.Type, size func(ir.Expr) (int, error)) erro
 	if t.Element != nil {
 		return lookup.CheckWidth(*t.Element, size)
 	}
+
 	return nil
 }
 
@@ -87,10 +93,12 @@ func (lookup Lookup) CheckCasts(size func(ir.Expr) (int, error), exprs ...ir.Exp
 		case *ir.MeasureExpr:
 			err = lookup.CheckCasts(size, x.Operand)
 		}
+
 		if err != nil {
 			return err
 		}
 	}
+
 	return nil
 }
 
