@@ -9,6 +9,11 @@ import (
 
 func (a *arrayValue) initialize(element runtimeValue, v any, explicit bool) error {
 	if element.scalar().ScalarBit() && len(a.shape) == 1 {
+		// Copy a deferred row as a unit before splitting it into cells.
+		if src, ok := v.(runtimeValue); ok && src.isBitArray() && src.array.candidates != nil {
+			v = src.bitRow(nil)
+		}
+
 		v = arrayOperand(v)
 	}
 
@@ -23,11 +28,12 @@ func (a *arrayValue) initialize(element runtimeValue, v any, explicit bool) erro
 		// Copies resolve deferred rows. Truth conversions also need the
 		// current value of partially written cells, not just a write mask.
 		partial := src.array.items != nil && len(src.array.writes) > 0
-		if src.array.candidates != nil || conversion.Truth && partial {
+		if src.array.candidates != nil || conversion.Kind == value.ConversionTruth && partial {
 			src = src.snapshot(src.array.shape)
 			v = src
 		}
 
+		a.nonzeroRow = src.isBitArray() && src.array.nonzeroRow && len(src.array.writes) == 0
 		a.zero = src.array.zero
 		a.view = src.array.view
 		writes := src.array.writes
@@ -50,14 +56,14 @@ func (a *arrayValue) initialize(element runtimeValue, v any, explicit bool) erro
 // Keep array writes sparse. Apply the same width conversion to the
 // unknown positions as to each element, without expanding untouched rows.
 func convertWrites(writes []arrayWrite, conversion value.BitConversion) []arrayWrite {
-	if conversion.Preserve {
+	if conversion.Kind == value.ConversionPreserve {
 		return slices.Clone(writes)
 	}
 
 	from, to := conversion.From, conversion.To
 	var out []arrayWrite
 	for _, write := range writes {
-		if from <= 0 || to <= 0 {
+		if conversion.Kind != value.ConversionResize {
 			write.bits = nil
 			out = append(out, write)
 			continue

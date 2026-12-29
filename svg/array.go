@@ -16,8 +16,16 @@ type arrayValue struct {
 	items      []any
 	zero       bool
 	view       []index.Selection // Coordinates for writes shared with the original array.
-	candidates []index.Selection // Deferred selection into items for runtime rows.
+	candidates *arrayCandidates
+	nonzeroRow bool // A bit vector viewed as scalar cells.
 	*arrayWrites
+}
+
+// Deferred reads retain their own coordinates, separate from write aliases.
+type arrayCandidates struct {
+	shape []int
+	view  []index.Selection
+	axes  []index.Selection
 }
 
 // Slices share writes with their source until an expression copies the value.
@@ -45,6 +53,7 @@ func arrayOperand(v any) any {
 
 		a.shape = []int{src.typ.Width}
 		a.items = src.bits.items()
+		a.nonzeroRow = src.nonzero
 	case []bool:
 		a.shape = []int{len(src)}
 

@@ -542,6 +542,31 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		want string
 	}{
 		{
+			name: "partialVector",
+			text: `qubit[2] q; bit b; array[bit[2],2] a={"01","10"}; b=measure q[0]; x q[int(bool(a[int(b)][0:0]))];`,
+			want: "static number",
+		},
+		{
+			name: "maskedCandidate",
+			text: `qubit[2] q; bit b; array[uint[2],2] a={1,2}; b=measure q[0]; x q[int(bool(a[int(b)]&1))];`,
+			want: "static number",
+		},
+		{
+			name: "mixedFloat",
+			text: `qubit[2] q; bit b; array[float,2] a={0.,2.}; b=measure q[0]; x q[int(bool(a[int(b)]))];`,
+			want: "static number",
+		},
+		{
+			name: "mixedRow",
+			text: `qubit[2] q; bit b; array[bit,2,2] a={{0,1},{0,0}}; b=measure q[0]; x q[int(bool(a[int(b)]))];`,
+			want: "static number",
+		},
+		{
+			name: "changedRange",
+			text: `qubit[2] q; bit b; array[int,2,3] a={{0,1,1},{0,1,1}}; b=measure q[0]; x q[int(a[int(b),0:1][int(b)])];`,
+			want: "static number",
+		},
+		{
 			name: "differentTruthValues",
 			text: `qubit[2] q; bit b; array[bool,2] a={false,true}; b=measure q[0]; x q[int(a[int(b)])];`,
 			want: "static number",

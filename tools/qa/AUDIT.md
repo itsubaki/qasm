@@ -134,6 +134,19 @@ In each case below, the executor selected a fixed wire but SVG rejected the layo
 | B24 | An angle with a known one was treated as possibly zero. | A nonzero encoding proves the angle is nonzero. | `angle` |
 | B25 | The values 1 and 2 shared no set bit, losing their common truth. | Track nonzero separately and discard it on writes or narrowing. | `booleanCells`, `mixedTruth`, `narrowingMayProduceZero` |
 
+### Follow-up findings from a77aca0
+
+The [equivalent expression cases](program_test.go) check executor probabilities and SVG wire IDs for both selector values. Negative cases in [the array tests](../../svg/array_test.go) cover partial selections, mixed truth values and masks that can clear a word.
+
+| ID | Observation | Expected behavior | Representative cases |
+|---|---|---|---|
+| B26 | Merging writes across candidates erased their separate nonzero proofs. | Apply writes to each candidate before merging. | `partialCandidate`, `partialCandidateCanClear` |
+| B27 | A runtime column included values outside a preceding slice. | Compose the candidate interval with each enclosing slice, including reversed strides. | `boundedColumn`, `nestedRuntimeOutside` |
+| B28 | A full slice lost the nonzero property of a vector. | Preserve it only if every source bit is selected. | `wholeVector`, `partialVector` |
+| B29 | Reading scalar bit cells separately lost the truth of each row. | Combine complete candidate rows before merging. | `nonzeroRow`, `middleAxis`, `mixedRow` |
+| B30 | Angle and float choices lost a shared truth value. | Check the same truth before and after converting an array. | `angleChoices`, `floatChoices`, `zeroFloats` |
+| B31 | Identity operations lost nonzero information. | Preserve it through safe masks, zero shifts and negation, and resolve integer zero comparisons. | `nonzeroExpressions`, `maskedCandidate` |
+
 ## Run history
 
 ### Initial iteration from de31a2b

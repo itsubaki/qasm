@@ -27,7 +27,7 @@ func knownBoolean(v any) (bool, bool, error) {
 	}
 
 	src, ok := v.(runtimeValue)
-	if ok && (src.nonzero || src.bits.nonzero()) {
+	if ok && src.isNonzero() {
 		return true, true, nil
 	}
 
@@ -108,8 +108,8 @@ func (dst runtimeValue) convert(number any) (any, error) {
 	}
 
 	conversion := src.typ.BitConversion(dst.typ)
-	switch {
-	case conversion.Truth:
+	switch conversion.Kind {
+	case value.ConversionTruth:
 		b, known, err := knownBoolean(number)
 		if err != nil || !known {
 			return dst, err
@@ -120,12 +120,10 @@ func (dst runtimeValue) convert(number any) (any, error) {
 		}
 
 		return b, nil
-	case conversion.Preserve:
-		dst.bits = src.bits
-		dst.nonzero = src.nonzero
-	case conversion.From > 0:
-		dst.bits = src.bits.resize(conversion.From, conversion.To, conversion.Signed)
-		dst.nonzero = src.nonzero && conversion.To >= conversion.From
+	case value.ConversionPreserve:
+		dst.knownValue = src.knownValue
+	case value.ConversionResize:
+		dst.knownValue = src.resize(conversion.From, conversion.To, conversion.Signed)
 		return dst.resolveBits()
 	}
 
@@ -135,10 +133,9 @@ func (dst runtimeValue) convert(number any) (any, error) {
 // Runtime values retain type information for validating casts but cannot
 // determine a wire count or a control modifier.
 type runtimeValue struct {
-	typ     value.Type // For arrays this describes the element.
-	array   *arrayValue
-	nonzero bool // Every candidate is nonzero, possibly at different bit positions.
-	bits    bits // Individual known and runtime bits of a partially written word.
+	typ   value.Type // For arrays this describes the element.
+	array *arrayValue
+	knownValue
 }
 
 func runtimeScalar(kind string, width int) runtimeValue {
@@ -345,7 +342,7 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 
 	multiple = multiple || first
 	if src.bits != nil {
-		return src.bits.selectBits(indices, multiple), word, nil
+		return src.selectBits(indices, multiple), word, nil
 	}
 
 	if dynamic {

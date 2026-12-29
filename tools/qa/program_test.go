@@ -335,6 +335,34 @@ func TestNewLayout_bitViews(t *testing.T) {
 		wantErr   string
 	}{
 		{
+			name: "independentSelectors",
+			text: `include "stdgates.inc"; qubit[2] q; bit b; bit c; array[int,2,3] a={{1,1,0},{1,1,0}};
+				x q[1]; b=measure q[0]; c=measure q[1]; x q[a[int(b)][0:1][int(c)]];`,
+			wantState: 0,
+			wantOps:   [][]ir.Qubit{{1}, {0}, {1}, {1}},
+		},
+		{
+			name: "partialCandidateAfterReverse",
+			text: `include "stdgates.inc"; qubit[2] q; bit b; array[uint[2],2] a={1,2};
+				x q; b=measure q[0]; a[1:-1:0][0][1]=measure q[1]; x q[int(bool(a[int(b)]))];`,
+			wantState: 2,
+			wantOps:   [][]ir.Qubit{{0}, {1}, {0}, {1}, {1}},
+		},
+		{
+			name: "partialCandidate",
+			text: `include "stdgates.inc"; qubit[2] q; bit b; array[uint[2],2] a={1,2};
+				b=measure q[0]; a[0][0]=measure q[1]; x q[int(bool(a[int(b)]))];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}, {1}},
+		},
+		{
+			name: "partialCandidateCanClear",
+			text: `include "stdgates.inc"; qubit[2] q; bit b; array[uint[2],2] a={1,2};
+				b=measure q[0]; a[0][1]=measure q[1]; x q[int(bool(a[int(b)]))];`,
+			wantState: 2,
+			wantErr:   "static number",
+		},
+		{
 			name: "nonzeroSkipsCall",
 			text: `include "stdgates.inc"; def flip(qubit t)->bool{x t;return true;}
 				qubit[2] q; uint[3] b=2; b[0]=measure q[0]; bool c=b||flip(q[1]);`,
@@ -987,6 +1015,54 @@ func TestNewLayout_equivalentExpressions(t *testing.T) {
 		exprs []string
 		wire  ir.Qubit
 	}{
+		{
+			name:  "middleAxis",
+			decl:  `bit b; array[bit,2,2,2] a={{{0,0},{1,1}},{{0,0},{1,1}}}; b=measure q[0];`,
+			exprs: []string{"bool(a[int(b),:,0])", "uint(a[int(b),:,0])", "uint(a[int(b)][:,0])", "uint(a[int(b),1:-1:0,0])>>1"},
+			wire:  1,
+		},
+		{
+			name:  "zeroFloats",
+			decl:  `bit b; array[float,2] a={0.,0.}; b=measure q[0];`,
+			exprs: []string{"bool(a[int(b)])", "array[bool,2](a)[int(b)]"},
+			wire:  0,
+		},
+		{
+			name:  "boundedColumn",
+			decl:  `bit b; array[int,2,3] a={{1,1,0},{1,1,0}}; b=measure q[0];`,
+			exprs: []string{"a[int(b)][0:1][int(b)]", "a[int(b),1:-1:0][int(b)]", "a[:,0:1][int(b)][int(b)]"},
+			wire:  1,
+		},
+		{
+			name:  "nonzeroRow",
+			decl:  `bit b; array[bit,2,2] a={{0,1},{1,0}}; b=measure q[0]; array[bit,2] row=a[int(b)];`,
+			exprs: []string{"bool(a[int(b)])", "bool(a[int(b)][1:-1:0])", "bool(a[:,int(b)])", "bool(row)"},
+			wire:  1,
+		},
+		{
+			name:  "wholeVector",
+			decl:  `bit b; array[bit[2],2] a={"01","10"}; b=measure q[0]; array[bit,2] row=a[int(b)];`,
+			exprs: []string{"bool(a[int(b)][:])", "bool(a[int(b)][1:-1:0])", "bool(row)", "bool(array[bit,2,2](a)[int(b)])"},
+			wire:  1,
+		},
+		{
+			name:  "angleChoices",
+			decl:  `bit b; array[angle[3],2] a={pi/2,pi}; b=measure q[0];`,
+			exprs: []string{"bool(a[int(b)])", "array[bool,2](a)[int(b)]", "bool(bit[3](a[int(b)]))"},
+			wire:  1,
+		},
+		{
+			name:  "floatChoices",
+			decl:  `bit b; array[float,2] a={1.,-2.}; b=measure q[0];`,
+			exprs: []string{"bool(a[int(b)])", "array[bool,2](a)[int(b)]"},
+			wire:  1,
+		},
+		{
+			name:  "nonzeroExpressions",
+			decl:  `bit b; array[uint[2],2] a={1,2}; b=measure q[0];`,
+			exprs: []string{"bool(a[int(b)]|0)", "bool(0^a[int(b)])", "bool(a[int(b)]>>0)", "bool(-a[int(b)])", "bool(a[int(b)]&3)", "a[int(b)]!=0", "!(0==a[int(b)])", "bool(a[int(b)][:])"},
+			wire:  1,
+		},
 		{
 			name:  "vectorCopy",
 			decl:  `bit b; array[bit[2],2] a={"01","10"}; b=measure q[0]; bit[2] v=a[int(b)];`,

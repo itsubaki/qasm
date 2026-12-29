@@ -18,6 +18,68 @@ const (
 
 type bits []bit
 
+// A value may be nonzero even if no single bit is set in every candidate.
+type knownValue struct {
+	bits    bits
+	nonzero bool
+}
+
+func knowledge(v any) knownValue {
+	if src, ok := v.(runtimeValue); ok {
+		return src.knownValue
+	}
+
+	b, err := value.Boolean(v)
+	return knownValue{
+		bits:    knownBits(v),
+		nonzero: err == nil && b,
+	}
+}
+
+func (k knownValue) isNonzero() bool {
+	return k.nonzero || k.bits.nonzero()
+}
+
+func (k knownValue) resize(from, to int, signed bool) knownValue {
+	return knownValue{
+		bits:    k.bits.resize(from, to, signed),
+		nonzero: k.nonzero && from > 0 && to >= from,
+	}
+}
+
+func (k knownValue) pack() any {
+	out := k.bits.pack()
+	if v, ok := out.(runtimeValue); ok {
+		v.nonzero = k.nonzero
+		return v
+	}
+
+	return out
+}
+
+// A mask preserves nonzero if it cannot clear any possible set bit.
+func (k knownValue) survives(op string, mask bits) bool {
+	if !k.nonzero {
+		return false
+	}
+
+	if op == "|" {
+		return true
+	}
+
+	for i, b := range mask {
+		if op == "&" && b != oneBit && k.bits.at(i) != zeroBit {
+			return false
+		}
+
+		if op == "^" && b != zeroBit {
+			return false
+		}
+	}
+
+	return mask != nil
+}
+
 func knownBit(b bool) bit {
 	if b {
 		return oneBit
@@ -93,7 +155,7 @@ func (b bits) pack() any {
 				Kind:  "bit",
 				Width: len(b),
 			},
-			bits: b,
+			knownValue: knownValue{bits: b},
 		}
 	}
 
@@ -105,12 +167,23 @@ func (b bits) pack() any {
 	return out
 }
 
-func (b bits) selectBits(indices []int64, multiple bool) any {
+func (k knownValue) selectBits(indices []int64, multiple bool) any {
 	if !multiple {
-		return b[indices[0]].scalar()
+		return k.bits[indices[0]].scalar()
 	}
 
-	return selectIndices(b, indices).pack()
+	out := knownValue{bits: selectIndices(k.bits, indices)}
+	if k.nonzero && len(indices) >= len(k.bits) {
+		// Repeated positions cannot stand in for an omitted bit.
+		seen := make([]bool, len(k.bits))
+		for _, i := range indices {
+			seen[i] = true
+		}
+
+		out.nonzero = !slices.Contains(seen, false)
+	}
+
+	return out.pack()
 }
 
 // Never invalidate a copy that was made before the write.

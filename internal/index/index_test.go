@@ -7,11 +7,41 @@ import (
 )
 
 func TestSelection_Intersects(t *testing.T) {
+	reversed := index.Selection{
+		Start: 6,
+		Step:  -2,
+		Count: 4,
+	}
+	inner := index.Selection{
+		Start: 1,
+		Step:  1,
+		Count: 2,
+	}
+	dynamic := index.Selection{Count: index.Unknown}
+
 	cases := []struct {
 		name string
 		a, b index.Selection
 		want bool
 	}{
+		{
+			name: "nestedRuntimeInside",
+			a:    reversed.Compose(inner).Compose(dynamic),
+			b:    index.Selection{Start: 4, Count: 1},
+			want: true,
+		},
+		{
+			name: "nestedRuntimeOutside",
+			a:    reversed.Compose(inner.Compose(dynamic)),
+			b:    index.Selection{Start: 6, Count: 1},
+			want: false,
+		},
+		{
+			name: "runtimeStrideGap",
+			a:    reversed.Compose(dynamic),
+			b:    index.Selection{Start: 3, Count: 1},
+			want: false,
+		},
 		{
 			name: "reversedRangeIncludesScalar",
 			a: index.Selection{

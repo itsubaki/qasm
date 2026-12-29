@@ -16,10 +16,46 @@ type Evaluate func(ir.Expr) (int64, bool, error)
 type Selection struct {
 	Start, Step int64
 	Count       int
+	domain      *Selection // Possible positions of a scalar selected from a fixed slice.
 }
 
 func (s Selection) At(i int) int64 {
 	return s.Start + int64(i)*s.Step
+}
+
+// Compose maps a subscript on this slice back to the original axis.
+func (s Selection) Compose(sub Selection) Selection {
+	if s.Count == Unknown {
+		sub.Count = Unknown
+		sub.domain = nil
+	} else if sub.Count == Unknown && sub.Step == 0 {
+		domain := s
+		if sub.domain != nil {
+			domain = s.Compose(*sub.domain)
+		}
+
+		sub.domain = &domain
+	}
+
+	sub.Start = s.At(int(sub.Start))
+	sub.Step *= s.Step
+	return sub
+}
+
+// Candidates bounds a runtime scalar by its enclosing slice.
+func (s Selection) Candidates(size int) Selection {
+	if s.domain != nil {
+		return *s.domain
+	}
+
+	if s.Count == Unknown {
+		return Selection{
+			Step:  1,
+			Count: size,
+		}
+	}
+
+	return s
 }
 
 // Normalize handles axes and words where negative offsets count from the end.
@@ -137,6 +173,9 @@ func Range(expr *ir.RangeExpr, size int, eval Evaluate) (Selection, error) {
 
 // An unknown bound cannot prove that two mutable references are disjoint.
 func (a Selection) Intersects(b Selection) bool {
+	a = a.Candidates(Unknown)
+	b = b.Candidates(Unknown)
+
 	if a.Count == 0 || b.Count == 0 {
 		return false
 	}

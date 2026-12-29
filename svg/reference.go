@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/itsubaki/qasm/internal/index"
-	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -165,8 +164,8 @@ func (ref arrayRef) read(v any) any {
 	}
 
 	if ref.bits != nil {
-		if bits := knownBits(v); bits != nil {
-			return bits.selectBits(ref.bits, true)
+		if k := knowledge(v); k.bits != nil {
+			return k.selectBits(ref.bits, true)
 		}
 
 		return runtimeScalar("bit", reg.typ.Width)
@@ -288,15 +287,8 @@ func (ref *arrayRef) selectAxes(shape []int, selections []index.Selection) {
 			continue
 		}
 
-		sel := selections[i]
+		ref.axes[j] = axis.Compose(selections[i])
 		i++
-		sel.Start = axis.Start + axis.Step*sel.Start
-		sel.Step *= axis.Step
-		if axis.Count < 0 {
-			sel.Count = value.Unsized
-		}
-
-		ref.axes[j] = sel
 	}
 }
 

@@ -219,3 +219,60 @@ func TestType_BitWidths(t *testing.T) {
 		}
 	}
 }
+
+func TestType_BitConversion(t *testing.T) {
+	integer := value.Type{
+		Kind:  "int",
+		Width: 2,
+	}
+
+	cases := []struct {
+		name string
+		dst  value.Type
+		want value.BitConversion
+	}{
+		{
+			name: "sameEncoding",
+			dst: value.Type{
+				Kind:  "uint",
+				Width: 2,
+			},
+			want: value.BitConversion{Kind: value.ConversionPreserve},
+		},
+		{
+			name: "signExtension",
+			dst: value.Type{
+				Kind:  "uint",
+				Width: 3,
+			},
+			want: value.BitConversion{
+				Kind:   value.ConversionResize,
+				From:   2,
+				To:     3,
+				Signed: true,
+			},
+		},
+		{
+			name: "truth",
+			dst: value.Type{
+				Kind:  "bool",
+				Width: value.Unsized,
+			},
+			want: value.BitConversion{Kind: value.ConversionTruth},
+		},
+		{
+			name: "scaleChange",
+			dst: value.Type{
+				Kind:  "angle",
+				Width: 2,
+			},
+			want: value.BitConversion{Kind: value.ConversionUnknown},
+		},
+	}
+
+	for _, c := range cases {
+		if got := integer.BitConversion(c.dst); got != c.want {
+			t.Errorf("%s: BitConversion(%+v)=%+v, want %+v", c.name, c.dst, got, c.want)
+		}
+	}
+}

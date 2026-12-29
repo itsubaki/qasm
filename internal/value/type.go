@@ -369,25 +369,38 @@ func (t Type) BitWidths(dst Type) (int, int) {
 	return from, to
 }
 
-// BitConversion describes how a valid cast transports known bits and write masks.
+// ConversionKind describes how a valid cast transports known bits and write masks.
+type ConversionKind uint8
+
+const (
+	ConversionUnknown ConversionKind = iota
+	ConversionPreserve
+	ConversionTruth
+	ConversionResize
+)
+
 type BitConversion struct {
-	Preserve bool
-	Truth    bool
+	Kind     ConversionKind
 	From, To int
 	Signed   bool
 }
 
 func (t Type) BitConversion(dst Type) BitConversion {
 	if dst.Kind == "bool" || dst.ScalarBit() {
-		return BitConversion{Truth: true}
+		return BitConversion{Kind: ConversionTruth}
 	}
 
 	if t.preservesBits(dst) {
-		return BitConversion{Preserve: true}
+		return BitConversion{Kind: ConversionPreserve}
 	}
 
 	from, to := t.BitWidths(dst)
+	if from == Unsized {
+		return BitConversion{}
+	}
+
 	return BitConversion{
+		Kind:   ConversionResize,
 		From:   from,
 		To:     to,
 		Signed: t.Kind == "int",

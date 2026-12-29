@@ -59,6 +59,15 @@ func (src runtimeValue) bitRow(path []int) any {
 		return unknown
 	}
 
+	if a.candidates != nil {
+		axes := make([]index.Selection, len(path))
+		for i, n := range path {
+			axes[i] = index.Selection{Start: int64(n), Count: 1}
+		}
+
+		return src.commonValue(axes, true)
+	}
+
 	row := make(bits, width)
 	for i := range row {
 		if b, ok := src.cell(append(path, i)).(value.Bit); ok {
@@ -66,7 +75,11 @@ func (src runtimeValue) bitRow(path []int) any {
 		}
 	}
 
-	return row.pack()
+	k := knownValue{
+		bits:    row,
+		nonzero: a.nonzeroRow && len(a.writes) == 0,
+	}
+	return k.pack()
 }
 
 // Resolve one cell of a snapshot, including writes made through a slice.
@@ -85,6 +98,10 @@ func (src runtimeValue) cell(path []int) any {
 // A measured or mutable cell has a known type but no static value.
 func (src runtimeValue) selectedCell(selections []index.Selection) any {
 	a := src.array
+	if a.items != nil && (a.candidates != nil || hasRuntimeIndex(selections)) {
+		return src.commonValue(selections, false)
+	}
+
 	src.array = nil
 	var changed []int64
 	if len(a.writes) > 0 {
@@ -102,33 +119,11 @@ func (src runtimeValue) selectedCell(selections []index.Selection) any {
 		}
 	}
 
-	if a.candidates != nil {
-		selections = composeAxes(a.candidates, a.shape, selections)
-	}
-
 	var cell any
 	if a.zero && a.items == nil && !src.typ.DynamicWidth {
 		cell, _ = value.CastOperand(nil, src.typ.Kind, src.typ.Width)
-	} else if hasRuntimeIndex(selections) {
-		if src.typ.DynamicWidth || (!src.canBeInteger() && src.typ.Kind != "bit" && src.typ.Kind != "bool") {
-			return src
-		}
-
-		var common commonCell
-		common.collect(a.items, selections)
-		src.bits = common.bits
-		src.nonzero = common.nonzero
-		if len(changed) > 0 {
-			src = src.withoutBits(changed)
-		}
-
-		if v, err := src.resolveBits(); err == nil {
-			return v
-		}
-
-		return src
 	} else {
-		cell = selectArray(a.items, selections)
+		cell = fixedCell(a.items, selections)
 	}
 
 	if cell == nil {
@@ -143,48 +138,111 @@ func (src runtimeValue) selectedCell(selections []index.Selection) any {
 	return src.withoutBits(changed)
 }
 
-// A single accumulator owns the intersection across all runtime axes.
-// Nonzero is independent of the intersection: 01 and 10 are both true.
-type commonCell struct {
-	bits    bits
-	nonzero bool
-	seen    bool
+// Read each candidate with its own writes before merging values. A bit
+// row is one candidate, so different set positions can still prove truth.
+func (src runtimeValue) commonValue(selections []index.Selection, row bool) any {
+	a := *src.array
+	if c := a.candidates; c != nil {
+		selections = composeAxes(c.axes, a.shape, selections)
+		a.shape, a.view, a.candidates = c.shape, c.view, nil
+	} else {
+		selections = slices.Clone(selections)
+	}
+
+	src.array = &a
+	dst := runtimeValue{typ: src.typ}
+	rowAxis := -1
+	if row {
+		// The remaining axis can be a column or a middle dimension.
+		rowAxis = slices.IndexFunc(selections, func(s index.Selection) bool { return s.Step != 0 })
+		dst = runtimeVector(selections[rowAxis].Count)
+	}
+
+	if dst.typ.DynamicWidth {
+		return dst
+	}
+
+	var common commonCell
+	allZero := dst.typ.Kind == "float"
+	visitCandidates(a.shape, selections, func() bool {
+		if row {
+			return common.add(src.selectedRow(selections, rowAxis))
+		}
+
+		cell := src.selectedCell(selections)
+		allZero = allZero && cell == float64(0)
+		return common.add(knowledge(cell)) || allZero
+	})
+
+	if common.seen && allZero {
+		return float64(0)
+	}
+
+	dst.knownValue = common.knownValue
+	if v, err := dst.resolveBits(); err == nil {
+		return v
+	}
+
+	return dst
 }
 
-func (c *commonCell) collect(v any, axes []index.Selection) {
-	if len(axes) == 0 {
-		b := knownBits(v)
-		nonzero, _, _ := knownBoolean(v)
-
-		if !c.seen {
-			c.seen = true
-			c.bits = slices.Clone(b)
-			c.nonzero = nonzero
-			return
+func (src runtimeValue) selectedRow(selections []index.Selection, pos int) knownValue {
+	axis := selections[pos]
+	word := make(bits, axis.Count)
+	for i := range word {
+		selections[pos] = index.Selection{
+			Start: axis.At(i),
+			Count: 1,
 		}
 
-		c.nonzero = c.nonzero && nonzero
-		c.bits.intersect(b)
-		return
-	}
-
-	items, _ := v.([]any)
-	if len(items) == 0 {
-		return
-	}
-
-	axis := axes[0]
-	if axis.Count >= 0 {
-		c.collect(items[axis.Start], axes[1:])
-		return
-	}
-
-	for _, item := range items {
-		c.collect(item, axes[1:])
-		if !c.nonzero && !slices.Contains(c.bits, zeroBit) && !c.bits.nonzero() {
-			return
+		if b, ok := src.selectedCell(selections).(value.Bit); ok {
+			word[i] = knownBit(bool(b))
 		}
 	}
+
+	selections[pos] = axis
+	return knownValue{bits: word}
+}
+
+// Visit the Cartesian product in place and stop when nothing is known.
+func visitCandidates(shape []int, axes []index.Selection, visit func() bool) bool {
+	for i, axis := range axes {
+		if axis.Count != index.Unknown {
+			continue
+		}
+
+		options := axis.Candidates(shape[i])
+		for n := range options.Count {
+			axes[i] = index.Selection{Start: options.At(n), Count: 1}
+			if !visitCandidates(shape[i+1:], axes[i+1:], visit) {
+				axes[i] = axis
+				return false
+			}
+		}
+
+		axes[i] = axis
+		return true
+	}
+
+	return visit()
+}
+
+type commonCell struct {
+	knownValue
+	seen bool
+}
+
+func (c *commonCell) add(k knownValue) bool {
+	if !c.seen {
+		c.seen = true
+		c.bits = slices.Clone(k.bits)
+		c.nonzero = k.isNonzero()
+	} else {
+		c.nonzero = c.nonzero && k.isNonzero()
+		c.bits.intersect(k.bits)
+	}
+
+	return c.nonzero || slices.Contains(c.bits, zeroBit) || c.bits.nonzero()
 }
 
 // Resolve each axis once. Ranges preserve their axis, scalar indices remove it.
@@ -236,12 +294,25 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) 
 		arrayWrites: a.arrayWrites,
 	}
 
+	if src.isBitArray() && len(shape) == 1 && shape[0] == a.shape[0] {
+		out.nonzeroRow = a.nonzeroRow
+	}
+
 	// A runtime scalar removes an axis but leaves several possible rows.
 	// Keep the original items until a cell is read or the view is copied.
 	if a.items != nil && !slices.Contains(shape, index.Unknown) {
 		if a.candidates != nil || hasRuntimeIndex(selections) {
 			out.items = a.items
-			out.candidates = composeAxes(a.candidates, a.shape, selections)
+			c := arrayCandidates{
+				shape: a.shape,
+				view:  a.view,
+			}
+			if a.candidates != nil {
+				c = *a.candidates
+			}
+
+			c.axes = composeAxes(c.axes, a.shape, selections)
+			out.candidates = &c
 		} else {
 			out.items, _ = selectArray(a.items, selections).([]any)
 		}
@@ -259,6 +330,22 @@ func composeAxes(axes []index.Selection, shape []int, selections []index.Selecti
 	ref := arrayRef{axes: slices.Clone(axes)}
 	ref.selectAxes(shape, selections)
 	return ref.axes
+}
+
+// A fixed path selects one leaf. Keep the outer slice unboxed during
+// candidate scans instead of allocating an interface for each read.
+func fixedCell(items []any, selections []index.Selection) any {
+	var cell any
+	for _, axis := range selections {
+		if items == nil {
+			return nil
+		}
+
+		cell = items[axis.Start]
+		items, _ = cell.([]any)
+	}
+
+	return cell
 }
 
 func selectArray(v any, selections []index.Selection) any {

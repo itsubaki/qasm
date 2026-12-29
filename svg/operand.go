@@ -50,8 +50,9 @@ func runtimeUnary(op string, src runtimeValue) (any, error) {
 			return !b, nil
 		}
 	case "+":
-		dst.nonzero = src.nonzero
-		dst.bits = src.bits
+		dst.knownValue = src.knownValue
+	case "-":
+		dst.nonzero = src.isNonzero()
 	case "~":
 		dst.bits = src.bits.invert()
 	}
@@ -68,8 +69,8 @@ func operand(v any) value.Operand {
 	return out
 }
 
-func operandBits(v any, width int) bits {
-	b := knownBits(v)
+func operandBits(v any, width int) knownValue {
+	b := knowledge(v)
 	t := runtimeOperand(v).scalar()
 	if t.CanBeInteger() {
 		return b.resize(t.IntegerWidth(), width, t.Kind == "int")
@@ -94,6 +95,18 @@ func runtimeBinary(op string, left, right any) (any, error) {
 		return dst, nil
 	}
 
+	if op == "==" || op == "!=" {
+		if isStatic(left) {
+			left, right = right, left
+		}
+
+		if src, ok := left.(runtimeValue); ok && src.canBeInteger() && src.isNonzero() {
+			if n, err := value.Integer(right); err == nil && n == 0 {
+				return op == "!=", nil
+			}
+		}
+	}
+
 	width := dst.typ.Width
 	if dst.scalar().ScalarBit() {
 		width = 1
@@ -106,14 +119,16 @@ func runtimeBinary(op string, left, right any) (any, error) {
 	switch op {
 	case "&", "|", "^":
 		a, b := operandBits(left, width), operandBits(right, width)
-		if a == nil && b == nil {
+		if a.bits == nil && b.bits == nil && !a.nonzero && !b.nonzero {
 			return dst, nil
 		}
 
 		dst.bits = make(bits, width)
 		for i := range dst.bits {
-			dst.bits[i] = a.at(i).binary(op, b.at(i))
+			dst.bits[i] = a.bits.at(i).binary(op, b.bits.at(i))
 		}
+
+		dst.nonzero = a.survives(op, b.bits) || b.survives(op, a.bits)
 	case "<<", ">>":
 		if !isStatic(right) {
 			return dst, nil
@@ -122,6 +137,11 @@ func runtimeBinary(op string, left, right any) (any, error) {
 		n, err := value.ShiftCount(right)
 		if err != nil {
 			return nil, err
+		}
+
+		if n == 0 {
+			dst.knownValue = knowledge(left)
+			return dst.resolveBits()
 		}
 
 		dst.bits = knownBits(left).shift(width, n, op == "<<", dst.typ.Kind == "int")
