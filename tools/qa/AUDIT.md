@@ -13,7 +13,7 @@ The original baseline is `de31a2b`. This audit covers behavior agreed upon by th
 
 | ID | Question |
 |---|---|
-| U1 | Should the public helper `value.Pow(0, 0)`, which returns 0, agree with the language expression `0**0`, which returns 1? |
+| U1 | Should the internal helper `value.Pow(0, 0)`, which returns 0, agree with the language expression `0**0`, which returns 1? |
 | U2 | Which syntax restrictions, if any, should depend on the declared version? |
 | U3 | How closely should SVG output match the executed path through dynamic branches? |
 
@@ -36,7 +36,7 @@ The evidence lives in package-level `*_test.go` files and [tools/qa](./).
 - [x] `compiler` — declarations, versions, includes, standard gates, sessions
 - [x] `ir` — structural validation, cloning, equality, invalid references
 - [x] `internal/constant` — widths, constant dependencies, casts
-- [x] `angle` and `value` — angles, numbers, built-ins, bit operations, width limits, inferred types
+- [x] `angle` and `internal/value` — angles, numbers, built-ins, bit operations, width limits, inferred types
 - [x] `internal/index` and `internal/semantic` — selections, broadcasting, array shapes, static checks
 - [x] `internal/eval` and `internal/gatecheck` — evaluation order, sizes, control counts, gate arity through callers
 - [x] `executor` — control flow, arrays, measurement, modifiers, matrices, resource limits, session rollback
@@ -47,7 +47,7 @@ The evidence lives in package-level `*_test.go` files and [tools/qa](./).
 
 ### B1 — Loss of low bits when converting a bit vector to float64 (fixed)
 
-Minimal reproduction using the public Go API in `value` follows.
+The following Go snippet reproduces the issue using `internal/value`.
 
 ```go
 bits := make([]bool, 55)
@@ -58,13 +58,13 @@ got, err := value.Number(bits)
 - Directly converting the same integer with `float64(uint64(1)<<54 + 3)` gives 18014398509481988. The previous result was 18014398509481984 with no error.
 - Rounding after each bit made it impossible to tell that the last 1 moved the value past the midpoint. The conversion now accumulates up to 64 bits using the existing integer conversion and longer inputs using `big.Int`, then rounds once. Values at or above 2^1024 still yield positive infinity. Integer storage remains bounded even with many leading zeros.
 - This affected callers of `value.Number` with large `[]bool` values and dependent numeric operations. The executor rejects direct register-to-float casts, so the audit did not establish a direct QASM cast failure.
-- Before the fix, `go test ./value -run TestNumberBitRounding -count=1` failed six cases across widths 64, 65, and 128. All passed afterward. `TestNumberWideBits` also checks 2^64, 2^1023, and 2^1024.
+- Before the fix, `go test ./internal/value -run TestNumberBitRounding -count=1` failed six cases across widths 64, 65, and 128. All passed afterward. `TestNumberWideBits` also checks 2^64, 2^1023, and 2^1024.
 
 The initial iteration closed with no unresolved B or S findings. The generator's expectation for `b[-1]` was corrected to match the register-index rule in `executor.indices`. U1–U3 remain open. The documentation for `executor.Execute` excludes complex numbers, timing types, and explicit gate durations.
 
 ### Follow-up findings from fc44bd9
 
-Inputs are in [program_test.go](program_test.go) and [value/type_test.go](../../value/type_test.go). The tests below failed before their respective fixes.
+Inputs are in [program_test.go](program_test.go) and [internal/value/type_test.go](../../internal/value/type_test.go). The tests below failed before their respective fixes.
 
 | ID | Reproduction and observation | Cause and expected behavior | Regression |
 |---|---|---|---|
@@ -72,7 +72,7 @@ Inputs are in [program_test.go](program_test.go) and [value/type_test.go](../../
 | B3 | With `a = angle[3](pi/2)`, a switch on `((2**i)*a)/a` rejected i = 1. A switch on `(2**i)*a` passed static checks even though neither outcome is integral. | Inference replaced an angle or float with an integer or float. Preserve the concrete kind and width of the non-floating outcome. The ratio can be an integer, and the product alone cannot. | `TestExecute_angleAfterPower` and `TestExecute_staticErrors` |
 | B4 | Shifting `2**f(q)` by a sized count and casting to bit[3] passed SVG validation when f returned an unsized integer. | Shifts skipped width promotion for uncertain powers. For a valid integer shift the result has width 64 here, so both consumers must report a width mismatch. | `TestExecute_staticErrors` — leftShiftAfterPower, rightShiftAfterPower |
 | B5 | Initialize a register to `"01"`, measure bit 0, and use bit 1 as a wire index. SVG lost the known 1. Equal-width signedness changes and array casts could lose it too. | Initialization discarded known bits and casts discarded partial writes. Preserve unchanged bit positions through copies and compatible casts. Invalidate only the written positions. | `TestNewLayout_bitViews` — initializedRegister, changeSignedness, signedArrayCast, bitArrayCast, measuredBit, copyBeforeMeasurement, initializedValue, disjointMutableSlice |
-| B6 | `value.BinaryType("unknown", x, x)` returned an integer type for integer operands. | Unknown operators fell through to integer promotion. Reject them consistently with `value.Binary`. The parser cannot generate this operator. | `TestBinaryType_unsupportedOperator` in `value` |
+| B6 | `value.BinaryType("unknown", x, x)` returned an integer type for integer operands. | Unknown operators fell through to integer promotion. Reject them consistently with `value.Binary`. The parser cannot generate this operator. | `TestBinaryType_unsupportedOperator` in `internal/value` |
 | B7 | Pass a bit[2] value into a function and forward `b[1:1]` as a one-bit array. SVG panicked when reading index 1 of the one-element slice. | The original index was applied to the slice twice. Read from the original register and apply the selection once. The flip must target q[1]. | `TestNewLayout_bitViews` — sliceByValue |
 
 ## Run history

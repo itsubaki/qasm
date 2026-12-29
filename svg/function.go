@@ -5,8 +5,8 @@ import (
 	"maps"
 
 	"github.com/itsubaki/qasm/internal/semantic"
+	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/value"
 )
 
 func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {

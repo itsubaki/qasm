@@ -1,7 +1,7 @@
 package svg
 
 import (
-	"github.com/itsubaki/qasm/value"
+	"github.com/itsubaki/qasm/internal/value"
 )
 
 // Normalize the types that the executor reads from classical registers.

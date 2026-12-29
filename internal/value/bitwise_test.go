@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/itsubaki/qasm/value"
+	"github.com/itsubaki/qasm/internal/value"
 )
 
 func checkBitwise(t *testing.T, name string, op func(*value.Value, *value.Value) (*value.Value, error), a, b, want any) {

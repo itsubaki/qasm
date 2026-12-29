@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/value"
 )
 
 // Indexed reads and writes to a fixed-width value use a temporary register. Nested indices select

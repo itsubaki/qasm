@@ -3,8 +3,8 @@ package semantic
 import (
 	"fmt"
 
+	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/value"
 )
 
 const MaxCallDepth = 256

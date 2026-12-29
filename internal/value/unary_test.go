@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/itsubaki/qasm/angle"
-	"github.com/itsubaki/qasm/value"
+	"github.com/itsubaki/qasm/internal/value"
 )
 
 func TestUnary(t *testing.T) {

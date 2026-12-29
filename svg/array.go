@@ -7,8 +7,8 @@ import (
 	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/internal/index"
 	"github.com/itsubaki/qasm/internal/semantic"
+	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/value"
 )
 
 // Keep the shape separate from the contents so bounds can still be

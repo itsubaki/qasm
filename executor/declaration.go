@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	"github.com/itsubaki/qasm/internal/constant"
+	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/value"
 )
 
 // Normalize nonnegative labels so signed and unsigned values compare equally.

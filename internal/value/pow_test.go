@@ -3,7 +3,7 @@ package value_test
 import (
 	"testing"
 
-	"github.com/itsubaki/qasm/value"
+	"github.com/itsubaki/qasm/internal/value"
 )
 
 func TestPow(t *testing.T) {

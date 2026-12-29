@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/itsubaki/qasm/internal/constant"
+	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/value"
 )
 
 type register struct {

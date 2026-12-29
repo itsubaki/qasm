@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/value"
 )
 
 // Numbers returns a fresh set of the predefined mathematical constants.

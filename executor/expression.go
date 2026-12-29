@@ -5,8 +5,8 @@ import (
 
 	"github.com/itsubaki/q"
 	"github.com/itsubaki/qasm/internal/eval"
+	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/value"
 )
 
 func (e *executor) operand(x ir.Expr) (any, error) {

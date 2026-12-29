@@ -5,8 +5,8 @@ import (
 	"slices"
 
 	"github.com/itsubaki/qasm/internal/index"
+	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/value"
 )
 
 // Track the original cells of a mutable argument while evaluating its

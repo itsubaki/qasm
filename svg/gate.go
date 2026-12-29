@@ -8,8 +8,8 @@ import (
 	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/internal/gatecheck"
 	"github.com/itsubaki/qasm/internal/semantic"
+	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/value"
 )
 
 // Standard controlled gates use the leading operands as controls.

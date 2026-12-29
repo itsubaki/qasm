@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/itsubaki/qasm/value"
+	"github.com/itsubaki/qasm/internal/value"
 )
 
 func ExampleBuiltin() {

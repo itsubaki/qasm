@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/itsubaki/qasm/value"
+	"github.com/itsubaki/qasm/internal/value"
 )
 
 func ExampleValue_Add() {

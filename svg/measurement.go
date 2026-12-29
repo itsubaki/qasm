@@ -6,8 +6,8 @@ import (
 	"slices"
 
 	"github.com/itsubaki/qasm/internal/index"
+	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/value"
 )
 
 func (r *resolver) measurement(qubits []ir.Qubit, clbits []ir.Clbit) error {
