@@ -281,7 +281,7 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 			return err
 		}
 
-		return r.measureInto(reg, bits)
+		return r.writeMeasurement(bits, reg)
 	}
 
 	if measuring && op.Type.Kind != "bit" {

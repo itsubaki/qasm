@@ -185,7 +185,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	// The function body is not executed. Do not reuse values that it may
 	// have changed through a mutable array or one of its slices.
 	for _, ref := range refs {
-		ref.base.invalidate(ref.axes, ref.bits)
+		ref.invalidate()
 	}
 
 	if len(qubits) > 0 {

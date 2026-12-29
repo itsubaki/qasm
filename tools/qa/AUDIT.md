@@ -88,6 +88,17 @@ The cases in [TestNewLayout_bitViews](program_test.go) check the final executor 
 
 Bitwise regression cases also cover inversion, AND, OR and XOR on partially measured vectors. AND with zero and OR with one determine an output bit even when the other input is unknown. XOR requires two known inputs.
 
+### Follow-up findings from f2ded01
+
+A mask can make a function's return value irrelevant to an index. The function still runs and can change the indexed storage. The regressions in [program_test.go](program_test.go) check both effects independently.
+
+| ID | Observation | Expected behavior | Representative cases |
+|---|---|---|---|
+| B12 | SVG read a register or word before a subscript changed it. The executor flipped q[1] while SVG drew the gate on q[0]. | Evaluate each subscript once, then read the selected cells from current storage. Keep known bits outside a mutable slice. | `TestNewLayout_bitViews` — registerIndexWrite, projectedIndexWrite, rowIndexWrite, nestedWordIndex, rangeStart, rangeStep, rangeStop, disjointIndexWrite |
+| B13 | SVG evaluated the measurement source before the destination. It could reverse two calls or measure the wrong qubit. | Capture the destination before evaluating the source. Invalidate the destination only after reading the source. Check the executor's classical result, operation order and both measurement wire IDs. | `TestNewLayout_measurementOrder` — bothIndices, captureTargetBeforeSource, sourceReadsDestination and `TestNewLayout_bitViews` — measurementSourceAfterWrite |
+
+The bit tests cover scalar masks, partially measured integers and angles, zero fill, signed right shifts and an unknown sign bit. [Array tests](../../svg/array_test.go) check that nested reversed measurements preserve untouched positions and invalidate written ones.
+
 ## Run history
 
 ### Initial iteration from de31a2b
@@ -126,6 +137,14 @@ A separate local comparison replayed 13,218 generated inputs from the review. Ac
 The local macOS run passed `make qa`, `go test -count=1 ./tools/qa` and `go test -race -count=1 ./...`. FuzzProgram and FuzzPow each ran 3,000 times. Both golangci-lint 2.12.2 and 2.15.0 reported zero issues.
 
 A separate replay covered 13,251 programs, 15,552 type conversions and 432 casts that passed the entire source register to a mutable parameter. No replay panicked. The type conversion results stayed unchanged. Before the fix, 112 of the 432 casts produced an incorrect wire. SVG now rejects all 432 because any bit of the register may change. The disjoint slice regression checks that a write confined to a different bit still allows rendering.
+
+### Follow-up from f2ded01
+
+On macOS, `make qa`, `go test -count=1 ./tools/qa` and `go test -race -count=1 ./...` passed. FuzzProgram ran 3,048 times and FuzzPow ran 3,000 times. Both golangci-lint 2.12.2 and 2.15.0 reported zero issues.
+
+The local replay included 1,044 subscript programs that passed the entire indexed storage to a mutable parameter. Before the fix SVG drew 252 incorrect targets. It now rejects all 1,044 because the selected bit may have changed. The permanent disjoint-slice case still renders. A separate 29,235 executions of earlier programs, type conversions and casts matched the previous results.
+
+The partial-bit replay used 5,966 programs with each of two deterministic measurement outcomes. For each outcome 4,387 layouts matched the executor's target and 1,579 were rejected. No accepted layout had a target mismatch. These counts apply to the local sample only.
 
 ## Replaying failures
 

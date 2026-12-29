@@ -1,10 +1,6 @@
 package svg
 
-import (
-	"slices"
-
-	"github.com/itsubaki/qasm/internal/value"
-)
+import "github.com/itsubaki/qasm/internal/value"
 
 // Normalize the types that the executor reads from classical registers.
 // Keep the encoding of scalar bits and machine-sized angles.
@@ -61,17 +57,11 @@ func inferred(t value.Type, err error) (runtimeValue, error) {
 
 func runtimeUnary(op string, src runtimeValue) (runtimeValue, error) {
 	dst, err := inferred(value.UnaryType(op, src.scalar()))
-	if err != nil || op != "~" || !dst.isBitVector() {
+	if err != nil || op != "~" {
 		return dst, err
 	}
 
-	dst.bits = slices.Clone(src.bits)
-	for i, item := range dst.bits {
-		if bit, ok := item.(value.Bit); ok {
-			dst.bits[i] = !bit
-		}
-	}
-
+	dst.bits = src.bits.invert()
 	return dst, nil
 }
 
@@ -86,8 +76,15 @@ func operand(v any) value.Operand {
 
 func runtimeBinary(op string, left, right any) (any, error) {
 	dst, err := inferred(value.BinaryType(op, operand(left), operand(right)))
-	if err != nil || !dst.isBitVector() || dst.dynamicWidth {
+	if err != nil || dst.dynamicWidth || dst.mayFloat {
 		return dst, err
+	}
+
+	width := dst.width
+	if dst.scalar().ScalarBit() {
+		width = 1
+	} else if !dst.isBitVector() && !dst.isWord() {
+		return dst, nil
 	}
 
 	switch op {
@@ -97,48 +94,42 @@ func runtimeBinary(op string, left, right any) (any, error) {
 			return dst, nil
 		}
 
-		items := make([]any, dst.width)
-		for i := range items {
-			items[i], err = binaryBit(op, a, b, i)
-			if err != nil {
-				return nil, err
-			}
+		// Do not assume bit positions survive integer promotion.
+		if a != nil && len(a) != width || b != nil && len(b) != width {
+			return dst, nil
 		}
 
-		return packBits(items), nil
+		dst.bits = make(bits, width)
+		for i := range dst.bits {
+			dst.bits[i] = a.at(i).binary(op, b.at(i))
+		}
+	case "<<", ">>":
+		if !isStatic(right) {
+			return dst, nil
+		}
+
+		n, err := value.ShiftCount(right)
+		if err != nil {
+			return nil, err
+		}
+
+		dst.bits = knownBits(left).shift(width, n, op == "<<", dst.kind == "int")
+	default:
+		return dst, nil
+	}
+
+	if dst.scalar().ScalarBit() {
+		return dst.bits[0].scalar(), nil
+	}
+
+	encoded := dst.bits.pack()
+	if dst.isBitVector() {
+		return encoded, nil
+	}
+
+	if isStatic(encoded) {
+		return value.CastOperand(encoded, dst.kind, dst.width)
 	}
 
 	return dst, nil
-}
-
-// A zero mask determines AND and a one mask determines OR, even if
-// the other bit is measured. XOR always needs both inputs.
-func binaryBit(op string, a, b []any, i int) (any, error) {
-	var x, y any
-	if a != nil {
-		x = a[i]
-	}
-
-	if b != nil {
-		y = b[i]
-	}
-
-	if op == "&" && (x == value.Bit(false) || y == value.Bit(false)) {
-		return value.Bit(false), nil
-	}
-
-	if op == "|" && (x == value.Bit(true) || y == value.Bit(true)) {
-		return value.Bit(true), nil
-	}
-
-	left, knownLeft := x.(value.Bit)
-	right, knownRight := y.(value.Bit)
-	if knownLeft && knownRight {
-		return value.Binary(op, left, right)
-	}
-
-	return runtimeValue{
-		kind:  "bit",
-		width: value.Unsized,
-	}, nil
 }

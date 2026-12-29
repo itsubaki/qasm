@@ -26,24 +26,29 @@ func (v *variable) load() any {
 	}
 
 	if src, ok := v.value.(runtimeValue); ok && src.isBitVector() && src.bits != nil {
-		return packBits(src.bits)
+		return src.bits.pack()
 	}
 
 	return v.value
 }
 
-func (v *variable) invalidate(axes []index.Selection, bits []int64) {
+func (ref arrayRef) invalidate() {
+	v := ref.base
+	if v == nil {
+		return
+	}
+
 	if src, ok := v.value.(runtimeValue); ok && src.array != nil {
-		src.array.invalidate(axes, bits)
+		src.array.invalidate(ref.axes, ref.bits)
 		return
 	}
 
 	src := runtimeOperand(v.value)
-	if bits != nil && !src.scalar().ScalarBit() {
+	if ref.bits != nil && !src.scalar().ScalarBit() {
 		src.bits = knownBits(v.value)
 	}
 
-	v.value = src.withoutBits(bits)
+	v.value = src.withoutBits(ref.bits)
 }
 
 // A forwarded bit row still points to its original register or array cell.
@@ -78,22 +83,36 @@ func (ref arrayRef) forward(v any) (any, arrayRef) {
 
 	selected := make([]int64, axis.Count)
 	for i := range selected {
-		n := axis.At(i)
-		if root.bits != nil {
-			n = root.bits[n]
-		}
-
-		selected[i] = n
+		selected[i] = axis.At(i)
 	}
 
-	root.bits = selected
+	root.selectBits(selected)
 	return row, root
+}
+
+// Compose register selections without evaluating any subscript twice.
+func (ref *arrayRef) selectBits(indices []int64) {
+	if ref.bits == nil {
+		ref.bits = indices
+		return
+	}
+
+	ref.bits = selectIndices(ref.bits, indices)
+}
+
+func selectIndices[S ~[]E, E any](src S, indices []int64) S {
+	out := make(S, len(indices))
+	for i, n := range indices {
+		out[i] = src[n]
+	}
+
+	return out
 }
 
 // Recheck a register after later arguments or cast dimensions have run.
 // Reuse the original indices so their expressions are evaluated just once.
 func (ref arrayRef) read(v any) any {
-	if ref.unknown {
+	if ref.unknown || ref.base == nil {
 		return v
 	}
 
@@ -102,26 +121,20 @@ func (ref arrayRef) read(v any) any {
 	}
 
 	reg := runtimeOperand(v)
-	if !reg.isBitVector() {
+	if !reg.isBitVector() && !reg.isWord() {
 		return v
 	}
 
-	if ref.base == nil {
-		return v
-	}
-
-	// Read from the same storage that invalidate updates.
-	if src, ok := ref.base.value.(runtimeValue); ok && src.array != nil && src.kind == "bit" {
+	// Revisit the cell, not the previously evaluated slice. Word slices
+	// are snapshots once the complete index expression has been read.
+	v = ref.base.value
+	if src, ok := v.(runtimeValue); ok && src.array != nil {
 		v = src.selectedCell(ref.axes)
-	} else if runtimeOperand(ref.base.value).isBitVector() {
-		v = ref.base.value
-	} else {
-		return v
 	}
 
 	if ref.bits != nil {
 		if bits := knownBits(v); bits != nil {
-			return selectBits(bits, ref.bits, true)
+			return bits.selectBits(ref.bits, true)
 		}
 
 		return runtimeValue{
@@ -141,7 +154,7 @@ func (r *resolver) evalReference(expr ir.Expr, ref *arrayRef) (any, bool, error)
 	}
 
 	v, err := r.eval(expr)
-	if err != nil || ref == nil {
+	if err != nil {
 		return v, false, err
 	}
 
@@ -157,18 +170,23 @@ func (r *resolver) evalReference(expr ir.Expr, ref *arrayRef) (any, bool, error)
 	return v, false, nil
 }
 
-func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, error) {
-	var ref arrayRef
-	root := expr
+func indexChain(expr ir.Expr) (ir.Expr, []*ir.IndexExpr) {
+	var chain []*ir.IndexExpr
 	for {
-		index, ok := root.(*ir.IndexExpr)
+		subscript, ok := expr.(*ir.IndexExpr)
 		if !ok {
-			break
+			slices.Reverse(chain)
+			return expr, chain
 		}
 
-		root = index.Value
+		chain = append(chain, subscript)
+		expr = subscript.Value
 	}
+}
 
+func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, error) {
+	var ref arrayRef
+	root, _ := indexChain(expr)
 	switch root := root.(type) {
 	case *ir.CastExpr:
 		if root.Type.Kind != "array" {

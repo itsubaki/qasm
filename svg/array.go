@@ -36,59 +36,6 @@ func (v runtimeValue) isBitArray() bool {
 		v.kind == "bit" && v.width == value.Unsized && !v.dynamicWidth
 }
 
-// Preserve known bits across partial writes, whether the storage is a
-// register, a sized number or an array cell. A nil slice means all unknown.
-func knownBits(v any) []any {
-	switch src := v.(type) {
-	case runtimeValue:
-		return src.bits
-	case value.Bit:
-		return []any{src}
-	case []bool:
-		return bitItems(src)
-	}
-
-	src := runtimeOperand(v)
-	if !src.isWord() {
-		return nil
-	}
-
-	encoded, err := value.Cast(v, "bit", src.width)
-	if err != nil {
-		return nil
-	}
-
-	return bitItems(encoded.([]bool))
-}
-
-// Stored bit slices are immutable snapshots. Invalidation copies them so
-// changing a register never changes a previously copied word.
-func bitItems(bits []bool) []any {
-	items := make([]any, len(bits))
-	for i, bit := range bits {
-		items[i] = value.Bit(bit)
-	}
-
-	return items
-}
-
-func (v runtimeValue) withoutBits(indices []int64) runtimeValue {
-	if indices == nil || v.bits == nil {
-		v.bits = nil
-		return v
-	}
-
-	v.bits = slices.Clone(v.bits)
-	for _, i := range indices {
-		v.bits[i] = runtimeValue{
-			kind:  "bit",
-			width: value.Unsized,
-		}
-	}
-
-	return v
-}
-
 // A register can supply a one-dimensional array of scalar bits.
 func arrayOperand(v any) any {
 	a := arrayValue{arrayWrites: &arrayWrites{}}
@@ -99,11 +46,11 @@ func arrayOperand(v any) any {
 		}
 
 		a.shape = []int{src.width}
-		a.items = src.bits
+		a.items = src.bits.items()
 	case []bool:
 		a.shape = []int{len(src)}
 
-		a.items = bitItems(src)
+		a.items = bitItems(src).items()
 	default:
 		return v
 	}
@@ -177,9 +124,15 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 	var err error
 	var ref arrayRef
 	if explicit {
-		v, _, err = r.evalReference(expr, &ref)
+		var word bool
+		v, word, err = r.evalReference(expr, &ref)
 		if err != nil {
 			return runtimeValue{}, err
+		}
+
+		// Word indexing returns a copy before cast dimensions run.
+		if word {
+			ref = arrayRef{}
 		}
 	}
 
@@ -298,43 +251,14 @@ func (src runtimeValue) bitRow(path []int) any {
 		return unknown
 	}
 
-	items := make([]any, width)
-	for i := range items {
-		items[i] = src.cell(append(path, i))
-	}
-
-	return packBits(items)
-}
-
-func packBits(items []any) any {
-	bits := make([]bool, len(items))
-	for i, item := range items {
-		bit, ok := item.(value.Bit)
-		if !ok {
-			return runtimeValue{
-				kind:  "bit",
-				width: len(items),
-				bits:  items,
-			}
+	row := make(bits, width)
+	for i := range row {
+		if b, ok := src.cell(append(path, i)).(value.Bit); ok {
+			row[i] = knownBit(bool(b))
 		}
-
-		bits[i] = bool(bit)
 	}
 
-	return bits
-}
-
-func selectBits(bits []any, indices []int64, multiple bool) any {
-	if !multiple {
-		return bits[indices[0]]
-	}
-
-	items := make([]any, len(indices))
-	for i, index := range indices {
-		items[i] = bits[index]
-	}
-
-	return packBits(items)
+	return row.pack()
 }
 
 // Resolve one cell of a snapshot, including writes made through a slice.
@@ -438,26 +362,12 @@ func (src runtimeValue) snapshotItems(path []int, rank int) []any {
 		case rank < len(shape):
 			items[i] = src.bitRow(next)
 		case rank > len(shape):
-			cell := src.cell(next)
-			if partial, ok := cell.(runtimeValue); ok && partial.bits != nil {
-				items[i] = partial.bits
-				continue
+			row := knownBits(src.cell(next))
+			if row == nil {
+				row = make(bits, src.width)
 			}
 
-			bits, known := cell.([]bool)
-			row := make([]any, src.width)
-			for j := range row {
-				if known {
-					row[j] = value.Bit(bits[j])
-				} else {
-					row[j] = runtimeValue{
-						kind:  "bit",
-						width: value.Unsized,
-					}
-				}
-			}
-
-			items[i] = row
+			items[i] = row.items()
 		default:
 			items[i] = src.cell(next)
 		}
@@ -543,31 +453,43 @@ func (element runtimeValue) arrayItems(shape []int, v any, explicit, nested bool
 }
 
 // Resolve each axis once. Ranges preserve their axis, scalar indices remove it.
-func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) (any, error) {
-	a := src.array
-	if len(exprs) > len(a.shape) {
-		return nil, fmt.Errorf("too many array indices: got=%d, rank=%d", len(exprs), len(a.shape))
+func (r *resolver) arraySelections(shape []int, exprs []ir.Expr) ([]index.Selection, []int, error) {
+	if len(exprs) > len(shape) {
+		return nil, nil, fmt.Errorf("too many array indices: got=%d, rank=%d", len(exprs), len(shape))
 	}
 
-	var shape []int
+	var remaining []int
 	var selections []index.Selection
 	for i, expr := range exprs {
-		sel, err := index.Select(expr, a.shape[i], r.indexInteger)
+		sel, err := index.Select(expr, shape[i], r.indexInteger)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		selections = append(selections, sel)
 		if sel.Step != 0 {
-			shape = append(shape, sel.Count)
+			remaining = append(remaining, sel.Count)
 		}
 	}
 
-	if ref != nil {
-		ref.selectAxes(a.shape, selections)
+	return selections, append(remaining, shape[len(exprs):]...), nil
+}
+
+func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) (any, error) {
+	a := src.array
+	selections, shape, err := r.arraySelections(a.shape, exprs)
+	if err != nil {
+		return nil, err
 	}
 
-	shape = append(shape, a.shape[len(exprs):]...)
+	ref.selectAxes(a.shape, selections)
+	if ref.base != nil && ref.base.projection != nil {
+		// A projected row is rebuilt from its register on every load.
+		src = ref.base.load().(runtimeValue)
+		a = src.array
+		selections = ref.axes
+	}
+
 	if len(shape) == 0 {
 		return src.selectedCell(selections), nil
 	}

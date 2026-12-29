@@ -103,7 +103,7 @@ type runtimeValue struct {
 	kind         string
 	width        int
 	array        *arrayValue
-	bits         []any // Individual known and runtime bits of a partially written word.
+	bits         bits // Individual known and runtime bits of a partially written word.
 	mayFloat     bool
 	dynamicWidth bool // An explicit width whose value is not yet known.
 }
@@ -247,7 +247,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			expr.Stop,
 		})
 	case *ir.IndexExpr:
-		v, _, err := r.evalIndex(expr, nil)
+		v, _, err := r.evalIndex(expr, &arrayRef{})
 		return v, err
 	}
 
@@ -292,22 +292,15 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 		return nil, false, err
 	}
 
-	if ref != nil && !word {
-		if ref.bits != nil {
-			next := make([]int64, len(indices))
-			for i, n := range indices {
-				next[i] = ref.bits[n]
-			}
-
-			ref.bits = next
-		} else {
-			ref.bits = indices
-		}
-	}
+	// An index expression can mutate the register or its containing array.
+	v = ref.read(v)
+	src = runtimeOperand(v)
+	_, dynamic = v.(runtimeValue)
+	ref.selectBits(indices)
 
 	multiple = multiple || first
 	if src.bits != nil {
-		return selectBits(src.bits, indices, multiple), word, nil
+		return src.bits.selectBits(indices, multiple), word, nil
 	}
 
 	if dynamic {
@@ -334,12 +327,7 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 		return value.Bit(bits[indices[0]]), word, nil
 	}
 
-	result := make([]bool, len(indices))
-	for i, index := range indices {
-		result[i] = bits[index]
-	}
-
-	return result, word, nil
+	return selectIndices(bits, indices), word, nil
 }
 
 func (v runtimeValue) isWord() bool {

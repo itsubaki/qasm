@@ -18,6 +18,18 @@ func TestNewLayout_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name:   "unmeasuredColumnAfterReverse",
+			decl:   `qubit[2] q; array[bit,2,3] a={{0,0,0},{1,0,1}};`,
+			call:   `a[1:-1:0,2:-1:0][0,0:1]=measure q; x q[int(a[1,0])];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {1}},
+		},
+		{
+			name:   "unmeasuredBitAfterReverse",
+			decl:   `qubit[2] q; array[bit[2],2] a={"01","10"};`,
+			call:   `a[1:-1:0][0][1:-1:0][0]=measure q[0]; x q[int(a[1][0])];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
 			name: "temporaryRowCopy",
 			decl: `def setbit(mutable array[bit,2] a,qubit c){a[1]=1;}
 				qubit[2] q; array[bit[2],1] a={"00"};`,
@@ -486,6 +498,12 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "measuredColumnAfterReverse",
+			text: `qubit[2] q; array[bit,2,3] a={{0,0,0},{1,0,1}};
+				a[1:-1:0,2:-1:0][0,0:1]=measure q; x q[int(a[1,2])];`,
+			want: "static number",
+		},
 		{
 			name: "castForwardedRegister",
 			text: `def setbit(mutable array[bit,2] a,qubit c)->int{a[1]=1;return 2;}

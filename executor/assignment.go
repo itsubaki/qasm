@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
 )
@@ -89,11 +90,27 @@ func (e *executor) reference(expr ir.Expr, dst *wordView, write bool) (*binding,
 	}
 }
 
+type assignmentTarget struct {
+	target   *binding
+	view     wordView
+	typ      ir.Type
+	bitArray bool
+	operator string
+	left     any
+}
+
 func (e *executor) assignment(op *ir.Assignment) error {
+	_, measuring := op.Value.(*ir.MeasureExpr)
+	return eval.Assign(op.Target, op.Value, func(expr ir.Expr) (*assignmentTarget, error) {
+		return e.assignmentTarget(expr, op.Operator, measuring)
+	}, e.assignmentValue, e.writeAssignment)
+}
+
+func (e *executor) assignmentTarget(expr ir.Expr, operator string, measuring bool) (*assignmentTarget, error) {
 	var dst wordView
-	target, err := e.reference(op.Target, &dst, true)
+	target, err := e.reference(expr, &dst, true)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	a, ok := target.value.(*array)
@@ -118,11 +135,11 @@ func (e *executor) assignment(op *ir.Assignment) error {
 		seen := make(map[*bool]int, len(reg.clbits))
 		for i, bit := range reg.clbits {
 			if first, ok := seen[bit]; ok {
-				if _, measuring := op.Value.(*ir.MeasureExpr); measuring {
-					return fmt.Errorf("duplicate measurement target at positions %d and %d", first, i)
+				if measuring {
+					return nil, fmt.Errorf("duplicate measurement target at positions %d and %d", first, i)
 				}
 
-				return fmt.Errorf("duplicate assignment target at positions %d and %d", first, i)
+				return nil, fmt.Errorf("duplicate assignment target at positions %d and %d", first, i)
 			}
 
 			seen[bit] = i
@@ -130,59 +147,69 @@ func (e *executor) assignment(op *ir.Assignment) error {
 	}
 
 	var left any
-	if op.Operator != "=" {
+	if operator != "=" {
 		if dst.word != nil {
 			if err := dst.refresh(); err != nil {
-				return err
+				return nil, err
 			}
 		}
 
 		left = read(target.value)
 	}
 
-	if _, measuring := op.Value.(*ir.MeasureExpr); measuring {
-		switch op.Operator {
+	if measuring {
+		switch operator {
 		case "=", "&=", "|=", "^=":
 		default:
-			return fmt.Errorf("unsupported measurement assignment %s", op.Operator)
+			return nil, fmt.Errorf("unsupported measurement assignment %s", operator)
 		}
 	}
 
-	val, err := e.destinationValue(op.Value, typ)
+	return &assignmentTarget{
+		target:   target,
+		view:     dst,
+		typ:      typ,
+		bitArray: bitArray,
+		operator: operator,
+		left:     left,
+	}, nil
+}
+
+func (e *executor) assignmentValue(expr ir.Expr, dst *assignmentTarget) (any, error) {
+	val, err := e.destinationValue(expr, dst.typ)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	if op.Operator != "=" {
-		updated, err := value.Binary(strings.TrimSuffix(op.Operator, "="), left, read(val))
-		if err != nil {
-			return err
-		}
-
-		val = updated
+	if dst.operator != "=" {
+		return value.Binary(strings.TrimSuffix(dst.operator, "="), dst.left, read(val))
 	}
 
-	if bitArray {
+	return val, nil
+}
+
+func (e *executor) writeAssignment(dst *assignmentTarget, val any) error {
+	if dst.bitArray {
 		val = read(val)
 		if _, ok := val.([]bool); !ok {
 			return fmt.Errorf("expected array, got %T", val)
 		}
 	}
 
-	if dst.word == nil {
-		return e.store(target, val)
+	if dst.view.word == nil {
+		return e.store(dst.target, val)
 	}
 
 	// Preserve updates to unselected bits made while evaluating the RHS.
-	if err := dst.refresh(); err != nil {
+	if err := dst.view.refresh(); err != nil {
 		return err
 	}
 
-	if err := e.store(target, val); err != nil {
+	if err := e.store(dst.target, val); err != nil {
 		return err
 	}
 
-	return e.store(dst.word, dst.bits)
+	return e.store(dst.view.word, dst.view.bits)
 }
 
 func (e *executor) store(target *binding, val any) error {

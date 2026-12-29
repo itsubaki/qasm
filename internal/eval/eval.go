@@ -48,3 +48,24 @@ func Size(n int64) (int, error) {
 
 	return int(n), nil
 }
+
+// Assign captures the destination once, evaluates the source while the
+// destination is still readable, then commits the write.
+func Assign[T, V any](
+	target, source ir.Expr,
+	resolve func(ir.Expr) (T, error),
+	read func(ir.Expr, T) (V, error),
+	write func(T, V) error,
+) error {
+	dst, err := resolve(target)
+	if err != nil {
+		return err
+	}
+
+	v, err := read(source, dst)
+	if err != nil {
+		return err
+	}
+
+	return write(dst, v)
+}

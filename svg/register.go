@@ -43,22 +43,14 @@ func (r *resolver) operand(expr ir.Expr) (register, error) {
 			return register{}, err
 		}
 
-		var qubits []ir.Qubit
-		var clbits []ir.Clbit
-		for _, i := range indices {
-			if reg.qubits != nil {
-				qubits = append(qubits, reg.qubits[i])
-				continue
-			}
-
-			clbits = append(clbits, reg.clbits[i])
+		reg.array = array
+		if reg.qubits != nil {
+			reg.qubits = selectIndices(reg.qubits, indices)
+		} else {
+			reg.clbits = selectIndices(reg.clbits, indices)
 		}
 
-		return register{
-			qubits: qubits,
-			clbits: clbits,
-			array:  array,
-		}, nil
+		return reg, nil
 	case *ir.ConcatExpr:
 		var qubits []ir.Qubit
 		seen := make(map[ir.Qubit]bool)
