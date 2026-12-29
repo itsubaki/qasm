@@ -1,0 +1,294 @@
+package svg
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/itsubaki/qasm/index"
+	"github.com/itsubaki/qasm/ir"
+	"github.com/itsubaki/qasm/value"
+)
+
+// Track the original cells of a mutable argument while evaluating its
+// indices once. A nil axis or bit selection denotes the entire variable.
+type arrayRef struct {
+	base    *variable
+	axes    []index.Selection
+	bits    []int64
+	source  runtimeValue
+	unknown bool // A runtime slice can change any bit within the original view.
+}
+
+// A bit row passed as array[bit, n] is a view. Later parameter sizes can
+// call functions that mutate the same storage through another parameter.
+func (v *variable) load() any {
+	if v.projection != nil {
+		return arrayOperand(v.projection.read(v.value))
+	}
+
+	if src, ok := v.value.(runtimeValue); ok && src.isBitVector() && src.bits != nil {
+		return packBits(src.bits)
+	}
+
+	return v.value
+}
+
+func (v *variable) invalidate(axes []index.Selection, bits []int64) {
+	if src, ok := v.value.(runtimeValue); ok && src.array != nil {
+		src.array.invalidate(axes, bits)
+		return
+	}
+
+	if src := runtimeOperand(v.value); src.isBitVector() {
+		if known, ok := v.value.([]bool); ok {
+			src.bits = bitItems(known)
+		}
+
+		v.value = src.withoutBits(bits)
+	}
+}
+
+// A forwarded bit row still points to its original register or array cell.
+// Compose slices once at argument evaluation, keeping reads and writes on
+// the same storage even across several nested calls.
+func (ref arrayRef) forward(v any) (any, arrayRef) {
+	if ref.base == nil || ref.base.projection == nil {
+		return v, ref
+	}
+
+	src, ok := v.(runtimeValue)
+	if !ok || !src.isBitArray() {
+		return v, ref
+	}
+
+	root := *ref.base.projection
+	if len(ref.axes) == 0 {
+		return ref.base.value, root
+	}
+
+	axis := ref.axes[0]
+	row := runtimeValue{
+		kind:         "bit",
+		width:        axis.Count,
+		dynamicWidth: axis.Count == index.Unknown,
+	}
+
+	if axis.Count == index.Unknown {
+		root.unknown = true
+		return row, root
+	}
+
+	selected := make([]int64, axis.Count)
+	for i := range selected {
+		n := axis.At(i)
+		if root.bits != nil {
+			n = root.bits[n]
+		}
+
+		selected[i] = n
+	}
+
+	root.bits = selected
+	return row, root
+}
+
+// Recheck a register after later arguments or cast dimensions have run.
+// Reuse the original indices so their expressions are evaluated just once.
+func (ref arrayRef) read(v any) any {
+	if ref.unknown {
+		return v
+	}
+
+	if src, ok := v.(runtimeValue); ok && src.array != nil {
+		return v
+	}
+
+	reg := runtimeOperand(v)
+	if !reg.isBitVector() {
+		return v
+	}
+
+	if ref.source.array != nil {
+		v = ref.source.selectedCell(ref.axes)
+	} else if ref.base != nil && runtimeOperand(ref.base.value).isBitVector() {
+		// Indices refer to the original register, not the evaluated slice.
+		v = ref.base.value
+	} else {
+		return v
+	}
+
+	if ref.bits != nil {
+		switch src := v.(type) {
+		case runtimeValue:
+			if src.bits == nil {
+				return runtimeValue{
+					kind:  "bit",
+					width: reg.width,
+				}
+			}
+
+			return selectBits(src.bits, ref.bits, true)
+		case []bool:
+			bits := make([]bool, len(ref.bits))
+			for i, n := range ref.bits {
+				bits[i] = src[n]
+			}
+
+			return bits
+		}
+	}
+
+	return v
+}
+
+func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, error) {
+	var ref arrayRef
+	root := expr
+	for {
+		index, ok := root.(*ir.IndexExpr)
+		if !ok {
+			break
+		}
+
+		root = index.Value
+	}
+
+	switch root := root.(type) {
+	case *ir.CastExpr:
+		if root.Type.Kind != "array" {
+			return nil, ref, fmt.Errorf("requires an array reference")
+		}
+
+		ref.base = &variable{}
+	case *ir.Identifier:
+		ref.base, _ = r.values[root.Name].(*variable)
+		if !readonly && (ref.base == nil || ref.base.readOnly) {
+			return nil, ref, fmt.Errorf("cannot pass a readonly array to a mutable parameter")
+		}
+	default:
+		return nil, ref, fmt.Errorf("requires an array reference")
+	}
+
+	var v any
+	var err error
+	if indexed, ok := expr.(*ir.IndexExpr); ok {
+		var word bool
+		v, word, err = r.evalIndex(indexed, &ref)
+		if err == nil && word {
+			return nil, ref, fmt.Errorf("word slices are not array references")
+		}
+	} else {
+		v, err = r.eval(expr)
+	}
+
+	if err != nil {
+		return nil, ref, err
+	}
+
+	v, ref = ref.forward(v)
+	return v, ref, nil
+}
+
+// Discard only cells that may have changed. Tracking ranges keeps a large
+// default-initialized array sparse and preserves known values outside a slice.
+func (a *arrayValue) invalidate(axes []index.Selection, bits []int64) {
+	if len(axes) == 0 && a.view == nil {
+		a.items = nil
+		a.zero = false
+		a.writes = []arrayWrite{{}}
+		return
+	}
+
+	if a.view != nil {
+		view := arrayRef{axes: slices.Clone(a.view)}
+		view.selectAxes(a.shape, axes)
+		axes = view.axes
+	}
+
+	a.writes = append(a.writes, arrayWrite{
+		axes: axes,
+		bits: bits,
+	})
+}
+
+// Scalar subscripts fix an axis. Later subscripts operate on the remaining axes.
+func (ref *arrayRef) selectAxes(shape []int, selections []index.Selection) {
+	if ref.axes == nil {
+		for _, n := range shape {
+			ref.axes = append(ref.axes, index.Selection{
+				Count: n,
+				Step:  1,
+			})
+		}
+	}
+
+	var i int
+	for j, axis := range ref.axes {
+		if i == len(selections) {
+			break
+		}
+
+		if axis.Step == 0 {
+			continue
+		}
+
+		sel := selections[i]
+		i++
+		sel.Start = axis.Start + axis.Step*sel.Start
+		sel.Step *= axis.Step
+		if axis.Count < 0 {
+			sel.Count = value.Unsized
+		}
+
+		ref.axes[j] = sel
+	}
+}
+
+func (ref arrayRef) empty() bool {
+	return slices.ContainsFunc(ref.axes, func(axis index.Selection) bool { return axis.Count == 0 })
+}
+
+func (ref arrayRef) overlaps(previous []arrayRef) bool {
+	if ref.empty() {
+		return false
+	}
+
+	bits := make(map[int64]bool)
+	for _, bit := range ref.bits {
+		if bits[bit] {
+			return true
+		}
+
+		bits[bit] = true
+	}
+
+	for _, other := range previous {
+		if ref.base != other.base || other.empty() {
+			continue
+		}
+
+		if len(ref.axes) == 0 || len(other.axes) == 0 || ref.intersects(other) {
+			if ref.bits == nil || other.bits == nil {
+				return true
+			}
+
+			for _, bit := range other.bits {
+				if bits[bit] {
+					return true
+				}
+			}
+		}
+	}
+
+	return false
+}
+
+func (ref arrayRef) intersects(other arrayRef) bool {
+	for i, axis := range ref.axes {
+		if !axis.Intersects(other.axes[i]) {
+			return false
+		}
+	}
+
+	return true
+}

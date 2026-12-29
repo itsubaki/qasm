@@ -61,7 +61,14 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 				return nil, fmt.Errorf("array parameter %q: %w", param.Name, err)
 			}
 
-			args[i].ref = &ref
+			// Native arrays already share their write history. Only bit rows
+			// need a projection back to the register or cell they came from.
+			if src, ok := args[i].value.(runtimeValue); (!ok || src.array == nil) && ref.base != nil {
+				args[i].ref = &ref
+			} else {
+				args[i].value = arrayOperand(args[i].value)
+			}
+
 			if !param.Type.ReadOnly {
 				if ref.overlaps(refs) {
 					return nil, fmt.Errorf("overlapping mutable array argument %q", param.Name)

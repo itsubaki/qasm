@@ -152,7 +152,12 @@ func NewLayout(circuit *ir.Circuit) (*Layout, error) {
 	}
 
 	r := newResolver(circuit)
-	if err := semantic.Check(staticScope{r, make(map[string]semantic.Symbol)}, circuit.Ops); err != nil {
+	scope := staticScope{
+		resolver: r,
+		symbols:  make(map[string]semantic.Symbol),
+	}
+
+	if err := semantic.Check(scope, circuit.Ops); err != nil {
 		return nil, err
 	}
 

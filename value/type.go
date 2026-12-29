@@ -8,9 +8,12 @@ type Type struct {
 	Kind         string
 	Width        int
 	DynamicWidth bool
+	// A negative exponent can produce a float. Kind and Width describe
+	// the other possible result, including angle after multiplication.
+	MayFloat bool
 }
 
-// Numeric denotes an integer or a float. Width describes its integer branch.
+// Deprecated: use Type with the integer kind and MayFloat set.
 const Numeric = "number"
 
 // Operand optionally supplies a known constant for value-dependent rules.
@@ -31,33 +34,46 @@ func (t Type) BitVector() bool {
 	return t.Kind == "bit" && !t.ScalarBit()
 }
 
-func numericBranches(infer func(Type) (Type, error), n Type) (Type, error) {
-	n.Kind = "int"
-	integer, ierr := infer(n)
-	floating, ferr := infer(Type{
+// infer evaluates each possible operand type separately. Float arithmetic
+// can add a floating result or fail, but cannot change the other branch.
+func (t Type) infer(apply func(Type) (Type, error)) (Type, error) {
+	if t.Kind == Numeric {
+		t.Kind = "int"
+		t.MayFloat = true
+	}
+
+	if !t.MayFloat {
+		return apply(t)
+	}
+
+	t.MayFloat = false
+	primary, err := apply(t)
+	floating, floatErr := apply(Type{
 		Kind:  "float",
 		Width: Unsized,
 	})
-	if ierr != nil {
-		if ferr != nil {
-			return Type{}, ierr
+	if err != nil {
+		if floatErr != nil {
+			return Type{}, err
 		}
 
 		return floating, nil
 	}
 
-	if ferr != nil || integer == floating {
-		return integer, nil
+	if floatErr == nil && floating.Kind == "float" && primary.Kind != "float" {
+		primary.MayFloat = true
 	}
 
-	return Type{
-		Kind:         Numeric,
-		Width:        integer.Width,
-		DynamicWidth: integer.DynamicWidth,
-	}, nil
+	return primary, nil
 }
 
 func UnaryType(op string, src Type) (Type, error) {
+	return src.infer(func(t Type) (Type, error) {
+		return unaryType(op, t)
+	})
+}
+
+func unaryType(op string, src Type) (Type, error) {
 	if src.Kind == "array" {
 		return Type{}, fmt.Errorf("unexpected array operand for %s", op)
 	}
@@ -83,8 +99,14 @@ func UnaryType(op string, src Type) (Type, error) {
 
 // Infer only properties that do not depend on the unknown operand values.
 func BinaryType(op string, lhs, rhs Operand) (Type, error) {
-	a, b := lhs.Type, rhs.Type
-	left, right := lhs.Constant, rhs.Constant
+	return lhs.Type.infer(func(a Type) (Type, error) {
+		return rhs.Type.infer(func(b Type) (Type, error) {
+			return binaryType(op, a, b, lhs.Constant, rhs.Constant)
+		})
+	})
+}
+
+func binaryType(op string, a, b Type, left, right any) (Type, error) {
 	if a.Kind == "array" || b.Kind == "array" {
 		return Type{}, fmt.Errorf("unexpected array operand for %s", op)
 	}
@@ -102,11 +124,6 @@ func BinaryType(op string, lhs, rhs Operand) (Type, error) {
 
 	floating := Type{
 		Kind:  "float",
-		Width: Unsized,
-	}
-
-	unknown := Type{
-		Kind:  Numeric,
 		Width: Unsized,
 	}
 
@@ -142,21 +159,11 @@ func BinaryType(op string, lhs, rhs Operand) (Type, error) {
 			return Type{}, fmt.Errorf("unexpected shift operand: %s", a.Kind)
 		}
 
-		if a.CanBeInteger() && a.Kind != Numeric && !a.DynamicWidth && a.Width == Unsized && b.Width > 0 {
+		if a.CanBeInteger() && !a.DynamicWidth && a.Width == Unsized && b.Width > 0 {
 			a.Width = 64
 		}
 
 		return a, nil
-	}
-
-	// Preserve the integer branch through subsequent operations. A negative
-	// exponent may instead yield a float. Only viable branches participate.
-	if a.Kind == Numeric || b.Kind == Numeric {
-		if b.Kind == Numeric && a.Kind != Numeric {
-			return numericBranches(func(t Type) (Type, error) { return BinaryType(op, lhs, Operand{Type: t}) }, b)
-		}
-
-		return numericBranches(func(t Type) (Type, error) { return BinaryType(op, Operand{Type: t}, rhs) }, a)
 	}
 
 	switch op {
@@ -239,7 +246,8 @@ func BinaryType(op string, lhs, rhs Operand) (Type, error) {
 		}
 
 		if right == nil && b.Kind != "uint" {
-			unknown.Width = integerResult(a, b).Width
+			unknown := integerResult(a, b)
+			unknown.MayFloat = true
 			return unknown, nil
 		}
 
@@ -295,6 +303,10 @@ func BinaryType(op string, lhs, rhs Operand) (Type, error) {
 		if !a.CanBeInteger() || !b.CanBeInteger() {
 			return floating, nil
 		}
+	case "%":
+		// Remainder is defined only for integers.
+	default:
+		return Type{}, fmt.Errorf("unsupported binary operator %q", op)
 	}
 
 	if !a.CanBeInteger() || !b.CanBeInteger() {
@@ -332,10 +344,36 @@ func integerResult(a, b Type) Type {
 	return a
 }
 
+// PreservesBits reports whether a valid cast leaves all encoded bits
+// in the same positions. Converting a number to an angle changes its scale.
+func (t Type) PreservesBits(dst Type) bool {
+	if t.Width != dst.Width || t.DynamicWidth || dst.DynamicWidth || t.MayFloat {
+		return false
+	}
+
+	if t.Kind == dst.Kind || t.CanBeInteger() && dst.CanBeInteger() {
+		return true
+	}
+
+	return t.BitVector() && (dst.CanBeInteger() || dst.Kind == "angle") ||
+		dst.BitVector() && (t.CanBeInteger() || t.Kind == "angle")
+}
+
 // CheckCast checks the shape of a conversion before runtime values are known.
 func CheckCast(src, dst Type) error {
+	_, err := src.infer(func(t Type) (Type, error) {
+		return dst, checkCast(t, dst)
+	})
+	return err
+}
+
+func checkCast(src, dst Type) error {
 	if src.Kind == "angle" && (dst.Kind == "int" || dst.Kind == "uint") {
 		return fmt.Errorf("cannot convert angle to %s", dst.Kind)
+	}
+
+	if dst.ScalarBit() && src.Kind == "float" {
+		return fmt.Errorf("cannot convert float to bit")
 	}
 
 	if dst.Kind == "bit" && src.Kind == "float" {
@@ -381,6 +419,14 @@ func CheckCast(src, dst Type) error {
 	case dst.BitVector() && src.Kind == "bool" && width != 1:
 		return fmt.Errorf("bool to bit requires width 1")
 	case src.Width != Unsized && width != Unsized && src.Width != width:
+		if dst.Kind == "bit" && src.Kind == "bit" {
+			return fmt.Errorf("bit array size mismatch: got=%d, want=%d", src.Width, width)
+		}
+
+		if src.Kind == "bit" && dst.CanBeInteger() {
+			return fmt.Errorf("bit to integer width mismatch: got=%d, want=%d", src.Width, width)
+		}
+
 		if dst.Kind == "bit" || src.Kind == "bit" && dst.Kind != "float" {
 			return fmt.Errorf("%s to %s width mismatch: got=%d, want=%d", src.Kind, dst.Kind, src.Width, width)
 		}

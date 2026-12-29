@@ -8,6 +8,7 @@ import (
 	"github.com/itsubaki/q"
 	"github.com/itsubaki/q/math/matrix"
 	"github.com/itsubaki/q/math/vector"
+	"github.com/itsubaki/qasm/internal/gatecheck"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/semantic"
 )
@@ -69,12 +70,12 @@ func (e *executor) gateCall(op *ir.GateCall) error {
 			return err
 		}
 
-		if n < 1 || n > int64(len(op.Operands)-count) {
-			return fmt.Errorf("invalid control count %d", n)
+		mods[i].Count, err = gatecheck.Control(n, len(op.Operands)-count)
+		if err != nil {
+			return err
 		}
 
-		mods[i].Count = int(n)
-		count += int(n)
+		count += mods[i].Count
 	}
 
 	registers := make([]register, len(op.Operands))
@@ -112,10 +113,6 @@ func (e *executor) gateCall(op *ir.GateCall) error {
 			seen[qubits[j]] = true
 		}
 
-		if count > len(qubits) {
-			return fmt.Errorf("not enough control operands")
-		}
-
 		plan, err := e.namedGate(op.Name, params, qubits[count:])
 		if err != nil {
 			return err
@@ -145,8 +142,12 @@ func (e *executor) namedGate(name string, params []float64, targets []q.Qubit) (
 		return nil, fmt.Errorf("%q is not a gate", name)
 	}
 
-	if len(params) != len(def.gate.Params) || len(targets) != len(def.gate.Qubits) {
-		return nil, fmt.Errorf("%s: gate parameter or qubit count mismatch", name)
+	if err := gatecheck.Parameters(name, len(params), len(def.gate.Params)); err != nil {
+		return nil, err
+	}
+
+	if err := gatecheck.Operands(name, len(targets), len(def.gate.Qubits), 0); err != nil {
+		return nil, err
 	}
 
 	if e.calls >= semantic.MaxCallDepth {

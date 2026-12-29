@@ -9,6 +9,7 @@ import (
 	"github.com/itsubaki/q"
 	"github.com/itsubaki/q/math/matrix"
 	"github.com/itsubaki/q/quantum/gate"
+	"github.com/itsubaki/qasm/internal/gatecheck"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -114,8 +115,12 @@ func primitive(name string, params []float64, targets []q.Qubit) (*unitary, erro
 		return nil, fmt.Errorf("unknown primitive gate %q", name)
 	}
 
-	if len(params) != sig.Parameters || len(targets) != sig.Targets {
-		return nil, fmt.Errorf("%s: got %d parameters and %d qubits, want %d and %d", name, len(params), len(targets), sig.Parameters, sig.Targets)
+	if err := gatecheck.Parameters(name, len(params), sig.Parameters); err != nil {
+		return nil, err
+	}
+
+	if err := gatecheck.Operands(name, len(targets), sig.Targets, 0); err != nil {
+		return nil, err
 	}
 
 	for _, param := range params {

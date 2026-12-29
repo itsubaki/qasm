@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/itsubaki/qasm/constant"
+	"github.com/itsubaki/qasm/internal/gatecheck"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/semantic"
 	"github.com/itsubaki/qasm/value"
@@ -212,11 +213,11 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 				return err
 			}
 
-			if count < 1 || count > int64(len(op.Operands)) {
-				return fmt.Errorf("invalid control count %d", count)
+			mod.Count, err = gatecheck.Control(count, len(op.Operands)-controlCount)
+			if err != nil {
+				return err
 			}
 
-			mod.Count = int(count)
 			controlCount += mod.Count
 		case ir.Pow:
 			power, err := r.number(modifier.Argument)
@@ -258,12 +259,12 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 		return fmt.Errorf("undefined gate %q", op.Name)
 	}
 
-	if len(op.Params) != info.parameters {
-		return fmt.Errorf("%s expects %d parameters, got %d", op.Name, info.parameters, len(op.Params))
+	if err := gatecheck.Parameters(op.Name, len(op.Params), info.parameters); err != nil {
+		return err
 	}
 
-	if len(operands) != info.arity+controlCount {
-		return fmt.Errorf("%s expects %d operands, got %d", op.Name, info.arity+controlCount, len(operands))
+	if err := gatecheck.Operands(op.Name, len(operands), info.arity, controlCount); err != nil {
+		return err
 	}
 
 	name := op.Name
@@ -321,8 +322,8 @@ func checkResolvedGate(op *ir.Gate) error {
 		return nil
 	}
 
-	if len(op.Params) != params {
-		return fmt.Errorf("%s expects %d parameters, got %d", op.Name, params, len(op.Params))
+	if err := gatecheck.Parameters(op.Name, len(op.Params), params); err != nil {
+		return err
 	}
 
 	operands, err := op.Targets()
@@ -330,11 +331,7 @@ func checkResolvedGate(op *ir.Gate) error {
 		return err
 	}
 
-	if len(operands) != targets {
-		return fmt.Errorf("%s expects %d operands, got %d", op.Name, targets, len(operands))
-	}
-
-	return nil
+	return gatecheck.Operands(op.Name, len(operands), targets, 0)
 }
 
 func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {

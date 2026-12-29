@@ -16,7 +16,10 @@ func (s staticScope) Child() semantic.Scope {
 	r := *s.resolver
 	r.values = maps.Clone(r.values)
 	r.registers = maps.Clone(r.registers)
-	return staticScope{&r, maps.Clone(s.symbols)}
+	return staticScope{
+		resolver: &r,
+		symbols:  maps.Clone(s.symbols),
+	}
 }
 
 func (s staticScope) Lookup(name string) (semantic.Symbol, bool) {
@@ -46,10 +49,5 @@ func (s staticScope) Declare(d *ir.Declaration) error {
 }
 
 func (s staticScope) Eval(x ir.Expr) (any, error) {
-	v, err := s.eval(x)
-	return readBits(v), err
-}
-
-func (s staticScope) Size(x ir.Expr) (int, error) {
-	return s.arraySize(x)
+	return s.readOperand(x)
 }

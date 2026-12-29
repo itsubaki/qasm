@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/itsubaki/qasm/gen/parser"
+	"github.com/itsubaki/qasm/internal/gatecheck"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -24,8 +25,8 @@ func (c *compiler) gateCall(ctx *parser.GateCallStatementContext) (ir.Op, error)
 		return nil, err
 	}
 
-	if len(params) != sym.params {
-		return nil, fmt.Errorf("%s expects %d parameters, got %d", name, sym.params, len(params))
+	if err := gatecheck.Parameters(name, len(params), sym.params); err != nil {
+		return nil, err
 	}
 
 	operands, err := c.operands(ctx.GateOperandList())
@@ -33,7 +34,7 @@ func (c *compiler) gateCall(ctx *parser.GateCallStatementContext) (ir.Op, error)
 		return nil, err
 	}
 
-	controls, known := int64(0), true
+	controls, known := 0, true
 	var modifiers []ir.GateModifier
 	for _, modifier := range ctx.AllGateModifier() {
 		switch {
@@ -64,8 +65,9 @@ func (c *compiler) gateCall(ctx *parser.GateCallStatementContext) (ir.Op, error)
 			}
 
 			if literal, ok := arg.(*ir.Literal); ok {
-				count, ok := literal.Value.(int64)
-				if !ok || count < 1 || count > int64(len(operands))-controls {
+				n, _ := literal.Value.(int64)
+				count, err := gatecheck.Control(n, len(operands)-controls)
+				if err != nil {
 					return nil, fmt.Errorf("invalid control count for %q", name)
 				}
 
@@ -87,8 +89,10 @@ func (c *compiler) gateCall(ctx *parser.GateCallStatementContext) (ir.Op, error)
 		}
 	}
 
-	if known && int64(len(operands)) != int64(sym.qubits)+controls {
-		return nil, fmt.Errorf("%s expects %d operands, got %d", name, int64(sym.qubits)+controls, len(operands))
+	if known {
+		if err := gatecheck.Operands(name, len(operands), sym.qubits, controls); err != nil {
+			return nil, err
+		}
 	}
 
 	var duration ir.Expr

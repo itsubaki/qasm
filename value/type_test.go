@@ -1,0 +1,95 @@
+package value_test
+
+import (
+	"testing"
+
+	"github.com/itsubaki/qasm/value"
+)
+
+func TestBinaryType(t *testing.T) {
+	integer := value.Type{
+		Kind:  "int",
+		Width: value.Unsized,
+	}
+	angle := value.Type{
+		Kind:  "angle",
+		Width: 3,
+	}
+	power := value.Type{
+		Kind:     "int",
+		Width:    value.Unsized,
+		MayFloat: true,
+	}
+	product := value.Type{
+		Kind:     "angle",
+		Width:    3,
+		MayFloat: true,
+	}
+
+	cases := []struct {
+		name string
+		op   string
+		lhs  value.Type
+		rhs  value.Type
+		want value.Type
+	}{
+		{
+			name: "signedExponent",
+			op:   "**",
+			lhs:  integer,
+			rhs:  integer,
+			want: power,
+		},
+		{
+			name: "angleOrFloat",
+			op:   "*",
+			lhs:  power,
+			rhs:  angle,
+			want: product,
+		},
+		{
+			name: "quotientOrFloat",
+			op:   "/",
+			lhs:  product,
+			rhs:  angle,
+			want: value.Type{
+				Kind:     "uint",
+				Width:    3,
+				MayFloat: true,
+			},
+		},
+		{
+			name: "shiftRequiresInteger",
+			op:   "<<",
+			lhs:  power,
+			rhs: value.Type{
+				Kind:  "uint",
+				Width: 2,
+			},
+			want: value.Type{
+				Kind:  "int",
+				Width: 64,
+			},
+		},
+	}
+
+	for _, c := range cases {
+		got, err := value.BinaryType(c.op, value.Operand{Type: c.lhs}, value.Operand{Type: c.rhs})
+		if err != nil || got != c.want {
+			t.Errorf("%s: BinaryType(%q, %+v, %+v)=(%+v, %v), want %+v", c.name, c.op, c.lhs, c.rhs, got, err, c.want)
+		}
+	}
+}
+
+func TestBinaryType_unsupportedOperator(t *testing.T) {
+	operand := value.Operand{
+		Type: value.Type{
+			Kind:  "int",
+			Width: value.Unsized,
+		},
+	}
+
+	if got, err := value.BinaryType("unknown", operand, operand); err == nil {
+		t.Errorf("BinaryType(unknown, int, int)=%v, want error", got)
+	}
+}

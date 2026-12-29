@@ -355,11 +355,16 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 				width = int(size)
 			}
 
+			bits := runtimeOperand(initial).bits
+			if known, ok := initial.([]bool); ok && op.Value != nil && !measuring && !op.Input {
+				bits = bitItems(known)
+			}
+
 			r.values[op.Name] = &variable{
 				value: runtimeValue{
 					kind:  "bit",
 					width: width,
-					bits:  runtimeOperand(initial).bits,
+					bits:  bits,
 				},
 				readOnly: op.Input,
 			}

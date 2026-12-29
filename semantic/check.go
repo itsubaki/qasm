@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/itsubaki/qasm/constant"
+	"github.com/itsubaki/qasm/internal/eval"
+	"github.com/itsubaki/qasm/internal/gatecheck"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/value"
 )
@@ -24,7 +26,6 @@ type Scope interface {
 	Bind(string, Symbol)
 	Declare(*ir.Declaration) error
 	Eval(ir.Expr) (any, error)
-	Size(ir.Expr) (int, error)
 }
 
 type checker struct{ Scope }
@@ -46,12 +47,26 @@ func Check(scope Scope, ops []ir.Op) error {
 	return checker{scope.Child()}.checkBlock(ops)
 }
 
+func (e checker) size(x ir.Expr) (int, error) {
+	v, err := e.Eval(x)
+	if err != nil {
+		return 0, err
+	}
+
+	n, err := value.Integer(v)
+	if err != nil {
+		return 0, err
+	}
+
+	return eval.Size(n)
+}
+
 func (e checker) checkWidth(typ ir.Type) error {
-	return constant.Lookup(e.lookupConstant).CheckWidth(typ, e.Size)
+	return constant.Lookup(e.lookupConstant).CheckWidth(typ, e.size)
 }
 
 func (e checker) checkCasts(exprs ...ir.Expr) error {
-	return constant.Lookup(e.lookupConstant).CheckCasts(e.Size, exprs...)
+	return constant.Lookup(e.lookupConstant).CheckCasts(e.size, exprs...)
 }
 
 // Check static constraints even in skipped branches and uncalled functions.
@@ -134,11 +149,12 @@ func (e checker) checkOp(op ir.Op) error {
 				return err
 			}
 
-			if n < 1 || n > int64(remaining) {
-				return fmt.Errorf("invalid control count %d", n)
+			count, err := gatecheck.Control(n, remaining)
+			if err != nil {
+				return err
 			}
 
-			remaining -= int(n)
+			remaining -= count
 		}
 
 		if remaining != len(op.Operands) {
@@ -150,8 +166,10 @@ func (e checker) checkOp(op ir.Op) error {
 				arity = sig.Targets
 			}
 
-			if arity >= 0 && remaining != arity {
-				return fmt.Errorf("invalid control count for %q: expects %d operands, got %d", op.Name, len(op.Operands)-remaining+arity, len(op.Operands))
+			if arity >= 0 {
+				if err := gatecheck.Operands(op.Name, len(op.Operands), arity, len(op.Operands)-remaining); err != nil {
+					return fmt.Errorf("invalid control count: %w", err)
+				}
 			}
 		}
 
@@ -179,7 +197,7 @@ func (e checker) checkOp(op ir.Op) error {
 			// Resolve #dim before a local declaration can shadow its constants.
 			typ := param.Type
 			if typ.Rank != nil {
-				rank, err := child.Size(typ.Rank)
+				rank, err := child.size(typ.Rank)
 				if err != nil {
 					return err
 				}
@@ -251,17 +269,65 @@ func (e checker) checkOp(op ir.Op) error {
 }
 
 func (e checker) checkSubject(expr ir.Expr) error {
-	kind := e.subjectType(expr).Kind
-	if kind != value.Numeric && kind != "" && kind != "int" && kind != "uint" {
+	typ, err := e.subjectType(expr)
+	if err != nil || typ.Kind != "" && !typ.CanBeInteger() {
 		return fmt.Errorf("switch requires an integer")
 	}
 
 	return nil
 }
 
-// Infer the controlling type without executing the switch expression.
-// An unknown result is checked by SwitchKey when execution reaches it.
-func (e checker) subjectType(expr ir.Expr) ir.Type {
+// Preserve all result types through nested expressions. A result that can
+// still be integral is checked by SwitchKey when execution reaches it.
+func (e checker) subjectType(expr ir.Expr) (value.Type, error) {
+	switch x := expr.(type) {
+	case *ir.CallExpr:
+		if _, defined := e.Lookup(x.Name); !defined && x.Name == "mod" && len(x.Args) == 2 {
+			return e.subjectType(&ir.BinaryExpr{
+				Operator: "mod",
+				Left:     x.Args[0],
+				Right:    x.Args[1],
+			})
+		}
+	case *ir.UnaryExpr:
+		t, err := e.subjectType(x.Value)
+		if err != nil || t.Kind == "" {
+			return t, err
+		}
+
+		return value.UnaryType(x.Operator, t)
+	case *ir.BinaryExpr:
+		left, err := e.subjectType(x.Left)
+		if err != nil {
+			return value.Type{}, err
+		}
+
+		right, err := e.subjectType(x.Right)
+		if err != nil {
+			return value.Type{}, err
+		}
+
+		if left.Kind == "" || right.Kind == "" {
+			return value.Type{}, nil
+		}
+
+		rhs := value.Operand{Type: right}
+		if x.Operator == "**" && e.constantExpr(x.Right) {
+			rhs.Constant, _ = e.Eval(x.Right)
+		}
+
+		return value.BinaryType(x.Operator, value.Operand{Type: left}, rhs)
+	}
+
+	t := e.declaredType(expr)
+	return value.Type{
+		Kind:         t.Kind,
+		Width:        value.Unsized,
+		DynamicWidth: t.Size != nil,
+	}, nil
+}
+
+func (e checker) declaredType(expr ir.Expr) ir.Type {
 	switch x := expr.(type) {
 	case *ir.Literal:
 		if x.Kind != "" {
@@ -276,40 +342,6 @@ func (e checker) subjectType(expr ir.Expr) ir.Type {
 		}
 	case *ir.CastExpr:
 		return x.Type
-	case *ir.UnaryExpr:
-		if x.Operator == "!" {
-			return ir.Type{Kind: "bool"}
-		}
-
-		return e.subjectType(x.Value)
-	case *ir.BinaryExpr:
-		left, right := e.subjectType(x.Left), e.subjectType(x.Right)
-		if left.Kind == "invalid" || right.Kind == "invalid" {
-			return ir.Type{Kind: "invalid"}
-		}
-
-		if left.Kind == "" || right.Kind == "" {
-			return ir.Type{}
-		}
-
-		operand := func(t ir.Type) value.Operand {
-			return value.Operand{Type: value.Type{
-				Kind:         t.Kind,
-				Width:        value.Unsized,
-				DynamicWidth: t.Size != nil,
-			}}
-		}
-		rhs := operand(right)
-		if x.Operator == "**" && e.constantExpr(x.Right) {
-			rhs.Constant, _ = e.Eval(x.Right)
-		}
-
-		typ, err := value.BinaryType(x.Operator, operand(left), rhs)
-		if err != nil {
-			return ir.Type{Kind: "invalid"}
-		}
-
-		return ir.Type{Kind: typ.Kind}
 	case *ir.IndexExpr:
 		// Each scalar subscript removes one axis. A range preserves it.
 		var removed int64
@@ -328,7 +360,7 @@ func (e checker) subjectType(expr ir.Expr) ir.Type {
 			x = parent
 		}
 
-		t := e.subjectType(x.Value)
+		t := e.declaredType(x.Value)
 		if t.Kind != "array" {
 			return ir.Type{Kind: "bit"}
 		}
@@ -372,12 +404,6 @@ func (e checker) subjectType(expr ir.Expr) ir.Type {
 
 				return *sym.Function.ReturnType
 			}
-		} else if x.Name == "mod" && len(x.Args) == 2 {
-			return e.subjectType(&ir.BinaryExpr{
-				Operator: "mod",
-				Left:     x.Args[0],
-				Right:    x.Args[1],
-			})
 		} else {
 			return ir.Type{Kind: "float"}
 		}

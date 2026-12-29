@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -253,6 +254,21 @@ func TestExecute_staticErrors(t *testing.T) {
 			text: `def f(qubit q)->int[3]{return 2;} qubit q; bit[3] b=bit[3]((2**f(q))&1);`,
 			want: "integer to bit width mismatch",
 		},
+		{
+			name: "angleOrFloatSwitch",
+			text: `def g(int i){switch((2**i)*angle[3](pi)){case 0{}}}`,
+			want: "switch requires an integer",
+		},
+		{
+			name: "leftShiftAfterPower",
+			text: `def f(qubit q)->int{return 1;} qubit q; bit[3] b=bit[3]((2**f(q))<<int[2](1));`,
+			want: "integer to bit width mismatch",
+		},
+		{
+			name: "rightShiftAfterPower",
+			text: `def f(qubit q)->int{return 1;} qubit q; bit[3] b=bit[3]((2**f(q))>>uint[2](1));`,
+			want: "integer to bit width mismatch",
+		},
 	}
 
 	for _, c := range cases {
@@ -268,6 +284,184 @@ func TestExecute_staticErrors(t *testing.T) {
 
 			if !ir.Equal(circuit, original) {
 				t.Error("validation changed the circuit")
+			}
+		})
+	}
+}
+
+func TestExecute_angleAfterPower(t *testing.T) {
+	cases := []struct {
+		name      string
+		text      string
+		wantState int
+	}{
+		{
+			name:      "angleRatioSwitch",
+			text:      `def g(int i,qubit q){switch(((2**i)*angle[3](pi/2))/angle[3](pi/2)){case 2{U(pi,0,pi) q;}}} qubit q; g(1,q);`,
+			wantState: 1,
+		},
+		{
+			name:      "angleRatioCast",
+			text:      `def f(qubit q)->int{return 1;} qubit q; bit[3] n=bit[3](((2**f(q))*angle[3](pi/2))/angle[3](pi/2)); U(pi*int(n)/2,0,pi) q;`,
+			wantState: 1,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			circuit, _ := checkIR(t, c.text, false)
+			result, err := executor.Execute(circuit)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if prob := result.Q.Probability(); !(prob[c.wantState] > 1-1e-12) {
+				t.Errorf("Probability()=%v, want state %d", prob, c.wantState)
+			}
+
+			if _, err := svg.NewLayout(circuit); err != nil {
+				t.Errorf("NewLayout: %v", err)
+			}
+		})
+	}
+}
+
+func TestNewLayout_bitViews(t *testing.T) {
+	cases := []struct {
+		name      string
+		text      string
+		wantState int
+		wantOps   [][]ir.Qubit
+		wantErr   string
+	}{
+		{
+			name: "forwardRegister",
+			text: `include "stdgates.inc";
+				def setbit(mutable array[bit,2] a,qubit c)->int{a[1]=1;return 1;}
+				def flip(qubit t)->int{x t;return 1;}
+				def inner(mutable array[bit,2] a,readonly array[bit,2] b,qubit[2] c,qubit[setbit(a,c[0])+flip(c[int(b[1])])-1] t)->int{return 1;}
+				def g(mutable array[bit,2] a,readonly array[bit,2] b,qubit[3] c,qubit[inner(a,b,c[0:1],c[2:2])] t){}
+				qubit[4] q; array[bit[2],1] a; a[0][0]=measure q[0]; bit[2] b=a[0]; g(b,b,q[0:2],q[3:3]);`,
+			wantState: 4,
+			wantErr:   "static number",
+		},
+		{
+			name: "forwardRow",
+			text: `include "stdgates.inc";
+				def setbit(mutable array[bit[2],1] a,qubit c)->int{a[0]="01";return 1;}
+				def flip(qubit t)->int{x t;return 1;}
+				def inner(mutable array[bit[2],1] a,readonly array[bit,2] b,qubit[2] c,qubit[setbit(a,c[0])+flip(c[int(b)])-1] t)->int{return 1;}
+				def g(mutable array[bit[2],1] a,readonly array[bit,2] b,qubit[3] c,qubit[inner(a,b,c[0:1],c[2:2])] t){}
+				qubit[4] q; array[bit[2],1] a; g(a,a[0],q[0:2],q[3:3]);`,
+			wantState: 4,
+			wantErr:   "static number",
+		},
+		{
+			name: "forwardSlice",
+			text: `include "stdgates.inc";
+				def setbit(mutable array[bit[2],1] a,qubit c)->int{a[0]="01";return 1;}
+				def flip(qubit t)->int{x t;return 1;}
+				def inner(mutable array[bit[2],1] a,readonly array[bit,2] b,qubit[2] c,qubit[setbit(a,c[0])+flip(c[int(b)])-1] t)->int{return 1;}
+				def g(mutable array[bit[2],1] a,readonly array[bit,2] b,qubit[3] c,qubit[inner(a,b[0:1],c[0:1],c[2:2])] t){}
+				qubit[4] q; array[bit[2],1] a; g(a,a[0],q[0:2],q[3:3]);`,
+			wantState: 4,
+			wantErr:   "static number",
+		},
+		{
+			name:      "initializedRegister",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="01"; b[0]=measure q[0]; x q[int(b[1])];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "changeSignedness",
+			text:      `include "stdgates.inc"; qubit[2] q; array[bit[2],1] a={"01"}; a[0][0]=measure q[0]; int[2] c=int[2](a[0]); uint[2] d=uint[2](c); x q[int(d[1])];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "copyBeforeMeasurement",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="01"; bit[2] c=b; b[1]=measure q[0]; x q[int(c[1])];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "measuredBit",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="01"; b[0]=measure q[0]; x q[int(b[0])];`,
+			wantState: 2,
+			wantErr:   "static number",
+		},
+		{
+			name:      "bitArrayCast",
+			text:      `include "stdgates.inc"; qubit[2] q; array[bit[2],1] a={"01"}; a[0][0]=measure q[0]; array[uint[2],1] b=array[uint[2],1](a); x q[int(b[0][1])];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "signedArrayCast",
+			text:      `include "stdgates.inc"; qubit[2] q; array[int[2],1] a={1}; a[0][0]=measure q[0]; array[uint[2],1] b=array[uint[2],1](a); x q[int(b[0][1])];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "initializedValue",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="01"; x q[int(b)];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{1}},
+		},
+		{
+			name: "disjointMutableSlice",
+			text: `include "stdgates.inc";
+				def f(mutable array[bit,1] a,qubit q){a[0]=1;} qubit[2] q; bit[2] b="01"; f(b[0:0],q[0]); x q[int(b[1])];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name: "sliceByValue",
+			text: `include "stdgates.inc";
+				def flip(qubit t)->int{x t;return 1;}
+				def f(readonly array[bit,1] a,qubit[2] c,qubit[flip(c[int(a)])] t)->int{return 1;}
+				def g(bit[2] b,qubit[3] c,qubit[f(b[1:1],c[0:1],c[2:2])] t){}
+				qubit[4] q; g("01",q[0:2],q[3:3]);`,
+			wantState: 4,
+			wantOps:   [][]ir.Qubit{{1}, {0, 1, 2}, {0, 1, 2, 3}},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			circuit, _ := checkIR(t, c.text, false)
+			result, err := executor.Execute(circuit)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if prob := result.Q.Probability(); !(prob[c.wantState] > 1-1e-12) {
+				t.Errorf("Probability()=%v, want state %d", prob, c.wantState)
+			}
+
+			layout, err := svg.NewLayout(circuit)
+			if c.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+					t.Errorf("NewLayout: got %v, want %q", err, c.wantErr)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			ops := layout.Ops()
+			if len(ops) != len(c.wantOps) {
+				t.Fatalf("operations=%d, want %d", len(ops), len(c.wantOps))
+			}
+
+			for i, op := range ops {
+				if got := op.QubitIDs(); !slices.Equal(got, c.wantOps[i]) {
+					t.Errorf("operation[%d] qubits=%v, want %v", i, got, c.wantOps[i])
+				}
 			}
 		})
 	}

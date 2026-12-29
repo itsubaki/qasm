@@ -2,10 +2,10 @@ package executor
 
 import (
 	"fmt"
-	"math"
 	"reflect"
 
 	"github.com/itsubaki/qasm/angle"
+	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/value"
 )
@@ -21,11 +21,7 @@ func (e *executor) size(expr ir.Expr) (int, error) {
 		return 0, err
 	}
 
-	if n < 0 || n > math.MaxInt {
-		return 0, fmt.Errorf("invalid size %d", n)
-	}
-
-	return int(n), nil
+	return eval.Size(n)
 }
 
 func (e *executor) resolveType(typ ir.Type) (ir.Type, error) {
@@ -161,10 +157,6 @@ func (e *executor) convert(val any, typ ir.Type, explicit bool) (any, error) {
 		}, nil
 	}
 
-	if _, ok := val.(*angle.Angle); ok && (typ.Kind == "int" || typ.Kind == "uint") {
-		return nil, fmt.Errorf("cannot convert angle to %s", typ.Kind)
-	}
-
 	val = read(val)
 	if typ.Kind == "qubit" {
 		reg, ok := val.(register)
@@ -198,10 +190,6 @@ func (e *executor) convert(val any, typ ir.Type, explicit bool) (any, error) {
 		}
 
 		width = size
-	}
-
-	if _, ok := val.([]bool); ok && typ.Kind == "float" {
-		return nil, fmt.Errorf("cannot convert bit register to float")
 	}
 
 	return value.CastOperand(val, typ.Kind, width)

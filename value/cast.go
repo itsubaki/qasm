@@ -142,13 +142,26 @@ type Bit bool
 // DefaultAngleWidth is the precision used for machine-sized angle operands.
 const DefaultAngleWidth = 64
 
+// OperandOf keeps the distinction between a scalar bit and a boolean.
+func OperandOf(v any) Type {
+	kind, width := OperandType(v)
+	if _, bit := v.(Bit); bit {
+		kind = "bit"
+	}
+
+	return Type{
+		Kind:  kind,
+		Width: width,
+	}
+}
+
 // CastOperand preserves scalar bits, integer widths and angle encodings for subsequent operators.
 func CastOperand(val any, kind string, width int) (any, error) {
 	if kind == "angle" && width == Unsized {
 		width = DefaultAngleWidth
 	}
 
-	v, err := Cast(val, kind, width)
+	v, err := cast(val, kind, width, true)
 	if err != nil {
 		return nil, err
 	}
@@ -183,6 +196,10 @@ func OperandType(v any) (string, int) {
 	case float64:
 		return "float", Unsized
 	case *angle.Angle:
+		if v == nil {
+			return "", Unsized
+		}
+
 		return "angle", int(v.Bits)
 	case bool, Bit:
 		return "bool", Unsized
@@ -209,39 +226,36 @@ func Unwrap(v any) any {
 // Cast converts a value to a classical scalar or bit vector.
 // Pass Unsized when no width was specified and nil for default initialization.
 func Cast(val any, kind string, width int) (any, error) {
+	return cast(val, kind, width, false)
+}
+
+func cast(val any, kind string, width int, operand bool) (any, error) {
 	if width < Unsized {
 		return nil, fmt.Errorf("invalid size %d", width)
 	}
 
-	// Check explicit widths before discarding the integer operand's type.
-	switch v := val.(type) {
-	case Bit:
-		if (kind == "int" || kind == "uint") && width != Unsized && width != 1 {
-			return nil, fmt.Errorf("bit to integer width mismatch: got=1, want=%d", width)
+	if phase, ok := val.(*angle.Angle); ok && phase == nil {
+		return nil, fmt.Errorf("nil angle")
+	}
+
+	// The low-level Cast API also accepts raw numeric encodings. Expressions
+	// additionally enforce OpenQASM's bit-to-float and angle-to-integer rules.
+	if val != nil {
+		src := OperandOf(val)
+		dst := Type{
+			Kind:  kind,
+			Width: width,
 		}
 
-		if kind == "float" {
-			return nil, fmt.Errorf("cannot convert bit to float")
-		}
-
-		if kind == "angle" {
-			val = []bool{bool(v)}
-		}
-	case sizedInteger:
-		if kind == "bit" {
-			if err := CheckCast(Type{
-				Kind:  "int",
-				Width: v.width,
-			}, Type{
-				Kind:  kind,
-				Width: width,
-			}); err != nil {
+		integerBits := src.Kind == "bit" && dst.CanBeInteger() || src.CanBeInteger() && dst.Kind == "bit"
+		if operand || integerBits || src.ScalarBit() && kind == "float" {
+			if err := CheckCast(src, dst); err != nil {
 				return nil, err
 			}
 		}
-	case []bool:
-		if (kind == "int" || kind == "uint") && width != Unsized && len(v) != width {
-			return nil, fmt.Errorf("bit to integer width mismatch: got=%d, want=%d", len(v), width)
+
+		if bit, ok := val.(Bit); ok && kind == "angle" {
+			val = []bool{bool(bit)}
 		}
 	}
 

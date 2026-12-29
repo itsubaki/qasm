@@ -4,33 +4,15 @@ import (
 	"github.com/itsubaki/qasm/value"
 )
 
-func isScalarBit(v any) bool {
-	switch v := v.(type) {
-	case value.Bit:
-		return true
-	case runtimeValue:
-		return v.kind == "bit" && v.array == nil && v.width == value.Unsized && !v.dynamicWidth
-	}
-
-	return false
-}
-
 // Normalize the types that the executor reads from classical registers.
 // Keep the encoding of scalar bits and machine-sized angles.
 func runtimeOperand(v any) runtimeValue {
 	src, ok := v.(runtimeValue)
 	if !ok {
-		if isScalarBit(v) {
-			return runtimeValue{
-				kind:  "bit",
-				width: value.Unsized,
-			}
-		}
-
-		kind, width := value.OperandType(v)
+		typ := value.OperandOf(v)
 		return runtimeValue{
-			kind:  kind,
-			width: width,
+			kind:  typ.Kind,
+			width: typ.Width,
 		}
 	}
 
@@ -62,6 +44,7 @@ func (v runtimeValue) scalar() value.Type {
 		Kind:         v.kind,
 		Width:        v.width,
 		DynamicWidth: v.dynamicWidth,
+		MayFloat:     v.mayFloat,
 	}
 }
 
@@ -70,6 +53,7 @@ func inferred(t value.Type, err error) (runtimeValue, error) {
 		kind:         t.Kind,
 		width:        t.Width,
 		dynamicWidth: t.DynamicWidth,
+		mayFloat:     t.MayFloat,
 	}, err
 }
 

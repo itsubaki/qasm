@@ -50,10 +50,5 @@ func (s staticScope) Declare(d *ir.Declaration) error {
 }
 
 func (s staticScope) Eval(x ir.Expr) (any, error) {
-	v, err := s.expr(x)
-	return read(v), err
-}
-
-func (s staticScope) Size(x ir.Expr) (int, error) {
-	return s.size(x)
+	return s.operand(x)
 }

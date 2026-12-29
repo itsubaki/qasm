@@ -1,40 +1,53 @@
-# 継続監査
+# Continuous audit
 
-基点 de31a2b。ここでの適合先は README、同梱 grammar/*.g4、公開 API コメント、既存テストで合意が取れる実装範囲。外部規格への完全準拠は判定しない。
+The original baseline is `de31a2b`. This audit covers behavior agreed upon by the README, the bundled `grammar/*.g4` files, public API comments, and existing tests. Full conformance to external standards is outside its scope.
 
-## 現行の契約
+## Current contract
 
-- 字句・構文は qasm3Lexer/Parser に従う。-validate は構文のみ。formatter は評価せずコメント・リテラル・明示改行を保ち、再整形で安定することを検査する。
-- compiler は版なし、3、3.0、3.1 の部分集合。名前、スコープ、引数、include を解決し構造化 IR を検証する。stdgates.inc は内蔵。注釈や未対応文は構文成功とコンパイル成功を区別する。
-- qubit、bit、旧式レジスタ、古典変数・定数、入出力、配列、別名、キャスト、関数、ゲートを扱う。幅の定数性や演算時の型は実行段階でも検査。README 通り添字 0 が最上位。範囲は終端を含み、配列・整数語の負添字と負の範囲端点は末尾基準（レジスタの単独負添字は拒否）、刻み 0 はエラー。
-- ブロック、if、switch、for、while、break、continue、return、end、ゲート修飾と一括適用、測定、reset、barrier、nop を検査対象とする。Session は失敗した断片を反映しない。外部乱数の消費は戻らない。SVG は静的に解決できる範囲で比較する。
-- 仕様保留 U1 は公開ヘルパー value.Pow(0,0) は 0、言語の 0**0 は 1 で、両 API の一致を求めるか、U2 は版ごとに構文を制限する意図、U3 は動的分岐の SVG と実行経路の一致要件。現状の挙動から新たな規則を導かない。
+- The lexer and parser follow `qasm3Lexer` and `qasm3Parser`. The CLI's `-validate` flag checks syntax only. Formatting preserves comments, literals, and explicit line breaks without evaluating expressions. Formatting the result again must leave it unchanged.
+- The compiler accepts a subset of programs with no version or with version 3, 3.0, or 3.1. It resolves names, scopes, arguments, and includes, then validates structured IR. It bundles `stdgates.inc`. Tests distinguish parsing from compilation for annotations and unsupported statements.
+- Coverage includes qubits, bits, legacy registers, classical variables and constants, inputs and outputs, arrays, aliases, casts, functions, and gates. Execution also checks constant widths and operand types. As documented in the README, index 0 denotes the most significant bit. Ranges include both endpoints. Negative array and integer-word indices and negative range endpoints count from the end. A single negative register index and a zero step are invalid.
+- Control-flow coverage includes blocks, `if`, `switch`, `for`, `while`, `break`, `continue`, `return`, and `end`. Circuit coverage includes modifiers, broadcasting, measurement, reset, barrier, and nop. A session rolls back a failed fragment. It cannot restore randomness consumed from an external source. Compare SVG output where the wiring can be resolved statically.
 
-## 反復手順
+### Open specification questions
 
-1. go list ./... と下表を照合し変更箇所と依存先を再開。各行は記載した代表条件の検証で完了とする。
-2. make qa で全テスト（ルート含む）、vet、文法生成と既存の行列べき乗のファジング各 3,000 回を実行。生成はファイル読込禁止、幅・演算数・量子ビット数を制限。Go の探索順は不定。失敗時は表示された -run と testdata/fuzz の入力を保存する。
-3. 観測を B（再現済み）、S（疑い）、U（仕様保留）に分類。最小入力・期待と根拠・実測・原因・影響・テスト名を下に記録。同じ原因は一件にまとめる。仕様判断が必要なら実装を変更しない。
-4. B は固定回帰を先に単独実行し失敗を確認。原因を修正し単独・全体・予算全量を再実行。異常で予算をリセット。B 未解決ゼロ、全件成功、新規異常ゼロ、全行確認で今回の反復を閉じる。結果と残余範囲を更新する。
+| ID | Question |
+|---|---|
+| U1 | Should the public helper `value.Pow(0, 0)`, which returns 0, agree with the language expression `0**0`, which returns 1? |
+| U2 | Which syntax restrictions, if any, should depend on the declared version? |
+| U3 | How closely should SVG output match the executed path through dynamic branches? |
 
-## 対象と証跡（各パッケージの *_test.go と tools/qa/）
+Keep these questions open until a decision is made. Current behavior alone does not establish a rule.
 
-- [x] ルート main・scan — 長行、REPL reset、CLI 入出力
-- [x] grammar・gen/parser・listener・parser — 字句、構文、エラー位置
-- [x] formatter — コメント、演算子、冪等性、再コンパイル
-- [x] compiler — 宣言、版、include、標準ゲート、セッション
-- [x] ir — 構造検証、複製、等価性、不正参照
-- [x] constant — 幅、定数依存、キャスト
-- [x] angle・value — 角度、数値、組込み、ビット演算、幅境界
-- [x] executor — 制御、配列、測定、修飾、行列、上限、セッション復元
-- [x] svg — 配列、オペランド、名前解決、配置、テーマ、出力
-- [x] tools/qa — フェーズ間差分、独立計算、文法生成、回帰
+## Procedure
 
-## 不具合台帳
+1. Compare `go list ./...` with the checklist below. Revisit changed packages and their dependencies. Each check mark covers the representative conditions listed on that line.
+2. Run `make qa` for the full suite including the root package, vet, and 3,000 fuzz executions each for generated programs and matrix powers. Generated programs cannot read files. Widths, operation counts, and qubit counts are bounded. Go's exploration order varies. On failure, save the printed `-run` command and the input from `testdata/fuzz`.
+3. Classify findings as confirmed bugs (B), suspected bugs (S), or open specification questions (U). Record the minimal input, expected behavior and rationale, observation, cause, impact, and regression test. Group symptoms by cause. Leave behavior unchanged when a specification decision is needed.
+4. For each confirmed bug, run the focused regression first and verify that it fails. After the fix, rerun the regression, the full suite, and the full fuzz budget. Restart the budget after any anomaly. Close an iteration when every checklist line has been reviewed, all checks pass, and no confirmed bugs or new anomalies remain. Update the results and remaining scope.
 
-### B1 修正済み — ビット列から float64 への変換時に下位ビットを失う
+## Coverage and evidence
 
-最小再現（Go、value パッケージの公開 API）
+The evidence lives in package-level `*_test.go` files and [tools/qa](./).
+
+- [x] Root `main` and `scan` — long lines, REPL reset, CLI input and output
+- [x] `grammar`, `gen/parser`, `listener`, and `parser` — lexing, parsing, error locations
+- [x] `formatter` — comments, operators, idempotence, recompilation
+- [x] `compiler` — declarations, versions, includes, standard gates, sessions
+- [x] `ir` — structural validation, cloning, equality, invalid references
+- [x] `constant` — widths, constant dependencies, casts
+- [x] `angle` and `value` — angles, numbers, built-ins, bit operations, width limits, inferred types
+- [x] `index` and `semantic` — selections, broadcasting, array shapes, static checks
+- [x] `internal/eval` and `internal/gatecheck` — evaluation order, sizes, control counts, gate arity through callers
+- [x] `executor` — control flow, arrays, measurement, modifiers, matrices, resource limits, session rollback
+- [x] `svg` — arrays, operands, name resolution, layout, themes, output
+- [x] `tools/qa` — comparisons across processing stages, independent calculations, generated programs, regressions
+
+## Findings
+
+### B1 — Loss of low bits when converting a bit vector to float64 (fixed)
+
+Minimal reproduction using the public Go API in `value` follows.
 
 ```go
 bits := make([]bool, 55)
@@ -42,42 +55,65 @@ bits[0], bits[53], bits[54] = true, true, true
 got, err := value.Number(bits)
 ```
 
-- 期待値は同一整数を直接変換した `float64(uint64(1)<<54 + 3)` の 18014398509481988。修正前は 18014398509481984、エラーなし。
-- 原因は各桁を float64 に足すたびに丸めていたこと。最後の 1 が中点を超えることを判別できなかった。64 桁までは既存の整数変換、それ以上は big.Int で集め、最後に丸める。2 の 1024 乗以上は従来通り正の無限大。先頭ゼロが多い入力でも整数の記憶域を制限する。
-- 影響は value.Number に大きい []bool を渡す呼出しと、それに依存する数値処理。executor はレジスタから float への直接キャストを拒否する。QASM の直接キャストで発生するとは認定していない。
-- `go test ./value -run TestNumberBitRounding -count=1` で修正前に幅 64・65・128 の計 6 ケースが失敗。修正後に成功。TestNumberWideBits は 2^64、2^1023、2^1024 の境界も検査。
+- Directly converting the same integer with `float64(uint64(1)<<54 + 3)` gives 18014398509481988. The previous result was 18014398509481984 with no error.
+- Rounding after each bit made it impossible to tell that the last 1 moved the value past the midpoint. The conversion now accumulates up to 64 bits using the existing integer conversion and longer inputs using `big.Int`, then rounds once. Values at or above 2^1024 still yield positive infinity. Integer storage remains bounded even with many leading zeros.
+- This affected callers of `value.Number` with large `[]bool` values and dependent numeric operations. The executor rejects direct register-to-float casts, so the audit did not establish a direct QASM cast failure.
+- Before the fix, `go test ./value -run TestNumberBitRounding -count=1` failed six cases across widths 64, 65, and 128. All passed afterward. `TestNumberWideBits` also checks 2^64, 2^1023, and 2^1024.
 
-未解決 B は 0 件。S は未解決なし。生成時に観測した b[-1] の拒否は executor.indices の registerIndex 分岐と一致し、テスト側を訂正。U1〜U3 は決定待ちで変更なし。複素数、タイミング型、明示的なゲート時間は executor.Execute が対象外と明記している。
+The initial iteration closed with no unresolved B or S findings. The generator's expectation for `b[-1]` was corrected to match the register-index rule in `executor.indices`. U1–U3 remain open. The documentation for `executor.Execute` excludes complex numbers, timing types, and explicit gate durations.
 
-## 最新の実行記録
+### Follow-up findings from fc44bd9
 
-基点に本変更を加えた作業ツリー、Go 1.27.4 darwin/arm64。最終の `make qa` は成功。go list の 14 パッケージ中 13 でテストを実行。gen/parser は呼出し元で間接検査。ANTLR が未使用ラベル回避のため return 後に goto を生成するため、このパッケージだけ vet の unreachable を無効にした。生成物は変更していない。
+Inputs are in [program_test.go](program_test.go) and [value/type_test.go](../../value/type_test.go). The tests below failed before their respective fixes.
 
-| 検証 | 結果 |
+| ID | Reproduction and observation | Cause and expected behavior | Regression |
+|---|---|---|---|
+| B2 | Forward an array and its bit row through another call. A parameter size writes through one alias before reading the other. SVG drew the flip on q[0] while execution flipped q[1]. | A temporary array detached the row from its original storage. Compose the slice with its original reference. When a write makes the wire unknown, SVG must reject the layout. | `TestNewLayout_bitViews` — forwardRegister, forwardRow, forwardSlice |
+| B3 | With `a = angle[3](pi/2)`, a switch on `((2**i)*a)/a` rejected i = 1. A switch on `(2**i)*a` passed static checks even though neither outcome is integral. | Inference replaced an angle or float with an integer or float. Preserve the concrete kind and width of the non-floating outcome. The ratio can be an integer, and the product alone cannot. | `TestExecute_angleAfterPower` and `TestExecute_staticErrors` |
+| B4 | Shifting `2**f(q)` by a sized count and casting to bit[3] passed SVG validation when f returned an unsized integer. | Shifts skipped width promotion for uncertain powers. For a valid integer shift the result has width 64 here, so both consumers must report a width mismatch. | `TestExecute_staticErrors` — leftShiftAfterPower, rightShiftAfterPower |
+| B5 | Initialize a register to `"01"`, measure bit 0, and use bit 1 as a wire index. SVG lost the known 1. Equal-width signedness changes and array casts could lose it too. | Initialization discarded known bits and casts discarded partial writes. Preserve unchanged bit positions through copies and compatible casts. Invalidate only the written positions. | `TestNewLayout_bitViews` — initializedRegister, changeSignedness, signedArrayCast, bitArrayCast, measuredBit, copyBeforeMeasurement, initializedValue, disjointMutableSlice |
+| B6 | `value.BinaryType("unknown", x, x)` returned an integer type for integer operands. | Unknown operators fell through to integer promotion. Reject them consistently with `value.Binary`. The parser cannot generate this operator. | `TestBinaryType_unsupportedOperator` in `value` |
+| B7 | Pass a bit[2] value into a function and forward `b[1:1]` as a one-bit array. SVG panicked when reading index 1 of the one-element slice. | The original index was applied to the slice twice. Read from the original register and apply the selection once. The flip must target q[1]. | `TestNewLayout_bitViews` — sliceByValue |
+
+## Run history
+
+### Initial iteration from de31a2b
+
+The working tree with the initial fix passed `make qa` on Go 1.27.4, darwin/arm64. Thirteen of the 14 packages listed by Go had their own tests. Callers exercised `gen/parser` indirectly. ANTLR emits a `goto` after a `return` to prevent unused labels, so vet disables only the unreachable-code check for that package. Generated files were unchanged.
+
+| Check | Result |
 |---|---|
-| TestConformance、TestShortCircuitWidth、TestBuiltinShadow | 版・失敗段階・定数幅・名前隠蔽・逆順ループ・配列・一括ゲートと逆演算と測定が成功 |
-| TestFixtureRoundTrip | 29 正例で再整形・IR 複製と再コンパイルの一致、2 負例で拒否段階を確認 |
-| TestRegisterProperties | 幅 10 種 × 先頭と末尾での操作 8 × 8 の 640 組。独立した Go 整数モデルと単発実行・Session の結果を照合 |
-| TestCLI | 標準入力・ファイル・字句・構文・整形・検証・上限・Bell の出力、SVG 17 例 × 2 テーマの XML 解析に成功 |
-| FuzzProgram | 幅 1〜64、代入・シフト・反転・条件文・XOR・範囲コピーの最大 12 文。3,001 実行で異常なし |
-| FuzzPow | 行列の正負のべきの積。3,000 実行で異常なし |
+| TestConformance, TestShortCircuitWidth, TestBuiltinShadow | Versions, rejection stages, constant widths, shadowing, reverse loops, arrays, broadcast gates, inversion, and measurement passed. |
+| TestFixtureRoundTrip | Formatting, IR cloning, and recompilation agreed for 29 positive fixtures. Two negative fixtures failed at the expected stages. |
+| TestRegisterProperties | The independent Go integer model matched direct execution and sessions for 640 combinations of 10 widths and 8 × 8 operations on the first and last bits. |
+| TestCLI | Standard input, files, lexing, parsing, formatting, validation, limits, Bell output, and XML parsing for 17 SVG examples in two themes passed. |
+| FuzzProgram | 3,001 executions passed for widths 1–64 and up to 12 statements using assignment, shifts, inversion, conditionals, XOR, and range copying. |
+| FuzzPow | 3,000 executions passed for products of positive and negative matrix powers. |
 
-実行回数はシードを含む Go の報告値。並列実行で指定回数を少し超えることがある。異なる入力数や全経路の保証ではない。CI は main 向け PR、main への push、手動実行で起動。失敗時はジョブログの縮小入力を同じパスに復元し、例えば `go test ./tools/qa -run='FuzzProgram/ハッシュ'` で再現。原因別の固定テストにしてから次の反復へ進む。
+### Shared implementation from bd39c1c
 
-## 未検証と次回の優先順
-
-1. 今回の完了は上記代表条件に限定。別測定の `go test -cover ./...` ではパッケージ内の文カバレッジがルート 25.1%、constant 52.5%、ir 56.1%、value 77.8%。他パッケージ経由・子プロセスでの到達は含まない。次回は CLI 読込エラー、型の入れ子、手組み IR の異常系を優先。
-2. 文法生成は部分文法。構文破損の網羅、深い再帰・巨大入力、量子測定の統計分布、SVG の視覚的な重なり、外部処理系との相互運用は未検証。比較した二経路は実装を共有するため共通の誤りを見落とし得る。
-3. Linux 上の実際の CI、別アーキテクチャ、競合検出器は今回未実行。仕様保留項目は合意後に正負のテストを追加する。
-
-## 共通化後の再検証（基点 bd39c1c）
-
-| 修正した現象 | 回帰テスト |
+| Fixed behavior | Regression |
 |---|---|
-| 関数の引数のサイズを評価中、配列と同じ配列のビット列を別々に渡すと変更前の値で SVG の配線が決まる | svg の TestNewLayout_array、TestNewLayout_invalidArray で両方向の変更を確認 |
-| 指数の符号が実行まで決まらないべき乗の後に演算すると、整数の場合の幅を失う | tools/qa の TestExecute_staticErrors で加算・乗算・除算・ビット積を確認 |
-| 部分測定した値をレジスタにコピーまたは整数に変換すると既知ビットまで失う | svg の TestNewLayout_array、TestNewLayout_invalidArray でコピー後の再測定も確認 |
-| SVG が未呼び出し関数内の幅と switch の型の違反を見逃す | tools/qa の TestExecute_staticErrors で executor と SVG の両方を確認 |
-| 解決済み IR の CU、cU、CRX のパラメータ不足を SVG が受理する | svg の TestNewLayout_gateParameterCount |
+| SVG used stale values when an array and its bit row were passed separately during parameter-size evaluation. | `TestNewLayout_array` and `TestNewLayout_invalidArray` in `svg` cover writes in both directions. |
+| Arithmetic after a power with unknown exponent sign lost the integer result width. | `TestExecute_staticErrors` in `tools/qa` covers addition, multiplication, division, and bitwise AND. |
+| Copying a partially measured value into a register or converting it to an integer lost known bits. | `TestNewLayout_array` and `TestNewLayout_invalidArray` in `svg` also check measurement after copying. |
+| SVG missed invalid widths and switch types in uncalled functions. | `TestExecute_staticErrors` checks both the executor and SVG. |
+| SVG accepted missing arguments for CU, cU, and CRX in resolved IR. | `TestNewLayout_gateParameterCount` in `svg`. |
 
-macOS 上で make qa、go test -count=1 ./tools/qa、go test -race ./... が成功。最終実行の FuzzProgram と FuzzPow は各 3,000 回。golangci-lint 2.12.2 と 2.15.0 はともに指摘 0 件。Linux CI は未実行。SVG は関数本体の変更結果を予測せず、対象の配線を静的に確定できない場合はエラーを返す。
+On macOS, `make qa`, `go test -count=1 ./tools/qa`, and `go test -race ./...` passed. FuzzProgram and FuzzPow each ran 3,000 times. Both golangci-lint 2.12.2 and 2.15.0 reported zero issues. Linux CI was outside this run. SVG does not predict the effects of subroutine bodies and reports an error when a wire cannot be determined statically.
+
+### Follow-up from fc44bd9
+
+All six follow-up findings (B2–B7) have fixed regressions. The final macOS run passed `make qa`, `go test -count=1 ./tools/qa`, and `go test -race -count=1 ./...`. The final QA run used `GOFLAGS=-buildvcs=false` to avoid a read-only module cache warning. Go listed 18 packages, with 15 tested directly. Callers exercised the generated parser and both internal packages. FuzzProgram ran 3,008 times and FuzzPow ran 3,000 times. Both golangci-lint 2.12.2 and 2.15.0 reported zero issues.
+
+A separate local comparison replayed 13,218 generated inputs from the review. Acceptance changed for two shift expressions, 114 invalid switch expressions, and three valid switch expressions. No replay panicked. These counts describe the local sample. The permanent suite keeps representative regressions with independent expected outcomes, including the executor's final state and the SVG operation wires.
+
+## Replaying failures
+
+Go's execution counts include seeds and may slightly exceed the requested budget with parallel workers. They do not measure distinct inputs or guarantee path coverage. CI runs on pull requests targeting main, pushes to main, and manual triggers. Restore a minimized input from the job log to the same corpus path and replay it with a command such as `go test ./tools/qa -run='FuzzProgram/HASH'`. Add a fixed regression for each cause before starting the next iteration.
+
+## Remaining coverage and priorities
+
+1. The checklist covers representative cases only. A separate initial `go test -cover ./...` run measured package-local statement coverage of 25.1% for the root, 52.5% for constant, 56.1% for ir, and 77.8% for value. These figures exclude execution through other packages and subprocesses. Prioritize CLI read errors, nested types, and invalid hand-built IR.
+2. The generator implements a subset of the grammar. Remaining areas include malformed syntax, deep recursion, very large inputs, measurement statistics, visual overlap in SVG, and interoperability with other implementations. Consumers that share code can agree on an incorrect result. Use independent expected states and wire IDs when possible.
+3. The initial run did not exercise the race detector, Linux CI, or other architectures. Later macOS runs include race detection. Linux CI and other architectures remain outside the local audit. Add positive and negative tests for U1–U3 once their contracts are settled.

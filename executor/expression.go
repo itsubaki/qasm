@@ -4,9 +4,19 @@ import (
 	"fmt"
 
 	"github.com/itsubaki/q"
+	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/value"
 )
+
+func (e *executor) operand(x ir.Expr) (any, error) {
+	v, err := e.expr(x)
+	if err != nil {
+		return nil, err
+	}
+
+	return read(v), nil
+}
 
 func (e *executor) expr(expr ir.Expr) (any, error) {
 	switch expr := expr.(type) {
@@ -42,30 +52,7 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 
 		return value.Unary(expr.Operator, read(val))
 	case *ir.BinaryExpr:
-		left, err := e.expr(expr.Left)
-		if err != nil {
-			return nil, err
-		}
-
-		// Read classical cells before the right operand can mutate them.
-		left = read(left)
-		if expr.Operator == "&&" || expr.Operator == "||" {
-			condition, err := boolean(left)
-			if err != nil {
-				return nil, err
-			}
-
-			if expr.Operator == "&&" && !condition || expr.Operator == "||" && condition {
-				return condition, nil
-			}
-		}
-
-		right, err := e.expr(expr.Right)
-		if err != nil {
-			return nil, err
-		}
-
-		return value.Binary(expr.Operator, left, read(right))
+		return eval.Binary(expr, e.operand, value.Boolean, value.Binary)
 	case *ir.IndexExpr:
 		var view wordView
 		item, err := e.reference(expr, &view, false)

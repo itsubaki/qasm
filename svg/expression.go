@@ -2,13 +2,38 @@ package svg
 
 import (
 	"fmt"
-	"math"
 	"slices"
 
 	"github.com/itsubaki/qasm/constant"
+	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/value"
 )
+
+func (r *resolver) readOperand(x ir.Expr) (any, error) {
+	v, err := r.eval(x)
+	if err != nil {
+		return nil, err
+	}
+
+	return readBits(v), nil
+}
+
+func staticCondition(v any) (bool, error) {
+	if !isStatic(v) {
+		return false, fmt.Errorf("runtime short-circuit evaluation is unsupported in SVG")
+	}
+
+	return value.Boolean(v)
+}
+
+func binary(op string, left, right any) (any, error) {
+	if !isStatic(left) || !isStatic(right) {
+		return runtimeBinary(op, left, right)
+	}
+
+	return value.Binary(op, left, right)
+}
 
 func (r *resolver) integer(expr ir.Expr) (int64, error) {
 	number, err := r.number(expr)
@@ -32,11 +57,10 @@ func (r *resolver) cast(number any, typ ir.Type) (any, error) {
 			return nil, err
 		}
 
-		if size < 0 || size > math.MaxInt {
-			return nil, fmt.Errorf("invalid size %d", size)
+		width, err = eval.Size(size)
+		if err != nil {
+			return nil, err
 		}
-
-		width = int(size)
 	}
 
 	dst := runtimeValue{
@@ -58,15 +82,15 @@ func (dst runtimeValue) convert(number any) (any, error) {
 		return nil, err
 	}
 
-	if err := value.CheckCast(src.scalar(), dst.scalar()); err != nil {
-		return nil, err
-	}
-
 	if isStatic(number) && !dst.dynamicWidth {
 		return value.CastOperand(number, dst.kind, dst.width)
 	}
 
-	if src.width == dst.width && (src.kind == dst.kind || src.kind == "bit" && dst.isWord() || dst.kind == "bit" && src.isWord()) {
+	if err := value.CheckCast(src.scalar(), dst.scalar()); err != nil {
+		return nil, err
+	}
+
+	if src.scalar().PreservesBits(dst.scalar()) {
 		dst.bits = src.bits
 	}
 
@@ -80,7 +104,8 @@ type runtimeValue struct {
 	width        int
 	array        *arrayValue
 	bits         []any // Individual known and runtime bits of a partially written word.
-	dynamicWidth bool  // An explicit width whose value is not yet known.
+	mayFloat     bool
+	dynamicWidth bool // An explicit width whose value is not yet known.
 }
 
 // Use the executor's default conversion to check numeric widths without
@@ -190,38 +215,8 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 
 		return value.Unary(expr.Operator, v)
 	case *ir.BinaryExpr:
-		left, err := r.eval(expr.Left)
-		if err != nil {
-			return nil, err
-		}
-
-		left = readBits(left)
-		if expr.Operator == "&&" || expr.Operator == "||" {
-			if !isStatic(left) {
-				return nil, fmt.Errorf("runtime short-circuit evaluation is unsupported in SVG")
-			}
-
-			condition, err := value.Boolean(left)
-			if err != nil {
-				return nil, err
-			}
-
-			if expr.Operator == "&&" && !condition || expr.Operator == "||" && condition {
-				return condition, constant.Lookup(r.lookupConstant).CheckCasts(r.arraySize, expr.Right)
-			}
-		}
-
-		right, err := r.eval(expr.Right)
-		if err != nil {
-			return nil, err
-		}
-
-		right = readBits(right)
-		if !isStatic(left) || !isStatic(right) {
-			return runtimeBinary(expr.Operator, left, right)
-		}
-
-		return value.Binary(expr.Operator, left, right)
+		// semantic.Check has inspected cast widths even on skipped operands.
+		return eval.Binary(expr, r.readOperand, staticCondition, binary)
 	case *ir.CallExpr:
 		return r.call(expr, true)
 	case *ir.ArrayExpr:

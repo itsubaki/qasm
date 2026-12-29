@@ -2,10 +2,10 @@ package svg
 
 import (
 	"fmt"
-	"math"
 	"slices"
 
 	"github.com/itsubaki/qasm/index"
+	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/semantic"
 	"github.com/itsubaki/qasm/value"
@@ -36,6 +36,34 @@ func (v runtimeValue) isBitArray() bool {
 		v.kind == "bit" && v.width == value.Unsized && !v.dynamicWidth
 }
 
+// Stored bit slices are immutable snapshots. Invalidation copies them so
+// changing a register never changes a previously copied word.
+func bitItems(bits []bool) []any {
+	items := make([]any, len(bits))
+	for i, bit := range bits {
+		items[i] = value.Bit(bit)
+	}
+
+	return items
+}
+
+func (v runtimeValue) withoutBits(indices []int64) runtimeValue {
+	if indices == nil || v.bits == nil {
+		v.bits = nil
+		return v
+	}
+
+	v.bits = slices.Clone(v.bits)
+	for _, i := range indices {
+		v.bits[i] = runtimeValue{
+			kind:  "bit",
+			width: value.Unsized,
+		}
+	}
+
+	return v
+}
+
 // A register can supply a one-dimensional array of scalar bits.
 func arrayOperand(v any) any {
 	a := arrayValue{arrayWrites: &arrayWrites{}}
@@ -50,10 +78,7 @@ func arrayOperand(v any) any {
 	case []bool:
 		a.shape = []int{len(src)}
 
-		a.items = make([]any, len(src))
-		for i, bit := range src {
-			a.items[i] = value.Bit(bit)
-		}
+		a.items = bitItems(src)
 	default:
 		return v
 	}
@@ -179,7 +204,9 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 			a.zero = src.array.zero
 			a.view = src.array.view
 			a.writes = slices.Clone(src.array.writes)
-			if !element.matchesElement(src) {
+			sourceElement := src
+			sourceElement.array = nil
+			if !element.matchesElement(src) && !sourceElement.scalar().PreservesBits(element.scalar()) {
 				// A conversion can change the meaning of each bit position.
 				for i := range a.writes {
 					a.writes[i].bits = nil
@@ -223,11 +250,7 @@ func (r *resolver) arraySize(expr ir.Expr) (int, error) {
 		return value.Unsized, err
 	}
 
-	if n < 0 || n > math.MaxInt {
-		return 0, fmt.Errorf("invalid size %d", n)
-	}
-
-	return int(n), nil
+	return eval.Size(n)
 }
 
 // Read a bit array as a register only in value contexts. Indexing and
@@ -348,7 +371,7 @@ func (src runtimeValue) selectedCell(selections []index.Selection) any {
 			return src
 		}
 
-		src.bits = slices.Clone(partial.bits)
+		src.bits = partial.bits
 	} else {
 		width := runtimeOperand(cell).width
 		if width < 1 {
@@ -360,20 +383,10 @@ func (src runtimeValue) selectedCell(selections []index.Selection) any {
 			return src
 		}
 
-		src.bits = make([]any, width)
-		for i, bit := range encoded.([]bool) {
-			src.bits[i] = value.Bit(bit)
-		}
+		src.bits = bitItems(encoded.([]bool))
 	}
 
-	for _, bit := range changed {
-		src.bits[bit] = runtimeValue{
-			kind:  "bit",
-			width: value.Unsized,
-		}
-	}
-
-	return src
+	return src.withoutBits(changed)
 }
 
 // One innermost axis of scalar bits is equivalent to a bit register.
@@ -599,466 +612,4 @@ func selectArray(v any, selections []index.Selection) any {
 	}
 
 	return result
-}
-
-// Track the original cells of a mutable argument while evaluating its
-// indices once. A nil axis or bit selection denotes the entire variable.
-type arrayRef struct {
-	base   *variable
-	axes   []index.Selection
-	bits   []int64
-	source runtimeValue
-}
-
-// A bit row passed as array[bit, n] is a view. Later parameter sizes can
-// call functions that mutate the same storage through another parameter.
-func (v *variable) load() any {
-	if v.projection == nil {
-		return v.value
-	}
-
-	return arrayOperand(v.projection.read(v.value))
-}
-
-func (v *variable) invalidate(axes []index.Selection, bits []int64) {
-	if src, ok := v.value.(runtimeValue); ok && src.array != nil {
-		src.array.invalidate(axes, bits)
-		return
-	}
-
-	if ref := v.projection; ref != nil && ref.base != nil {
-		selected := ref.bits
-		if len(axes) > 0 && axes[0].Count >= 0 {
-			selected = make([]int64, axes[0].Count)
-			for i := range selected {
-				n := axes[0].At(i)
-				if ref.bits != nil {
-					n = ref.bits[n]
-				}
-
-				selected[i] = n
-			}
-		}
-
-		ref.base.invalidate(ref.axes, selected)
-		return
-	}
-
-	if src := runtimeOperand(v.value); src.isBitVector() {
-		if bits == nil || src.bits == nil {
-			src.bits = nil
-		} else {
-			src.bits = slices.Clone(src.bits)
-			for _, bit := range bits {
-				src.bits[bit] = runtimeValue{
-					kind:  "bit",
-					width: value.Unsized,
-				}
-			}
-		}
-
-		v.value = src
-	}
-}
-
-// Recheck a register after later arguments or cast dimensions have run.
-// Reuse the original indices so their expressions are evaluated just once.
-func (ref arrayRef) read(v any) any {
-	if src, ok := v.(runtimeValue); ok && src.array != nil {
-		return v
-	}
-
-	reg := runtimeOperand(v)
-	if !reg.isBitVector() {
-		return v
-	}
-
-	if ref.source.array != nil {
-		v = ref.source.selectedCell(ref.axes)
-	} else if ref.base != nil {
-		if src, ok := ref.base.value.(runtimeValue); ok && src.isBitVector() {
-			v = src
-		}
-	} else {
-		return v
-	}
-
-	if ref.bits != nil {
-		switch src := v.(type) {
-		case runtimeValue:
-			if src.bits == nil {
-				return runtimeValue{
-					kind:  "bit",
-					width: reg.width,
-				}
-			}
-
-			return selectBits(src.bits, ref.bits, true)
-		case []bool:
-			bits := make([]bool, len(ref.bits))
-			for i, n := range ref.bits {
-				bits[i] = src[n]
-			}
-
-			return bits
-		}
-	}
-
-	return v
-}
-
-func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, error) {
-	var ref arrayRef
-	root := expr
-	for {
-		index, ok := root.(*ir.IndexExpr)
-		if !ok {
-			break
-		}
-
-		root = index.Value
-	}
-
-	switch root := root.(type) {
-	case *ir.CastExpr:
-		if root.Type.Kind != "array" {
-			return nil, ref, fmt.Errorf("requires an array reference")
-		}
-
-		ref.base = &variable{}
-	case *ir.Identifier:
-		ref.base, _ = r.values[root.Name].(*variable)
-		if !readonly && (ref.base == nil || ref.base.readOnly) {
-			return nil, ref, fmt.Errorf("cannot pass a readonly array to a mutable parameter")
-		}
-	default:
-		return nil, ref, fmt.Errorf("requires an array reference")
-	}
-
-	if index, ok := expr.(*ir.IndexExpr); ok {
-		v, word, err := r.evalIndex(index, &ref)
-		if err == nil && word {
-			return nil, ref, fmt.Errorf("word slices are not array references")
-		}
-
-		return v, ref, err
-	}
-
-	v, err := r.eval(expr)
-	return v, ref, err
-}
-
-// Discard only cells that may have changed. Tracking ranges keeps a large
-// default-initialized array sparse and preserves known values outside a slice.
-func (a *arrayValue) invalidate(axes []index.Selection, bits []int64) {
-	if len(axes) == 0 && a.view == nil {
-		a.items = nil
-		a.zero = false
-		a.writes = []arrayWrite{{}}
-		return
-	}
-
-	if a.view != nil {
-		view := arrayRef{axes: slices.Clone(a.view)}
-		view.selectAxes(a.shape, axes)
-		axes = view.axes
-	}
-
-	a.writes = append(a.writes, arrayWrite{
-		axes: axes,
-		bits: bits,
-	})
-}
-
-// Scalar subscripts fix an axis. Later subscripts operate on the remaining axes.
-func (ref *arrayRef) selectAxes(shape []int, selections []index.Selection) {
-	if ref.axes == nil {
-		for _, n := range shape {
-			ref.axes = append(ref.axes, index.Selection{
-				Count: n,
-				Step:  1,
-			})
-		}
-	}
-
-	var i int
-	for j, axis := range ref.axes {
-		if i == len(selections) {
-			break
-		}
-
-		if axis.Step == 0 {
-			continue
-		}
-
-		sel := selections[i]
-		i++
-		sel.Start = axis.Start + axis.Step*sel.Start
-		sel.Step *= axis.Step
-		if axis.Count < 0 {
-			sel.Count = value.Unsized
-		}
-
-		ref.axes[j] = sel
-	}
-}
-
-func (ref arrayRef) empty() bool {
-	return slices.ContainsFunc(ref.axes, func(axis index.Selection) bool { return axis.Count == 0 })
-}
-
-func (ref arrayRef) overlaps(previous []arrayRef) bool {
-	if ref.empty() {
-		return false
-	}
-
-	bits := make(map[int64]bool)
-	for _, bit := range ref.bits {
-		if bits[bit] {
-			return true
-		}
-
-		bits[bit] = true
-	}
-
-	for _, other := range previous {
-		if ref.base != other.base || other.empty() {
-			continue
-		}
-
-		if len(ref.axes) == 0 || len(other.axes) == 0 || ref.intersects(other) {
-			if ref.bits == nil || other.bits == nil {
-				return true
-			}
-
-			for _, bit := range other.bits {
-				if bits[bit] {
-					return true
-				}
-			}
-		}
-	}
-
-	return false
-}
-
-func (ref arrayRef) intersects(other arrayRef) bool {
-	for i, axis := range ref.axes {
-		if !axis.Intersects(other.axes[i]) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// Resolve a measurement destination as a view of the original storage.
-// The flattened offset gives the same wire to overlapping array slices.
-func (r *resolver) measureTarget(target ir.Expr) (register, error) {
-	base := target
-	var chain []*ir.IndexExpr
-	for {
-		index, ok := base.(*ir.IndexExpr)
-		if !ok {
-			break
-		}
-
-		chain = append(chain, index)
-		base = index.Value
-	}
-
-	id, ok := base.(*ir.Identifier)
-	if !ok {
-		return r.operand(target)
-	}
-
-	if reg, ok := r.registers[id.Name]; ok {
-		dest, err := r.operand(target)
-		if v, ok := r.values[id.Name].(*variable); err == nil && ok && runtimeOperand(v.value).bits != nil {
-			selected := make(map[ir.Clbit]bool, len(dest.clbits))
-			for _, bit := range dest.clbits {
-				selected[bit] = true
-			}
-
-			var indices []int64
-			for i, bit := range reg.clbits {
-				if selected[bit] {
-					indices = append(indices, int64(i))
-				}
-			}
-
-			v.invalidate(nil, indices)
-		}
-
-		return dest, err
-	}
-
-	v, ok := r.values[id.Name].(*variable)
-	if !ok {
-		return register{}, fmt.Errorf("undefined register %q", id.Name)
-	}
-
-	slices.Reverse(chain)
-	src, ok := v.value.(runtimeValue)
-	if !ok {
-		src = runtimeOperand(v.value)
-	}
-
-	if src.kind == "angle" && src.width == value.Unsized && !src.dynamicWidth {
-		src.width = value.DefaultAngleWidth
-	}
-
-	var shape, strides []int
-	width := max(1, src.width)
-	if src.array != nil {
-		shape = slices.Clone(src.array.shape)
-		strides = make([]int, len(shape))
-		stride := width
-		for i := len(shape) - 1; i >= 0; i-- {
-			if shape[i] <= 0 || stride > math.MaxInt/shape[i] {
-				return register{}, fmt.Errorf("invalid register size %d", shape[i])
-			}
-
-			strides[i] = stride
-			stride *= shape[i]
-		}
-	}
-
-	var offset int
-	var ref arrayRef
-	for len(shape) > 0 && len(chain) > 0 {
-		indices := chain[0].Indices
-		chain = chain[1:]
-		if len(indices) > len(shape) {
-			return register{}, fmt.Errorf("too many array indices")
-		}
-
-		if ref.axes == nil {
-			ref.selectAxes(shape, nil)
-		}
-
-		var selections []index.Selection
-		var axis int
-		for _, subscript := range indices {
-			sel, err := index.Select(subscript, shape[axis], r.indexInteger)
-			if err != nil {
-				return register{}, err
-			}
-
-			if sel.Count < 1 {
-				return register{}, fmt.Errorf("measurement requires static nonempty indices")
-			}
-
-			selections = append(selections, sel)
-			offset += int(sel.Start) * strides[axis]
-			if sel.Step == 0 {
-				shape = slices.Delete(shape, axis, axis+1)
-				strides = slices.Delete(strides, axis, axis+1)
-				continue
-			}
-
-			shape[axis] = sel.Count
-			strides[axis] *= int(sel.Step)
-			axis++
-		}
-
-		ref.selectAxes(nil, selections)
-	}
-
-	word := src.isWord()
-	if !word && src.kind != "bit" {
-		return register{}, fmt.Errorf("undefined register %q", id.Name)
-	}
-
-	if src.dynamicWidth || (word && len(chain) == 0) {
-		return register{}, fmt.Errorf("measurement target must be a bit register")
-	}
-
-	multiple := src.width != value.Unsized || word
-	var offsets []int
-	if len(shape) > 0 {
-		if len(shape) != 1 || src.kind != "bit" || src.width != value.Unsized {
-			return register{}, fmt.Errorf("measurement requires a one-dimensional bit array")
-		}
-
-		multiple = true
-		for i := range shape[0] {
-			offsets = append(offsets, offset+i*strides[0])
-		}
-	} else {
-		for i := range width {
-			offsets = append(offsets, offset+i)
-		}
-	}
-
-	for i, index := range chain {
-		if !multiple || len(index.Indices) != 1 {
-			return register{}, fmt.Errorf("expected one register index")
-		}
-
-		indices, array, err := r.indices(index.Indices[0], len(offsets), word)
-		if err != nil {
-			return register{}, err
-		}
-
-		next := make([]int, len(indices))
-		for i, n := range indices {
-			next[i] = offsets[n]
-		}
-
-		offsets, multiple = next, array || (word && i == 0 && len(chain) > 1)
-	}
-
-	if src.array != nil {
-		if len(chain) > 0 {
-			for _, index := range offsets {
-				ref.bits = append(ref.bits, int64(index-offset))
-			}
-		}
-
-		src.array.invalidate(ref.axes, ref.bits)
-	} else {
-		if src.bits != nil {
-			src.bits = slices.Clone(src.bits)
-			for _, index := range offsets {
-				src.bits[index] = runtimeValue{
-					kind:  "bit",
-					width: value.Unsized,
-				}
-			}
-		}
-
-		v.value = src
-	}
-
-	if v.wires == nil {
-		v.wires = make(map[int]ir.Clbit)
-		if src.isBitArray() {
-			for i := range src.array.shape[0] {
-				r.measureWire(v, id.Name, i)
-			}
-		}
-	}
-
-	out := register{array: multiple}
-	for _, index := range offsets {
-		out.clbits = append(out.clbits, r.measureWire(v, id.Name, index))
-	}
-
-	return out, nil
-}
-
-func (r *resolver) measureWire(v *variable, name string, index int) ir.Clbit {
-	if wire, ok := v.wires[index]; ok {
-		return wire
-	}
-
-	wire := ir.Clbit(len(r.clbits))
-	v.wires[index] = wire
-	r.clbits = append(r.clbits, ir.Wire{
-		Name:  name,
-		Index: &index,
-	})
-
-	return wire
 }
