@@ -78,7 +78,21 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 	floating := runtimeValue{kind: "float", width: value.Unsized}
 	unknown := runtimeValue{width: value.Unsized}
 	switch op {
-	case "==", "!=", "&&", "||":
+	case "==", "!=":
+		// Bit vectors compare as unsigned integers. A negative signed
+		// operand cannot be promoted, regardless of the measured bits.
+		if a.isBitVector() && isStatic(right) {
+			if n, err := value.Integer(right); err == nil && n < 0 {
+				return runtimeValue{}, fmt.Errorf("unexpected uint and int64")
+			}
+		}
+		if b.isBitVector() && isStatic(left) {
+			if n, err := value.Integer(left); err == nil && n < 0 {
+				return runtimeValue{}, fmt.Errorf("unexpected int64 and uint")
+			}
+		}
+		return boolean, nil
+	case "&&", "||":
 		return boolean, nil
 	case "<<", ">>":
 		if !b.canBeInteger() {
@@ -167,7 +181,13 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 			return runtimeValue{}, fmt.Errorf("invalid exponentiation operands %s and %s", a.kind, b.kind)
 		}
 		// A negative exponent can change an integer result to floating point.
-		if !isStatic(right) || !a.canBeInteger() || !b.canBeInteger() {
+		if a.kind == "float" || b.kind == "float" {
+			return floating, nil
+		}
+		if !isStatic(right) && b.kind != "uint" {
+			// Only the integer branch can be cast to bits. Preserve its
+			// width even when the exponent sign is unknown.
+			unknown.width = integerResult(a, b).width
 			return unknown, nil
 		}
 
@@ -187,6 +207,9 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 			return runtimeValue{}, fmt.Errorf("cannot divide an integer by an angle")
 		}
 		if op == "/" && a.kind == "angle" && b.canBeInteger() {
+			if n, err := value.Integer(right); err == nil && n < 0 {
+				return runtimeValue{}, fmt.Errorf("negative angle divisor")
+			}
 			return a, nil
 		}
 

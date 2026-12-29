@@ -504,6 +504,26 @@ func TestNewLayout_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "duplicateMeasurementSource",
+			text: `qubit[2] q; bit[2] b; b=measure q[{0,0}];`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "duplicateDiscardedMeasurement",
+			text: `qubit[2] q; measure q[{0,0}];`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "duplicateReset",
+			text: `qubit[2] q; reset q[{0,0}];`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "duplicateBarrier",
+			text: `qubit q; barrier q,q;`,
+			want: "duplicate qubit",
+		},
+		{
 			name: "duplicateMeasurementTarget",
 			text: `qubit[2] q; bit[2] b; b[{0,0}] = measure q;`,
 			want: "duplicate measurement target",
@@ -634,6 +654,48 @@ func TestNewLayout_invalid(t *testing.T) {
 
 		if _, err := svg.NewLayout(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: NewLayout(%q): error=%v, want containing %q", c.name, c.text, err, c.want)
+		}
+	}
+}
+
+func TestNewLayout_gateParameterCount(t *testing.T) {
+	cases := []struct {
+		name    string
+		circuit *ir.Circuit
+		want    string
+	}{
+		{
+			name: "missingPrimitiveParameters",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{Name: "q", Type: ir.Type{Kind: "qubit"}},
+					&ir.GateCall{
+						Name:     "U",
+						Operands: []ir.Expr{&ir.Identifier{Name: "q"}},
+					},
+				},
+			},
+			want: "U expects 3 parameters, got 0",
+		},
+		{
+			name: "extraCustomParameter",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{Name: "q", Type: ir.Type{Kind: "qubit"}},
+					&ir.GateDefinition{Name: "g", Qubits: []string{"a"}},
+					&ir.GateCall{
+						Name:     "g",
+						Params:   []ir.Expr{&ir.Literal{Value: int64(2)}},
+						Operands: []ir.Expr{&ir.Identifier{Name: "q"}},
+					},
+				},
+			},
+			want: "g expects 0 parameters, got 1",
+		},
+	}
+	for _, c := range cases {
+		if _, err := svg.NewLayout(c.circuit); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: NewLayout: error=%v, want containing %q", c.name, err, c.want)
 		}
 	}
 }

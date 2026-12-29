@@ -15,6 +15,10 @@ type arrayValue struct {
 	shape []int
 	items []any
 	zero  bool // Default-initialized arrays need no per-element storage.
+
+	// Keep selections in the original axes, even across chained slices.
+	view   []arraySelection
+	writes [][]arraySelection
 }
 
 func (v runtimeValue) isBitArray() bool {
@@ -37,7 +41,7 @@ func arrayOperand(v any) any {
 
 		a.items = make([]any, len(src))
 		for i, bit := range src {
-			a.items[i] = bit
+			a.items[i] = value.Bit(bit)
 		}
 	default:
 		return v
@@ -122,7 +126,19 @@ func (element runtimeValue) matchesElement(src runtimeValue) bool {
 }
 
 func (r *resolver) arrayDeclaration(op *ir.Declaration) (runtimeValue, error) {
-	typ := op.Type
+	return r.arrayValue(op.Type, op.Value, op.Input, false)
+}
+
+func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (runtimeValue, error) {
+	// A cast evaluates its operand before the dimensions of the new array.
+	var v any
+	var err error
+	if explicit {
+		v, err = r.eval(expr)
+		if err != nil {
+			return runtimeValue{}, err
+		}
+	}
 	element, err := r.scalarType(*typ.Element)
 	if err != nil {
 		return runtimeValue{}, err
@@ -138,12 +154,14 @@ func (r *resolver) arrayDeclaration(op *ir.Declaration) (runtimeValue, error) {
 		a.shape = append(a.shape, size)
 	}
 
-	if op.Value == nil {
-		a.zero = !op.Input
+	if expr == nil {
+		a.zero = !input
 	} else {
-		v, err := r.eval(op.Value)
-		if err != nil {
-			return runtimeValue{}, err
+		if !explicit {
+			v, err = r.eval(expr)
+			if err != nil {
+				return runtimeValue{}, err
+			}
 		}
 
 		if element.kind == "bit" && typ.Element.Size == nil && len(a.shape) == 1 {
@@ -152,9 +170,11 @@ func (r *resolver) arrayDeclaration(op *ir.Declaration) (runtimeValue, error) {
 
 		if src, ok := v.(runtimeValue); ok && src.array != nil {
 			a.zero = src.array.zero
+			a.view = src.array.view
+			a.writes = slices.Clone(src.array.writes)
 		}
 
-		a.items, err = element.arrayItems(a.shape, v)
+		a.items, err = element.arrayItems(a.shape, v, explicit)
 		if err != nil {
 			return runtimeValue{}, err
 		}
@@ -199,10 +219,10 @@ func (r *resolver) arraySize(expr ir.Expr) (int, error) {
 
 // Convert each leaf using the declared element type. Check every row, not
 // just the first, and copy values when initializing from another array.
-func (element runtimeValue) arrayItems(shape []int, v any) ([]any, error) {
+func (element runtimeValue) arrayItems(shape []int, v any, explicit bool) ([]any, error) {
 	items, ok := v.([]any)
 	if src, typed := v.(runtimeValue); typed && src.array != nil {
-		if !element.matchesElement(src) {
+		if !explicit && !element.matchesElement(src) {
 			return nil, fmt.Errorf("array element type or width mismatch")
 		}
 
@@ -251,7 +271,7 @@ func (element runtimeValue) arrayItems(shape []int, v any) ([]any, error) {
 	for i, item := range items {
 		var err error
 		if len(shape) > 1 {
-			out[i], err = element.arrayItems(shape[1:], item)
+			out[i], err = element.arrayItems(shape[1:], item, explicit)
 		} else {
 			_, nested := item.([]any)
 			if nested {
@@ -302,17 +322,24 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) 
 	}
 	shape = append(shape, a.shape[len(exprs):]...)
 
+	view := arrayRef{axes: slices.Clone(a.view)}
+	view.selectAxes(a.shape, selections)
 	var selected any
 	if !slices.ContainsFunc(selections, func(s arraySelection) bool { return s.count < 0 }) {
 		selected = selectArray(a.items, selections)
 	}
 
 	if len(shape) == 0 {
+		src.array = nil
+		for _, write := range a.writes {
+			if view.intersects(arrayRef{axes: write}) {
+				return src, nil
+			}
+		}
 		if selected != nil {
 			return selected, nil
 		}
 
-		src.array = nil
 		if a.zero && !src.dynamicWidth {
 			return value.CastOperand(nil, src.kind, src.width)
 		}
@@ -322,9 +349,11 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) 
 
 	items, _ := selected.([]any)
 	src.array = &arrayValue{
-		shape: shape,
-		items: items,
-		zero:  a.zero,
+		shape:  shape,
+		items:  items,
+		zero:   a.zero,
+		view:   view.axes,
+		writes: a.writes,
 	}
 
 	return src, nil
@@ -470,6 +499,12 @@ func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, er
 		}
 		root = index.Value
 	}
+	if cast, ok := root.(*ir.CastExpr); ok && cast.Type.Kind == "array" {
+		// Explicit array casts create independent temporary storage.
+		ref.base = &variable{}
+		v, err := r.eval(expr)
+		return v, ref, err
+	}
 	id, ok := root.(*ir.Identifier)
 	if !ok {
 		return nil, ref, fmt.Errorf("requires an array reference")
@@ -484,6 +519,23 @@ func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, er
 	}
 	v, err := r.eval(expr)
 	return v, ref, err
+}
+
+// Discard only cells that may have changed. Tracking ranges keeps a large
+// default-initialized array sparse and preserves known values outside a slice.
+func (a *arrayValue) invalidate(axes []arraySelection) {
+	if len(axes) == 0 {
+		a.items = nil
+		a.zero = false
+		a.writes = nil
+		return
+	}
+	if a.view != nil {
+		view := arrayRef{axes: slices.Clone(a.view)}
+		view.selectAxes(a.shape, axes)
+		axes = view.axes
+	}
+	a.writes = append(a.writes, axes)
 }
 
 // Scalar subscripts fix an axis. Later subscripts operate on the remaining axes.
@@ -593,6 +645,9 @@ func (r *resolver) measureTarget(target ir.Expr) (register, error) {
 	if !ok {
 		src = runtimeOperand(v.value)
 	}
+	if src.kind == "angle" && src.width == value.Unsized && !src.dynamicWidth {
+		src.width = value.DefaultAngleWidth
+	}
 	var shape, strides []int
 	width := max(1, src.width)
 	if src.array != nil {
@@ -608,12 +663,17 @@ func (r *resolver) measureTarget(target ir.Expr) (register, error) {
 		}
 	}
 	offset := 0
+	var ref arrayRef
 	for len(shape) > 0 && len(chain) > 0 {
 		indices := chain[0].Indices
 		chain = chain[1:]
 		if len(indices) > len(shape) {
 			return register{}, fmt.Errorf("too many array indices")
 		}
+		if ref.axes == nil {
+			ref.selectAxes(shape, nil)
+		}
+		var selections []arraySelection
 		axis := 0
 		for _, index := range indices {
 			sel, err := r.arraySelection(index, shape[axis])
@@ -623,6 +683,7 @@ func (r *resolver) measureTarget(target ir.Expr) (register, error) {
 			if sel.count < 1 {
 				return register{}, fmt.Errorf("measurement requires static nonempty indices")
 			}
+			selections = append(selections, sel)
 			offset += int(sel.start) * strides[axis]
 			if sel.step == 0 {
 				shape = slices.Delete(shape, axis, axis+1)
@@ -633,6 +694,7 @@ func (r *resolver) measureTarget(target ir.Expr) (register, error) {
 			strides[axis] *= int(sel.step)
 			axis++
 		}
+		ref.selectAxes(nil, selections)
 	}
 	word := src.isWord()
 	if !word && src.kind != "bit" {
@@ -673,7 +735,7 @@ func (r *resolver) measureTarget(target ir.Expr) (register, error) {
 		offsets, multiple = next, array || (word && i == 0 && len(chain) > 1)
 	}
 	if src.array != nil {
-		src.array.items, src.array.zero = nil, false
+		src.array.invalidate(ref.axes)
 	} else {
 		v.value = src
 	}

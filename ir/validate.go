@@ -382,6 +382,18 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowCo
 			return fmt.Errorf("invalid gate definition %q", node.Name)
 		}
 
+		names := make(map[string]bool)
+		for _, group := range [][]string{node.Params, node.Qubits} {
+			for _, name := range group {
+				if name == "" {
+					return fmt.Errorf("gate parameter has no name")
+				}
+				if names[name] {
+					return fmt.Errorf("duplicate gate parameter %q", name)
+				}
+				names[name] = true
+			}
+		}
 		flow = flowContext{inGate: true}
 		numQubits = len(node.Qubits)
 		body(node.Body)
@@ -391,11 +403,16 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowCo
 			return fmt.Errorf("function has no name")
 		}
 
+		names := make(map[string]bool)
 		for i := range node.Params {
 			if node.Params[i].Name == "" {
 				return fmt.Errorf("parameter has no name")
 			}
 
+			if names[node.Params[i].Name] {
+				return fmt.Errorf("duplicate function parameter %q", node.Params[i].Name)
+			}
+			names[node.Params[i].Name] = true
 			children = append(children, &node.Params[i].Type)
 		}
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/itsubaki/qasm/ir"
+	"github.com/itsubaki/qasm/value"
 )
 
 // Lookup reports whether a name is a compile-time constant and whether it
@@ -15,13 +16,26 @@ type Lookup func(name string) (constant, defined bool)
 // Array lengths and qubit parameter sizes may depend on earlier arguments.
 // Pass nil for size if the caller resolves the type immediately afterwards.
 func (lookup Lookup) CheckWidth(t ir.Type, size func(ir.Expr) (int, error)) error {
+	if err := lookup.CheckCasts(size, t.Dimensions...); err != nil {
+		return err
+	}
+	if err := lookup.CheckCasts(size, t.Size, t.Rank); err != nil {
+		return err
+	}
 	if t.Kind != "qubit" && t.Size != nil {
 		if !lookup.Expr(t.Size) {
 			return fmt.Errorf("%s size requires a constant expression", t.Kind)
 		}
 		if size != nil {
-			if _, err := size(t.Size); err != nil {
+			width, err := size(t.Size)
+			if err != nil {
 				return err
+			}
+			switch t.Kind {
+			case "float", "int", "uint", "angle":
+				if _, err := value.Cast(nil, t.Kind, width); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -39,6 +53,43 @@ func (lookup Lookup) CheckWidth(t ir.Type, size func(ir.Expr) (int, error)) erro
 
 	if t.Element != nil {
 		return lookup.CheckWidth(*t.Element, size)
+	}
+	return nil
+}
+
+// CheckCasts inspects cast types without evaluating values, including short-circuited operands.
+func (lookup Lookup) CheckCasts(size func(ir.Expr) (int, error), exprs ...ir.Expr) error {
+	for _, expr := range exprs {
+		var err error
+		switch x := expr.(type) {
+		case *ir.CastExpr:
+			if err = lookup.CheckWidth(x.Type, size); err == nil {
+				err = lookup.CheckCasts(size, x.Value)
+			}
+		case *ir.UnaryExpr:
+			err = lookup.CheckCasts(size, x.Value)
+		case *ir.BinaryExpr:
+			err = lookup.CheckCasts(size, x.Left, x.Right)
+		case *ir.IndexExpr:
+			if err = lookup.CheckCasts(size, x.Value); err == nil {
+				err = lookup.CheckCasts(size, x.Indices...)
+			}
+		case *ir.RangeExpr:
+			err = lookup.CheckCasts(size, x.Start, x.Step, x.Stop)
+		case *ir.ArrayExpr:
+			err = lookup.CheckCasts(size, x.Values...)
+		case *ir.SetExpr:
+			err = lookup.CheckCasts(size, x.Values...)
+		case *ir.ConcatExpr:
+			err = lookup.CheckCasts(size, x.Values...)
+		case *ir.CallExpr:
+			err = lookup.CheckCasts(size, x.Args...)
+		case *ir.MeasureExpr:
+			err = lookup.CheckCasts(size, x.Operand)
+		}
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }

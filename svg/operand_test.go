@@ -193,6 +193,56 @@ func TestNewLayout_invalidOperand(t *testing.T) {
 		want string
 	}{
 		{
+			name: "runtimePowerIntegerWidth",
+			text: `def f(qubit q)->int[3]{return 2;} qubit q; bit[3] b=bit[3](2**f(q));`,
+			want: "integer to bit width mismatch",
+		},
+		{
+			name: "shortCircuitCastWidth",
+			text: `int n=2; bool b=true || int[n](1)==1;`,
+			want: "constant expression",
+		},
+		{
+			name: "shortCircuitFractionalWidth",
+			text: `const bool b=false && int[2.5](1)==1;`,
+			want: "expected an integer",
+		},
+		{
+			name: "qubitParameterCastWidth",
+			text: `def f(int n, qubit[int[n](1)] q){}`,
+			want: "constant expression",
+		},
+		{
+			name: "arrayParameterCastWidth",
+			text: `def f(int n, readonly array[int,int[n](1)] a){}`,
+			want: "constant expression",
+		},
+		{
+			name: "runtimeAngleNegativeDivisor",
+			text: `angle[4] a; float b=float(a/(-2));`,
+			want: "negative angle divisor",
+		},
+		{
+			name: "runtimePowerFloatBase",
+			text: `def f(qubit a)->float{return 1.5;} qubit q; bit[3] b=bit[3](f(q)**2);`,
+			want: "expected an integer",
+		},
+		{
+			name: "runtimePowerFloatExponent",
+			text: `def f(qubit a)->float{return 1.5;} qubit q; bit[3] b=bit[3](2**f(q));`,
+			want: "expected an integer",
+		},
+		{
+			name: "bitVectorComparedToNegative",
+			text: `bit[2] b; bool k=b == -1;`,
+			want: "unexpected uint and int64",
+		},
+		{
+			name: "negativeComparedToBitVector",
+			text: `bit[2] b; bool k= -1 != b;`,
+			want: "unexpected int64 and uint",
+		},
+		{
 			name: "scalarBitArgument",
 			text: `bit b; qubit q; rx(b) q;`,
 			want: "numeric argument",

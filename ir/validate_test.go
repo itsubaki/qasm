@@ -221,6 +221,46 @@ func TestValidate_invalid(t *testing.T) {
 		want    string
 	}{
 		{
+			name: "duplicateFunctionParameter",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Params: []ir.Parameter{
+							{Name: "a", Type: ir.Type{Kind: "int"}},
+							{Name: "a", Type: ir.Type{Kind: "int"}},
+						},
+					},
+				},
+			},
+			want: "duplicate function parameter",
+		},
+		{
+			name: "duplicateGateQubit",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.GateDefinition{
+						Name:   "g",
+						Qubits: []string{"a", "a"},
+					},
+				},
+			},
+			want: "duplicate gate parameter",
+		},
+		{
+			name: "gateParameterShadowsQubit",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.GateDefinition{
+						Name:   "g",
+						Params: []string{"a"},
+						Qubits: []string{"a"},
+					},
+				},
+			},
+			want: "duplicate gate parameter",
+		},
+		{
 			name: "physicalQubitInGate",
 			circuit: &ir.Circuit{
 				Ops: []ir.Op{

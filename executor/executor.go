@@ -404,58 +404,11 @@ func (e *executor) execute(ops []ir.Op) error {
 }
 
 func (e *executor) checkWidth(typ ir.Type) error {
-	if err := constant.Lookup(e.lookupConstant).CheckWidth(typ, e.size); err != nil {
-		return err
-	}
-	for {
-		if err := e.checkCasts(typ.Dimensions...); err != nil {
-			return err
-		}
-		if typ.Kind == "qubit" {
-			return e.checkCasts(typ.Size)
-		}
-		if typ.Element == nil {
-			return nil
-		}
-		typ = *typ.Element
-	}
+	return constant.Lookup(e.lookupConstant).CheckWidth(typ, e.size)
 }
 
-// Inspect cast types without evaluating values, including short-circuited operands.
 func (e *executor) checkCasts(exprs ...ir.Expr) error {
-	for _, expr := range exprs {
-		var err error
-		switch x := expr.(type) {
-		case *ir.CastExpr:
-			if err = e.checkWidth(x.Type); err == nil {
-				err = e.checkCasts(x.Value)
-			}
-		case *ir.UnaryExpr:
-			err = e.checkCasts(x.Value)
-		case *ir.BinaryExpr:
-			err = e.checkCasts(x.Left, x.Right)
-		case *ir.IndexExpr:
-			if err = e.checkCasts(x.Value); err == nil {
-				err = e.checkCasts(x.Indices...)
-			}
-		case *ir.RangeExpr:
-			err = e.checkCasts(x.Start, x.Step, x.Stop)
-		case *ir.ArrayExpr:
-			err = e.checkCasts(x.Values...)
-		case *ir.SetExpr:
-			err = e.checkCasts(x.Values...)
-		case *ir.ConcatExpr:
-			err = e.checkCasts(x.Values...)
-		case *ir.CallExpr:
-			err = e.checkCasts(x.Args...)
-		case *ir.MeasureExpr:
-			err = e.checkCasts(x.Operand)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	return constant.Lookup(e.lookupConstant).CheckCasts(e.size, exprs...)
 }
 
 // Check static constraints even in skipped branches and uncalled functions.
@@ -474,16 +427,15 @@ func (e *executor) checkBlock(ops []ir.Op) error {
 func (e *executor) checkOp(op ir.Op) error {
 	switch op := op.(type) {
 	case *ir.Declaration:
-		if op.Constant && !op.Input && op.Type.Kind != "qubit" {
-			return e.declaration(op)
-		}
-
 		if err := e.checkWidth(op.Type); err != nil {
 			return err
 		}
 
 		if err := e.checkCasts(op.Value); err != nil {
 			return err
+		}
+		if op.Constant && !op.Input && op.Type.Kind != "qubit" {
+			return e.declaration(op)
 		}
 		e.env.symbols[op.Name] = &binding{typ: op.Type}
 	case *ir.Alias:
@@ -512,10 +464,10 @@ func (e *executor) checkOp(op ir.Op) error {
 		}
 		remaining := len(op.Operands)
 		for _, mod := range op.Modifiers {
+			if err := e.checkCasts(mod.Argument); err != nil {
+				return err
+			}
 			if mod.Kind != ir.Ctrl && mod.Kind != ir.NegCtrl {
-				if err := e.checkCasts(mod.Argument); err != nil {
-					return err
-				}
 				continue
 			}
 			if !e.constantExpr(mod.Argument) {
@@ -678,6 +630,10 @@ func (e *executor) subjectType(expr ir.Expr) ir.Type {
 		case "==", "!=", "<", "<=", ">", ">=", "&&", "||":
 			return ir.Type{Kind: "bool"}
 		case "<<", ">>":
+			right := e.subjectType(x.Right)
+			if right.Kind != "" && right.Kind != "int" && right.Kind != "uint" {
+				return right
+			}
 			return e.subjectType(x.Left)
 		}
 		left, right := e.subjectType(x.Left), e.subjectType(x.Right)
@@ -693,8 +649,8 @@ func (e *executor) subjectType(expr ir.Expr) ir.Type {
 		if left.Kind == "bit" || right.Kind == "bit" {
 			return ir.Type{Kind: "bit"}
 		}
-		if left.Kind == "bool" && right.Kind == "bool" {
-			return left
+		if right.Kind != "" && right.Kind != "int" && right.Kind != "uint" {
+			return right
 		}
 		if x.Operator == "**" && e.constantExpr(x.Right) {
 			if v, err := e.expr(x.Right); err == nil {
@@ -779,6 +735,9 @@ func (e *executor) switchCases(op *ir.Switch) (map[any][]ir.Op, error) {
 		}
 
 		for _, expr := range item.Values {
+			if err := e.checkCasts(expr); err != nil {
+				return nil, err
+			}
 			if !e.constantExpr(expr) {
 				return nil, fmt.Errorf("switch case requires a constant expression")
 			}

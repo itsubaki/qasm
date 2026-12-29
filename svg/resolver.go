@@ -30,10 +30,11 @@ type functionInfo struct {
 }
 
 type gateInfo struct {
-	arity    int
-	controls int
-	target   string
-	swap     bool
+	parameters int
+	arity      int
+	controls   int
+	target     string
+	swap       bool
 }
 
 // Block scopes share mutable values and the wires allocated on first measurement.
@@ -78,8 +79,8 @@ func newResolver(circuit *ir.Circuit) *resolver {
 			"ℇ":     math.E,
 		},
 		gates: map[string]gateInfo{
-			"U":      {arity: 1},
-			"gphase": {arity: 0},
+			"U":      {arity: 1, parameters: 3},
+			"gphase": {arity: 0, parameters: 1},
 		},
 	}
 }
@@ -108,7 +109,9 @@ func (r *resolver) operation(op ir.Op) error {
 			r.keepCase[strings.ToUpper(op.Name)] = true
 		}
 
-		r.gates[op.Name] = r.gateInfo(op)
+		info := r.gateInfo(op)
+		info.parameters = len(op.Params)
+		r.gates[op.Name] = info
 		return nil
 	case *ir.FunctionDefinition:
 		if err := r.checkSignature(op); err != nil {
@@ -133,8 +136,11 @@ func (r *resolver) operation(op ir.Op) error {
 	case *ir.Reset:
 		// Resets are omitted from the diagram, as in the original renderer.
 		if op.Operand != nil {
-			_, err := r.quantum(op.Operand)
-			return err
+			reg, err := r.quantum(op.Operand)
+			if err != nil {
+				return err
+			}
+			return uniqueQubits(reg.qubits)
 		}
 
 		return nil
@@ -164,6 +170,9 @@ func (r *resolver) operation(op ir.Op) error {
 		}
 
 		if len(qubits) > 0 {
+			if err := uniqueQubits(qubits); err != nil {
+				return err
+			}
 			r.ops = append(r.ops, &ir.Barrier{
 				Qubits: qubits})
 		}
@@ -779,6 +788,9 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 		return fmt.Errorf("undefined gate %q", op.Name)
 	}
 
+	if len(op.Params) != info.parameters {
+		return fmt.Errorf("%s expects %d parameters, got %d", op.Name, info.parameters, len(op.Params))
+	}
 	if len(operands) != info.arity+controlCount {
 		return fmt.Errorf("%s expects %d operands, got %d", op.Name, info.arity+controlCount, len(operands))
 	}
@@ -839,13 +851,8 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 		return err
 	}
 
-	seen := make(map[ir.Qubit]bool)
-	for _, qubit := range op.Qubits {
-		if seen[qubit] {
-			return fmt.Errorf("duplicate qubit %d", qubit)
-		}
-
-		seen[qubit] = true
+	if err := uniqueQubits(op.Qubits); err != nil {
+		return err
 	}
 
 	if op.Name != "gphase" || op.Body != nil {
@@ -940,7 +947,23 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	return nil
 }
 
+func uniqueQubits(qubits []ir.Qubit) error {
+	seen := make(map[ir.Qubit]bool)
+	for _, qubit := range qubits {
+		if seen[qubit] {
+			return fmt.Errorf("duplicate qubit %d", qubit)
+		}
+
+		seen[qubit] = true
+	}
+
+	return nil
+}
+
 func (r *resolver) measurement(qubits []ir.Qubit, clbits []ir.Clbit) error {
+	if err := uniqueQubits(qubits); err != nil {
+		return err
+	}
 	if len(clbits) > 0 && len(qubits) != len(clbits) {
 		return fmt.Errorf("measurement size mismatch: qubits=%d, bits=%d", len(qubits), len(clbits))
 	}
@@ -1151,8 +1174,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	// have changed through a mutable array or one of its slices.
 	for _, ref := range refs {
 		if src, ok := ref.base.value.(runtimeValue); ok && src.array != nil {
-			src.array.items = nil
-			src.array.zero = false
+			src.array.invalidate(ref.axes)
 		}
 	}
 
@@ -1247,6 +1269,9 @@ func (dst runtimeValue) convert(number any) (any, error) {
 			return nil, fmt.Errorf("scalar bit to register requires width 1")
 		}
 		src.width = 1
+	}
+	if dst.kind == "bit" && src.kind == "" && src.width != value.Unsized && width != value.Unsized && src.width != width {
+		return nil, fmt.Errorf("integer to bit width mismatch: got=%d, want=%d", src.width, width)
 	}
 	if isScalarBit(dst) && src.canBeInteger() && src.width > 1 {
 		return nil, fmt.Errorf("integer to bit width mismatch: got=%d, want=1", src.width)
@@ -1357,11 +1382,13 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 		if err := constant.Lookup(r.lookupConstant).CheckWidth(expr.Type, nil); err != nil {
 			return nil, err
 		}
+		if expr.Type.Kind == "array" {
+			return r.arrayValue(expr.Type, expr.Value, false, true)
+		}
 		v, err := r.eval(expr.Value)
 		if err != nil {
 			return nil, err
 		}
-
 		return r.cast(v, expr.Type)
 	case *ir.UnaryExpr:
 		v, err := r.eval(expr.Value)
@@ -1391,7 +1418,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			}
 
 			if expr.Operator == "&&" && !condition || expr.Operator == "||" && condition {
-				return condition, nil
+				return condition, constant.Lookup(r.lookupConstant).CheckCasts(r.arraySize, expr.Right)
 			}
 		}
 

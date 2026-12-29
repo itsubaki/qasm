@@ -2537,6 +2537,41 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "shortCircuitConstWidth",
+			text: `const bool b=true || int[2.5](1)==1;`,
+			want: "expected an integer",
+		},
+		{
+			name: "shortCircuitControlWidth",
+			text: `qubit[2] q; ctrl(int(true || int[1.5](0)==0)) @ U(0,0,0) q[0],q[1];`,
+			want: "expected an integer",
+		},
+		{
+			name: "shortCircuitCaseWidth",
+			text: `switch(1){case int(true || int[1.5](0)==0){}}`,
+			want: "expected an integer",
+		},
+		{
+			name: "nestedWidthCast",
+			text: `int[1+int(false && int[2.5](1)==0)] n;`,
+			want: "expected an integer",
+		},
+		{
+			name: "uncalledUnsupportedWidth",
+			text: `def f(){float[16] n;}`,
+			want: "unsupported float width 16",
+		},
+		{
+			name: "unreachableSwitchRightBoolean",
+			text: `if(false){switch(1+true){case 1{}}}`,
+			want: "switch requires an integer",
+		},
+		{
+			name: "uncalledSwitchShiftCount",
+			text: `def f(){switch(1 << 2.5){case 1{}}}`,
+			want: "switch requires an integer",
+		},
+		{
 			name: "uncalledFractionalWidth",
 			text: `def f(){int[2.5] n;}`,
 			want: "expected an integer",

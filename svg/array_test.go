@@ -18,6 +18,48 @@ func TestNewLayout_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name:   "measurementPreservesOtherElement",
+			decl:   `qubit[2] q; array[bit[2],2] a={"01","00"};`,
+			call:   `a[1]=measure q; x q[uint(a[0])];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {1}},
+		},
+		{
+			name:   "measurementPreservesOtherColumn",
+			decl:   `qubit[2] q; array[bit,2,2] a;`,
+			call:   `a[0:1,1]=measure q; x q[int(a[0][0])];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {0}},
+		},
+		{
+			name:   "mutableSlicePreservesOtherElement",
+			decl:   `def f(mutable array[int,1] a,qubit b){a[0]=0;} array[int,2] v={0,1}; qubit[2] q;`,
+			call:   `f(v[0:0],q[0]); x q[v[1]];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:   "mutableStridedView",
+			decl:   `def f(mutable array[int,2] a,qubit b){} array[int,4] v={0,1,0,1}; qubit[2] q;`,
+			call:   `f(v[0:2:2],q[0]); x q[v[1:3][0]];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:   "explicitArrayCast",
+			decl:   `array[int,2] a={1,0}; qubit[2] q;`,
+			call:   `array[float,2] b=array[float,2](a); x q[int(b[0])];`,
+			qubits: [][]ir.Qubit{{1}},
+		},
+		{
+			name:   "castTemporary",
+			decl:   `def f(mutable array[int,2] a,qubit b){} array[int,2] v={1,0}; qubit[2] q;`,
+			call:   `f(array[int,2](v),q[0]); x q[v[0]];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:   "defaultAngleMeasurement",
+			decl:   `qubit q; angle a; angle b=0; array[angle,2] v;`,
+			call:   `a[0]=measure q; b[0]=measure q; v[1][0]=measure q;`,
+			qubits: [][]ir.Qubit{{0}, {0}, {0}},
+		},
+		{
 			name:   "disjointMutableSlices",
 			decl:   `def f(mutable array[int,2] a,mutable array[int,2] b,qubit c){} qubit q; array[int,4] v;`,
 			call:   `f(v[0:2:2],v[1:2:3],q);`,
@@ -250,6 +292,26 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "measuredArrayIndex",
+			text: `qubit[2] q; array[bit[2],2] a={"01","00"}; a[1]=measure q; x q[uint(a[1])];`,
+			want: "static number",
+		},
+		{
+			name: "measuredColumnIndex",
+			text: `qubit[2] q; array[bit,2,2] a; a[0:1,1]=measure q; x q[int(a[0][1])];`,
+			want: "static number",
+		},
+		{
+			name: "arrayCastWrongDimension",
+			text: `array[int,2] a; array[float,3] b=array[float,3](a);`,
+			want: "array size mismatch",
+		},
+		{
+			name: "arrayCastBitToFloat",
+			text: `array[bit,2] a={true,false}; array[float,2] b=array[float,2](a);`,
+			want: "cannot convert bit",
+		},
 		{
 			name: "mutableInput",
 			text: `def f(mutable array[bit,2] a,qubit c){} input bit[2] v; qubit q; f(v,q);`,
