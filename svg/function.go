@@ -43,38 +43,30 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	}
 
 	// Evaluate all arguments in the caller before any signature expressions.
-	type argument struct {
-		value any
-		ref   *arrayRef
-	}
-
-	args := make([]argument, len(expr.Args))
+	args := make([]variable, len(expr.Args))
 	var refs []arrayRef
 	for i, arg := range expr.Args {
 		var err error
 		param := function.Params[i]
 		switch param.Type.Kind {
 		case "array":
-			var ref arrayRef
-			args[i].value, ref, err = r.arrayArgument(arg, param.Type.ReadOnly)
+			src, err := r.arrayArgument(arg, param.Type.ReadOnly)
 			if err != nil {
 				return nil, fmt.Errorf("array parameter %q: %w", param.Name, err)
 			}
 
-			// Native arrays already share their write history. Only bit rows
-			// need a projection back to the register or cell they came from.
-			if src, ok := args[i].value.(runtimeValue); (!ok || src.array == nil) && ref.base != nil {
-				args[i].ref = &ref
+			if src.projected && src.ref.base != nil {
+				args[i].projection = &src
 			} else {
-				args[i].value = arrayOperand(args[i].value)
+				args[i].value = src.load()
 			}
 
 			if !param.Type.ReadOnly {
-				if ref.overlaps(refs) {
+				if src.ref.overlaps(refs) {
 					return nil, fmt.Errorf("overlapping mutable array argument %q", param.Name)
 				}
 
-				refs = append(refs, ref)
+				refs = append(refs, src.ref)
 			}
 		case "qubit":
 			args[i].value, err = r.quantum(arg)
@@ -108,12 +100,8 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	seen := make(map[ir.Qubit]bool)
 	for i, param := range function.Params {
 		if param.Type.Kind != "qubit" {
-			v := args[i].value
-			binding := &variable{
-				value:      v,
-				projection: args[i].ref,
-				readOnly:   param.Type.ReadOnly,
-			}
+			binding := &args[i]
+			binding.readOnly = param.Type.ReadOnly
 
 			if param.Type.Kind == "array" {
 				src, ok := binding.load().(runtimeValue)
@@ -130,7 +118,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 					return nil, err
 				}
 
-				binding.value, err = dst.convert(v)
+				binding.value, err = dst.convert(binding.value)
 				if err != nil {
 					return nil, err
 				}

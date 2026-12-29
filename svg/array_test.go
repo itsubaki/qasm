@@ -499,6 +499,16 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		want string
 	}{
 		{
+			name: "registerToIntegerArray",
+			text: `bit[2] b="01"; array[int,2] a=array[int,2](b);`,
+			want: "expected array initializer",
+		},
+		{
+			name: "propagateUnknownSign",
+			text: `qubit[2] q; array[int[2],1] b={-1}; b[0][0]=measure q[0]; x q[int(array[uint[3],1](b)[0][0])];`,
+			want: "static number",
+		},
+		{
 			name: "measuredColumnAfterReverse",
 			text: `qubit[2] q; array[bit,2,3] a={{0,0,0},{1,0,1}};
 				a[1:-1:0,2:-1:0][0,0:1]=measure q; x q[int(a[1,2])];`,

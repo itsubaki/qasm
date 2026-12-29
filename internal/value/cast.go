@@ -139,6 +139,9 @@ type sizedInteger struct {
 // Bit preserves the one-bit encoding of scalar bit operands during evaluation.
 type Bit bool
 
+// Unsized integer operands use the same width for casts and arithmetic.
+const defaultIntegerWidth = 64
+
 // DefaultAngleWidth is the precision used for machine-sized angle operands.
 const DefaultAngleWidth = 64
 
@@ -416,7 +419,7 @@ func castAngle(val any, width int) (any, error) {
 
 func castInteger(val any, kind string, width int) (any, error) {
 	if width == Unsized {
-		width = 64
+		width = defaultIntegerWidth
 	}
 
 	if width < 1 || width > 64 {

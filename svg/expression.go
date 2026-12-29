@@ -90,6 +90,11 @@ func (dst runtimeValue) convert(number any) (any, error) {
 		return nil, err
 	}
 
+	if src.canBeInteger() && dst.canBeInteger() {
+		dst.bits = src.bits.resize(src.scalar(), dst.scalar().IntegerWidth())
+		return dst.resolveBits()
+	}
+
 	if src.scalar().PreservesBits(dst.scalar()) {
 		dst.bits = src.bits
 	}

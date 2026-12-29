@@ -18,11 +18,57 @@ type arrayRef struct {
 	unknown bool // A runtime slice can change any bit within the original view.
 }
 
+// Keep the evaluated operand with its storage until cast dimensions or
+// parameter sizes have run. A projected array remains an array regardless
+// of the destination element type.
+type arraySource struct {
+	value     any
+	ref       arrayRef
+	projected bool
+}
+
+func (r *resolver) captureArray(expr ir.Expr, argument bool) (arraySource, error) {
+	var ref arrayRef
+	v, word, err := r.evalReference(expr, &ref)
+	if err != nil {
+		return arraySource{}, err
+	}
+
+	// A word slice is already a copy when the index expression finishes.
+	if word {
+		if argument {
+			return arraySource{}, fmt.Errorf("word slices are not array references")
+		}
+
+		return arraySource{value: v}, nil
+	}
+
+	src, ok := v.(runtimeValue)
+	if ok && src.isBitArray() && ref.base != nil && ref.base.projection != nil {
+		return ref.forward(), nil
+	}
+
+	return arraySource{
+		value:     v,
+		ref:       ref,
+		projected: argument && (!ok || src.array == nil),
+	}, nil
+}
+
+func (s arraySource) load() any {
+	v := s.ref.read(s.value)
+	if s.projected {
+		return arrayOperand(v)
+	}
+
+	return v
+}
+
 // A bit row passed as array[bit, n] is a view. Later parameter sizes can
 // call functions that mutate the same storage through another parameter.
 func (v *variable) load() any {
 	if v.projection != nil {
-		return arrayOperand(v.projection.read(v.value))
+		return v.projection.load()
 	}
 
 	if src, ok := v.value.(runtimeValue); ok && src.isBitVector() && src.bits != nil {
@@ -54,31 +100,22 @@ func (ref arrayRef) invalidate() {
 // A forwarded bit row still points to its original register or array cell.
 // Compose slices once at argument evaluation, keeping reads and writes on
 // the same storage even across several nested calls.
-func (ref arrayRef) forward(v any) (any, arrayRef) {
-	if ref.base == nil || ref.base.projection == nil {
-		return v, ref
-	}
-
-	src, ok := v.(runtimeValue)
-	if !ok || !src.isBitArray() {
-		return v, ref
-	}
-
+func (ref arrayRef) forward() arraySource {
 	root := *ref.base.projection
 	if len(ref.axes) == 0 {
-		return ref.base.value, root
+		return root
 	}
 
 	axis := ref.axes[0]
-	row := runtimeValue{
+	root.value = runtimeValue{
 		kind:         "bit",
 		width:        axis.Count,
 		dynamicWidth: axis.Count == index.Unknown,
 	}
 
 	if axis.Count == index.Unknown {
-		root.unknown = true
-		return row, root
+		root.ref.unknown = true
+		return root
 	}
 
 	selected := make([]int64, axis.Count)
@@ -86,8 +123,8 @@ func (ref arrayRef) forward(v any) (any, arrayRef) {
 		selected[i] = axis.At(i)
 	}
 
-	root.selectBits(selected)
-	return row, root
+	root.ref.selectBits(selected)
+	return root
 }
 
 // Compose register selections without evaluating any subscript twice.
@@ -184,34 +221,23 @@ func indexChain(expr ir.Expr) (ir.Expr, []*ir.IndexExpr) {
 	}
 }
 
-func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, error) {
-	var ref arrayRef
+func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (arraySource, error) {
 	root, _ := indexChain(expr)
 	switch root := root.(type) {
 	case *ir.CastExpr:
 		if root.Type.Kind != "array" {
-			return nil, ref, fmt.Errorf("requires an array reference")
+			return arraySource{}, fmt.Errorf("requires an array reference")
 		}
 	case *ir.Identifier:
 		base, _ := r.values[root.Name].(*variable)
 		if !readonly && (base == nil || base.readOnly) {
-			return nil, ref, fmt.Errorf("cannot pass a readonly array to a mutable parameter")
+			return arraySource{}, fmt.Errorf("cannot pass a readonly array to a mutable parameter")
 		}
 	default:
-		return nil, ref, fmt.Errorf("requires an array reference")
+		return arraySource{}, fmt.Errorf("requires an array reference")
 	}
 
-	v, word, err := r.evalReference(expr, &ref)
-	if err != nil {
-		return nil, ref, err
-	}
-
-	if word {
-		return nil, ref, fmt.Errorf("word slices are not array references")
-	}
-
-	v, ref = ref.forward(v)
-	return v, ref, nil
+	return r.captureArray(expr, true)
 }
 
 // Discard only cells that may have changed. Tracking ranges keeps a large

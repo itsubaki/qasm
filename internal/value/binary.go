@@ -151,7 +151,7 @@ func integerOperand(v any) (any, int) {
 	case sizedInteger:
 		return n.value, n.width
 	case int, int64, uint:
-		return n, 64
+		return n, defaultIntegerWidth
 	default:
 		return v, 0
 	}

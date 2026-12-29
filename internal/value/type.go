@@ -23,6 +23,20 @@ func (t Type) CanBeInteger() bool {
 	return t.Kind == "int" || t.Kind == "uint"
 }
 
+// IntegerWidth returns the storage width used for casts and promotion.
+// An omitted width still denotes a machine integer, unlike a runtime width.
+func (t Type) IntegerWidth() int {
+	if !t.CanBeInteger() || t.DynamicWidth || t.MayFloat {
+		return Unsized
+	}
+
+	if t.Width == Unsized {
+		return defaultIntegerWidth
+	}
+
+	return t.Width
+}
+
 func (t Type) ScalarBit() bool {
 	return t.Kind == "bit" && t.Width == Unsized && !t.DynamicWidth
 }
@@ -152,7 +166,7 @@ func binaryType(op string, a, b Type, left, right any) (Type, error) {
 		}
 
 		if a.CanBeInteger() && !a.DynamicWidth && a.Width == Unsized && b.Width > 0 {
-			a.Width = 64
+			a.Width = defaultIntegerWidth
 		}
 
 		return a, nil
@@ -320,13 +334,8 @@ func integerResult(a, b Type) Type {
 	}
 
 	if a.Width != b.Width {
-		if a.Width == Unsized {
-			a.Width = 64
-		}
-
-		if b.Width == Unsized {
-			b.Width = 64
-		}
+		a.Width = a.IntegerWidth()
+		b.Width = b.IntegerWidth()
 	}
 
 	if b.Width > a.Width || b.Width == a.Width && b.Kind == "uint" {

@@ -99,6 +99,16 @@ A mask can make a function's return value irrelevant to an index. The function s
 
 The bit tests cover scalar masks, partially measured integers and angles, zero fill, signed right shifts and an unknown sign bit. [Array tests](../../svg/array_test.go) check that nested reversed measurements preserve untouched positions and invalidate written ones.
 
+### Follow-up findings from de51661
+
+| ID | Observation | Expected behavior | Representative cases |
+|---|---|---|---|
+| B14 | A cast dimension changed a projected bit row. SVG kept the old value for destinations such as `array[int,n]` and drew the flip on q[0] instead of q[1]. | Revisit the captured source after evaluating the dimensions, before converting its elements. Keep word slices as copies and retain bits outside the write. | `TestNewLayout_arrayCastViews`, `disjointConvertedView`, `wordCopyBeforeCastSize` |
+
+The [cast matrix](program_test.go) crosses eight sources, six destination types and three slices. In the 90 original cases SVG previously selected 45 incorrect wires. In the 54 cases involving a measurement and shift it selected another 30 incorrect wires. Each case checks executor state 2 and requires a static-number error from SVG. The separate disjoint and copy cases check the exact wire IDs of successful layouts.
+
+The integer cases cover literal masks, unequal widths, truncation, sign extension and zero extension. They include partially measured cells and a whole mutable array whose widened unsigned elements have known high bits. Tests also check that an unknown sign bit stays unknown.
+
 ## Run history
 
 ### Initial iteration from de31a2b
@@ -145,6 +155,12 @@ On macOS, `make qa`, `go test -count=1 ./tools/qa` and `go test -race -count=1 .
 The local replay included 1,044 subscript programs that passed the entire indexed storage to a mutable parameter. Before the fix SVG drew 252 incorrect targets. It now rejects all 1,044 because the selected bit may have changed. The permanent disjoint-slice case still renders. A separate 29,235 executions of earlier programs, type conversions and casts matched the previous results.
 
 The partial-bit replay used 5,966 programs with each of two deterministic measurement outcomes. For each outcome 4,387 layouts matched the executor's target and 1,579 were rejected. No accepted layout had a target mismatch. These counts apply to the local sample only.
+
+### Follow-up from de51661
+
+The macOS run passed `make qa`, `go test -count=1 ./tools/qa` and `go test -race -count=1 ./...`. Both fuzz targets ran 3,000 times. Both golangci-lint 2.12.2 and 2.15.0 reported zero issues.
+
+A local replay included the 144 array casts, 1,044 side-effecting subscripts, 850 nested measurement selections, 7,000 combinations of bit operations and 3,200 mixed-width integer programs with each of two deterministic measurement outcomes. Of 15,438 executions, 10,139 layouts matched the executor's target and 5,299 were rejected. All 144 casts now report a static-number error. These counts describe the sample only.
 
 ## Replaying failures
 

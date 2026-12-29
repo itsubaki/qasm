@@ -120,19 +120,12 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 		return runtimeValue{}, fmt.Errorf("array requires dimensions")
 	}
 
-	var v any
+	var source arraySource
 	var err error
-	var ref arrayRef
 	if explicit {
-		var word bool
-		v, word, err = r.evalReference(expr, &ref)
+		source, err = r.captureArray(expr, false)
 		if err != nil {
 			return runtimeValue{}, err
-		}
-
-		// Word indexing returns a copy before cast dimensions run.
-		if word {
-			ref = arrayRef{}
 		}
 	}
 
@@ -158,44 +151,91 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 		a.zero = !input
 	} else {
 		if !explicit {
-			v, err = r.eval(expr)
+			source.value, err = r.eval(expr)
 			if err != nil {
 				return runtimeValue{}, err
 			}
 		}
 
-		if element.kind == "bit" && typ.Element.Size == nil && len(a.shape) == 1 {
-			v, ref = ref.forward(v)
-			v = arrayOperand(ref.read(v))
-		}
-
-		if src, ok := v.(runtimeValue); ok && src.array != nil {
-			if explicit && src.kind == "bit" {
-				src = src.reshapeBits(element, len(a.shape))
-				v = src
-			}
-
-			a.zero = src.array.zero
-			a.view = src.array.view
-			a.writes = slices.Clone(src.array.writes)
-			sourceElement := src
-			sourceElement.array = nil
-			if !element.matchesElement(src) && !sourceElement.scalar().PreservesBits(element.scalar()) {
-				// A conversion can change the meaning of each bit position.
-				for i := range a.writes {
-					a.writes[i].bits = nil
-				}
-			}
-		}
-
-		a.items, err = element.arrayItems(a.shape, v, explicit, false)
-		if err != nil {
+		if err := a.initialize(element, source.load(), explicit); err != nil {
 			return runtimeValue{}, err
 		}
 	}
 
 	element.array = a
 	return element, nil
+}
+
+func (a *arrayValue) initialize(element runtimeValue, v any, explicit bool) error {
+	if element.scalar().ScalarBit() && len(a.shape) == 1 {
+		v = arrayOperand(v)
+	}
+
+	if src, ok := v.(runtimeValue); ok && src.array != nil {
+		if explicit && src.kind == "bit" {
+			src = src.reshapeBits(element, len(a.shape))
+			v = src
+		}
+
+		a.zero = src.array.zero
+		a.view = src.array.view
+		writes := src.array.writes
+		if !a.zero && src.array.items == nil && src.kind == "uint" && element.canBeInteger() {
+			// Model unknown unsigned cells as zero with every source bit
+			// invalidated. Widening then leaves the added high bits known.
+			a.zero = true
+			writes = []arrayWrite{{}}
+		}
+
+		src.array = nil
+		a.writes = convertWrites(writes, src.scalar(), element.scalar())
+	}
+
+	var err error
+	a.items, err = element.arrayItems(a.shape, v, explicit, false)
+	return err
+}
+
+// Keep array writes sparse. Apply the same width conversion to the
+// unknown positions as to each element, without expanding untouched rows.
+func convertWrites(writes []arrayWrite, src, dst value.Type) []arrayWrite {
+	if src.PreservesBits(dst) {
+		return slices.Clone(writes)
+	}
+
+	from, to := src.IntegerWidth(), dst.IntegerWidth()
+	var out []arrayWrite
+	for _, write := range writes {
+		if from <= 0 || to <= 0 {
+			write.bits = nil
+			out = append(out, write)
+			continue
+		}
+
+		mask := make(bits, from)
+		if write.bits != nil {
+			for i := range mask {
+				mask[i] = zeroBit
+			}
+
+			for _, n := range write.bits {
+				mask[n] = unknownBit
+			}
+		}
+
+		write.bits = nil
+		for i, b := range mask.resize(src, to) {
+			if b == unknownBit {
+				write.bits = append(write.bits, int64(i))
+			}
+		}
+
+		if len(write.bits) != 0 {
+			out = append(out, write)
+		}
+	}
+
+	return out
 }
 
 // An unknown integer can be used in a classical expression. A known

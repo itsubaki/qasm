@@ -74,6 +74,16 @@ func operand(v any) value.Operand {
 	return out
 }
 
+func operandBits(v any, width int) bits {
+	b := knownBits(v)
+	t := runtimeOperand(v).scalar()
+	if t.CanBeInteger() {
+		return b.resize(t, width)
+	}
+
+	return b
+}
+
 func runtimeBinary(op string, left, right any) (any, error) {
 	dst, err := inferred(value.BinaryType(op, operand(left), operand(right)))
 	if err != nil || dst.dynamicWidth || dst.mayFloat {
@@ -83,19 +93,16 @@ func runtimeBinary(op string, left, right any) (any, error) {
 	width := dst.width
 	if dst.scalar().ScalarBit() {
 		width = 1
+	} else if dst.canBeInteger() {
+		width = dst.scalar().IntegerWidth()
 	} else if !dst.isBitVector() && !dst.isWord() {
 		return dst, nil
 	}
 
 	switch op {
 	case "&", "|", "^":
-		a, b := knownBits(left), knownBits(right)
+		a, b := operandBits(left, width), operandBits(right, width)
 		if a == nil && b == nil {
-			return dst, nil
-		}
-
-		// Do not assume bit positions survive integer promotion.
-		if a != nil && len(a) != width || b != nil && len(b) != width {
 			return dst, nil
 		}
 
@@ -118,18 +125,5 @@ func runtimeBinary(op string, left, right any) (any, error) {
 		return dst, nil
 	}
 
-	if dst.scalar().ScalarBit() {
-		return dst.bits[0].scalar(), nil
-	}
-
-	encoded := dst.bits.pack()
-	if dst.isBitVector() {
-		return encoded, nil
-	}
-
-	if isStatic(encoded) {
-		return value.CastOperand(encoded, dst.kind, dst.width)
-	}
-
-	return dst, nil
+	return dst.resolveBits()
 }

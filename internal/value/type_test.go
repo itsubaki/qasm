@@ -93,3 +93,60 @@ func TestBinaryType_unsupportedOperator(t *testing.T) {
 		t.Errorf("BinaryType(unknown, int, int)=%v, want error", got)
 	}
 }
+
+func TestType_IntegerWidth(t *testing.T) {
+	cases := []struct {
+		name string
+		typ  value.Type
+		want int
+	}{
+		{
+			name: "explicit",
+			typ: value.Type{
+				Kind:  "uint",
+				Width: 3,
+			},
+			want: 3,
+		},
+		{
+			name: "omitted",
+			typ: value.Type{
+				Kind:  "int",
+				Width: value.Unsized,
+			},
+			want: 64,
+		},
+		{
+			name: "dynamic",
+			typ: value.Type{
+				Kind:         "uint",
+				Width:        value.Unsized,
+				DynamicWidth: true,
+			},
+			want: value.Unsized,
+		},
+		{
+			name: "possibleFloat",
+			typ: value.Type{
+				Kind:     "int",
+				Width:    3,
+				MayFloat: true,
+			},
+			want: value.Unsized,
+		},
+		{
+			name: "angle",
+			typ: value.Type{
+				Kind:  "angle",
+				Width: 3,
+			},
+			want: value.Unsized,
+		},
+	}
+
+	for _, c := range cases {
+		if got := c.typ.IntegerWidth(); got != c.want {
+			t.Errorf("%s: IntegerWidth(%+v)=%d, want %d", c.name, c.typ, got, c.want)
+		}
+	}
+}

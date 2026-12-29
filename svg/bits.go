@@ -39,11 +39,16 @@ func knownBits(v any) bits {
 	}
 
 	src := runtimeOperand(v)
-	if !src.isWord() {
+	width := src.scalar().IntegerWidth()
+	if src.kind == "angle" {
+		width = src.width
+	}
+
+	if width <= 0 {
 		return nil
 	}
 
-	encoded, err := value.Cast(v, "bit", src.width)
+	encoded, err := value.Cast(v, "bit", width)
 	if err != nil {
 		return nil
 	}
@@ -122,6 +127,57 @@ func (v runtimeValue) withoutBits(indices []int64) runtimeValue {
 	}
 
 	return v
+}
+
+// Preserve low bits and extend according to the source signedness.
+// Unknown sign bits stay unknown in every extended position.
+func (b bits) resize(src value.Type, width int) bits {
+	from := src.IntegerWidth()
+	if from <= 0 || width <= 0 {
+		return nil
+	}
+
+	if width <= from {
+		if b == nil {
+			return nil
+		}
+
+		return b[from-width:]
+	}
+
+	out := make(bits, width)
+	fill := zeroBit
+	if src.Kind == "int" {
+		fill = b.at(0)
+	}
+
+	for i := range width - from {
+		out[i] = fill
+	}
+
+	copy(out[width-from:], b)
+	return out
+}
+
+func (v runtimeValue) resolveBits() (any, error) {
+	if v.bits == nil {
+		return v, nil
+	}
+
+	if v.scalar().ScalarBit() {
+		return v.bits[0].scalar(), nil
+	}
+
+	encoded := v.bits.pack()
+	if v.isBitVector() {
+		return encoded, nil
+	}
+
+	if isStatic(encoded) {
+		return value.CastOperand(encoded, v.kind, v.width)
+	}
+
+	return v, nil
 }
 
 func (b bits) invert() bits {

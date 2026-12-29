@@ -37,7 +37,7 @@ type gateInfo struct {
 
 // Block scopes share mutable values and the wires allocated on first measurement.
 type variable struct {
-	projection *arrayRef
+	projection *arraySource
 	readOnly   bool
 	value      any
 	wires      map[int]ir.Clbit

@@ -98,24 +98,7 @@ func (r *resolver) measureTarget(target ir.Expr) (measurementTarget, error) {
 	}
 
 	if reg, ok := r.registers[id.Name]; ok {
-		dest, err := r.operand(target)
-		if err != nil {
-			return measurementTarget{}, err
-		}
-
-		var ref arrayRef
-		ref.base, _ = r.values[id.Name].(*variable)
-		if len(chain) > 0 && len(reg.clbits) > 0 {
-			// Declared bit registers occupy consecutive classical wires.
-			for _, bit := range dest.clbits {
-				ref.bits = append(ref.bits, int64(bit-reg.clbits[0]))
-			}
-		}
-
-		return measurementTarget{
-			wires: dest,
-			ref:   ref,
-		}, nil
+		return r.registerTarget(target, id.Name, reg, len(chain) > 0)
 	}
 
 	v, ok := r.values[id.Name].(*variable)
@@ -133,6 +116,49 @@ func (r *resolver) measureTarget(target ir.Expr) (measurementTarget, error) {
 	}
 
 	ref := arrayRef{base: v}
+	chain, row, err := r.measureAxes(&ref, src, chain)
+	if err != nil {
+		return measurementTarget{}, err
+	}
+
+	if !src.isWord() && src.kind != "bit" {
+		return measurementTarget{}, fmt.Errorf("undefined register %q", id.Name)
+	}
+
+	offsets, multiple, err := r.measureOffsets(&ref, src, chain, row)
+	if err != nil {
+		return measurementTarget{}, err
+	}
+
+	return measurementTarget{
+		wires: r.measureWires(v, id.Name, src, offsets, multiple),
+		ref:   ref,
+	}, nil
+}
+
+func (r *resolver) registerTarget(target ir.Expr, name string, reg register, indexed bool) (measurementTarget, error) {
+	dest, err := r.operand(target)
+	if err != nil {
+		return measurementTarget{}, err
+	}
+
+	var ref arrayRef
+	ref.base, _ = r.values[name].(*variable)
+	if indexed && len(reg.clbits) > 0 {
+		// Declared bit registers occupy consecutive classical wires.
+		for _, bit := range dest.clbits {
+			ref.bits = append(ref.bits, int64(bit-reg.clbits[0]))
+		}
+	}
+
+	return measurementTarget{
+		wires: dest,
+		ref:   ref,
+	}, nil
+}
+
+// Resolve array axes before interpreting any remaining indices as word slices.
+func (r *resolver) measureAxes(ref *arrayRef, src runtimeValue, chain []*ir.IndexExpr) ([]*ir.IndexExpr, bool, error) {
 	var shape []int
 	if src.array != nil {
 		shape = src.array.shape
@@ -141,12 +167,12 @@ func (r *resolver) measureTarget(target ir.Expr) (measurementTarget, error) {
 	for len(shape) > 0 && len(chain) > 0 {
 		selections, remaining, err := r.arraySelections(shape, chain[0].Indices)
 		if err != nil {
-			return measurementTarget{}, err
+			return nil, false, err
 		}
 
 		for _, sel := range selections {
 			if sel.Count < 1 {
-				return measurementTarget{}, fmt.Errorf("measurement requires static nonempty indices")
+				return nil, false, fmt.Errorf("measurement requires static nonempty indices")
 			}
 		}
 
@@ -155,34 +181,34 @@ func (r *resolver) measureTarget(target ir.Expr) (measurementTarget, error) {
 		chain = chain[1:]
 	}
 
-	word := src.isWord()
-	if !word && src.kind != "bit" {
-		return measurementTarget{}, fmt.Errorf("undefined register %q", id.Name)
-	}
-
-	if src.dynamicWidth || (word && len(chain) == 0) {
-		return measurementTarget{}, fmt.Errorf("measurement target must be a bit register")
-	}
-
 	if len(shape) > 0 && (len(shape) != 1 || src.kind != "bit" || src.width != value.Unsized) {
-		return measurementTarget{}, fmt.Errorf("measurement requires a one-dimensional bit array")
+		return nil, false, fmt.Errorf("measurement requires a one-dimensional bit array")
+	}
+
+	return chain, len(shape) > 0, nil
+}
+
+func (r *resolver) measureOffsets(ref *arrayRef, src runtimeValue, chain []*ir.IndexExpr, row bool) ([]int, bool, error) {
+	word := src.isWord()
+	if src.dynamicWidth || (word && len(chain) == 0) {
+		return nil, false, fmt.Errorf("measurement target must be a bit register")
 	}
 
 	offsets, err := ref.wireOffsets(src)
 	if err != nil {
-		return measurementTarget{}, err
+		return nil, false, err
 	}
 
 	offset := offsets[0]
-	multiple := len(shape) > 0 || src.width != value.Unsized || word
+	multiple := row || src.width != value.Unsized || word
 	for i, index := range chain {
 		if !multiple || len(index.Indices) != 1 {
-			return measurementTarget{}, fmt.Errorf("expected one register index")
+			return nil, false, fmt.Errorf("expected one register index")
 		}
 
 		indices, array, err := r.indices(index.Indices[0], len(offsets), word)
 		if err != nil {
-			return measurementTarget{}, err
+			return nil, false, err
 		}
 
 		offsets = selectIndices(offsets, indices)
@@ -195,24 +221,25 @@ func (r *resolver) measureTarget(target ir.Expr) (measurementTarget, error) {
 		}
 	}
 
+	return offsets, multiple, nil
+}
+
+func (r *resolver) measureWires(v *variable, name string, src runtimeValue, offsets []int, multiple bool) register {
 	if v.wires == nil {
 		v.wires = make(map[int]ir.Clbit)
 		if src.isBitArray() {
 			for i := range src.array.shape[0] {
-				r.measureWire(v, id.Name, i)
+				r.measureWire(v, name, i)
 			}
 		}
 	}
 
 	out := register{array: multiple}
 	for _, index := range offsets {
-		out.clbits = append(out.clbits, r.measureWire(v, id.Name, index))
+		out.clbits = append(out.clbits, r.measureWire(v, name, index))
 	}
 
-	return measurementTarget{
-		wires: out,
-		ref:   ref,
-	}, nil
+	return out
 }
 
 // Flatten the composed selection only after the destination is known
