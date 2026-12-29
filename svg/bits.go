@@ -115,6 +115,7 @@ func (b bits) selectBits(indices []int64, multiple bool) any {
 
 // Never invalidate a copy that was made before the write.
 func (v runtimeValue) withoutBits(indices []int64) runtimeValue {
+	v.nonzero = false
 	if indices == nil || v.bits == nil {
 		v.bits = nil
 		return v
@@ -172,8 +173,12 @@ func (b bits) intersect(other bits) {
 }
 
 func (v runtimeValue) resolveBits() (any, error) {
-	if v.bits == nil {
+	if v.bits == nil || slices.Contains(v.bits, unknownBit) {
 		return v, nil
+	}
+
+	if v.typ.Kind == "bool" {
+		return v.bits[0] == oneBit, nil
 	}
 
 	if v.scalar().ScalarBit() {
@@ -185,11 +190,7 @@ func (v runtimeValue) resolveBits() (any, error) {
 		return encoded, nil
 	}
 
-	if isStatic(encoded) {
-		return value.CastOperand(encoded, v.typ.Kind, v.typ.Width)
-	}
-
-	return v, nil
+	return value.CastOperand(encoded, v.typ.Kind, v.typ.Width)
 }
 
 func (b bits) invert() bits {

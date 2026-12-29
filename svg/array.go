@@ -12,10 +12,11 @@ import (
 // Keep the shape separate from the contents so bounds can still be
 // checked when an initializer or a mutable argument depends on execution.
 type arrayValue struct {
-	shape []int
-	items []any
-	zero  bool
-	view  []index.Selection
+	shape      []int
+	items      []any
+	zero       bool
+	view       []index.Selection // Coordinates for writes shared with the original array.
+	candidates []index.Selection // Deferred selection into items for runtime rows.
 	*arrayWrites
 }
 

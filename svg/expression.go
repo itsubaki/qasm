@@ -19,12 +19,32 @@ func (r *resolver) readOperand(x ir.Expr) (any, error) {
 	return readBits(v), nil
 }
 
+// A partially known word can prove truth, but missing bits never prove false.
+func knownBoolean(v any) (bool, bool, error) {
+	if isStatic(v) {
+		b, err := value.Boolean(v)
+		return b, err == nil, err
+	}
+
+	src, ok := v.(runtimeValue)
+	if ok && (src.nonzero || src.bits.nonzero()) {
+		return true, true, nil
+	}
+
+	return false, false, nil
+}
+
 func staticCondition(v any) (bool, error) {
-	if !isStatic(v) {
+	b, known, err := knownBoolean(v)
+	if err != nil {
+		return false, err
+	}
+
+	if !known {
 		return false, fmt.Errorf("runtime short-circuit evaluation is unsupported in SVG")
 	}
 
-	return value.Boolean(v)
+	return b, nil
 }
 
 func binary(op string, left, right any) (any, error) {
@@ -87,17 +107,26 @@ func (dst runtimeValue) convert(number any) (any, error) {
 		return nil, err
 	}
 
-	if dst.typ.Kind == "bool" && (src.canBeInteger() || src.typ.Kind == "bit") && src.bits.nonzero() {
-		return true, nil
-	}
+	conversion := src.typ.BitConversion(dst.typ)
+	switch {
+	case conversion.Truth:
+		b, known, err := knownBoolean(number)
+		if err != nil || !known {
+			return dst, err
+		}
 
-	if from, to := src.scalar().BitWidths(dst.scalar()); from > 0 {
-		dst.bits = src.bits.resize(from, to, src.typ.Kind == "int")
-		return dst.resolveBits()
-	}
+		if dst.typ.ScalarBit() {
+			return value.Bit(b), nil
+		}
 
-	if src.scalar().PreservesBits(dst.scalar()) {
+		return b, nil
+	case conversion.Preserve:
 		dst.bits = src.bits
+		dst.nonzero = src.nonzero
+	case conversion.From > 0:
+		dst.bits = src.bits.resize(conversion.From, conversion.To, conversion.Signed)
+		dst.nonzero = src.nonzero && conversion.To >= conversion.From
+		return dst.resolveBits()
 	}
 
 	return dst, nil
@@ -106,9 +135,10 @@ func (dst runtimeValue) convert(number any) (any, error) {
 // Runtime values retain type information for validating casts but cannot
 // determine a wire count or a control modifier.
 type runtimeValue struct {
-	typ   value.Type // For arrays this describes the element.
-	array *arrayValue
-	bits  bits // Individual known and runtime bits of a partially written word.
+	typ     value.Type // For arrays this describes the element.
+	array   *arrayValue
+	nonzero bool // Every candidate is nonzero, possibly at different bit positions.
+	bits    bits // Individual known and runtime bits of a partially written word.
 }
 
 func runtimeScalar(kind string, width int) runtimeValue {

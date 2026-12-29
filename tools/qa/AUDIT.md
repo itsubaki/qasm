@@ -121,6 +121,19 @@ In each case below, the executor selected a fixed wire but SVG rejected the layo
 | B18 | Unary plus discarded partially known values. | Preserve the operand's bits. | `positiveWord`, `unknownPositive` |
 | B19 | A bool cast lost a known one in a partially measured word. | A known one proves the value is nonzero. | `nonzeroWord`, `maybeZero`, `nonzeroArrayCell` |
 
+### Follow-up findings from f22c6b2
+
+[Equivalent expressions](program_test.go) checks both measurement outcomes against independently chosen target wires and executor states. The bit view cases also verify that a skipped call emits no operation and a required call runs exactly once.
+
+| ID | Observation | Expected behavior | Representative cases |
+|---|---|---|---|
+| B20 | A runtime row lost its contents before the next index or copy. | Resolve chained indices against current storage and respect later writes. | `row`, `rowCopy`, `bitRow`, `runtimeRowChanged` |
+| B21 | Equal boolean cells produced an unknown result. | Keep a shared true or false and reject mixed values. | `booleanCells`, `zeroCells`, `differentTruthValues` |
+| B22 | Logical operators missed a known nonzero operand. | Share truth evaluation with casts and preserve short-circuit order. | `nonzeroSkipsCall`, `nonzeroRunsCallOnce`, `negation` |
+| B23 | A scalar bit cast ignored a known one in an unsized integer. | Test truth for scalar bits and extract low bits for vectors. | `nonzero`, `negation`, `unknownScalarBit` |
+| B24 | An angle with a known one was treated as possibly zero. | A nonzero encoding proves the angle is nonzero. | `angle` |
+| B25 | The values 1 and 2 shared no set bit, losing their common truth. | Track nonzero separately and discard it on writes or narrowing. | `booleanCells`, `mixedTruth`, `narrowingMayProduceZero` |
+
 ## Run history
 
 ### Initial iteration from de31a2b

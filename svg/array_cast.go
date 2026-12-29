@@ -18,12 +18,14 @@ func (a *arrayValue) initialize(element runtimeValue, v any, explicit bool) erro
 			v = src
 		}
 
-		// A bool depends on the entire cell. Apply partial writes before
-		// conversion so an untouched one can still prove it is true.
-		if element.typ.Kind == "bool" && src.array.items != nil && len(src.array.writes) > 0 {
-			var err error
-			a.items, err = element.arrayItems(a.shape, src, explicit, true)
-			return err
+		conversion := src.typ.BitConversion(element.typ)
+
+		// Copies resolve deferred rows. Truth conversions also need the
+		// current value of partially written cells, not just a write mask.
+		partial := src.array.items != nil && len(src.array.writes) > 0
+		if src.array.candidates != nil || conversion.Truth && partial {
+			src = src.snapshot(src.array.shape)
+			v = src
 		}
 
 		a.zero = src.array.zero
@@ -37,7 +39,7 @@ func (a *arrayValue) initialize(element runtimeValue, v any, explicit bool) erro
 			writes = []arrayWrite{{}}
 		}
 
-		a.writes = convertWrites(writes, src.typ, element.typ)
+		a.writes = convertWrites(writes, conversion)
 	}
 
 	var err error
@@ -47,12 +49,12 @@ func (a *arrayValue) initialize(element runtimeValue, v any, explicit bool) erro
 
 // Keep array writes sparse. Apply the same width conversion to the
 // unknown positions as to each element, without expanding untouched rows.
-func convertWrites(writes []arrayWrite, src, dst value.Type) []arrayWrite {
-	if src.PreservesBits(dst) {
+func convertWrites(writes []arrayWrite, conversion value.BitConversion) []arrayWrite {
+	if conversion.Preserve {
 		return slices.Clone(writes)
 	}
 
-	from, to := src.BitWidths(dst)
+	from, to := conversion.From, conversion.To
 	var out []arrayWrite
 	for _, write := range writes {
 		if from <= 0 || to <= 0 {
@@ -73,7 +75,7 @@ func convertWrites(writes []arrayWrite, src, dst value.Type) []arrayWrite {
 		}
 
 		write.bits = nil
-		for i, b := range mask.resize(from, to, src.Kind == "int") {
+		for i, b := range mask.resize(from, to, conversion.Signed) {
 			if b == unknownBit {
 				write.bits = append(write.bits, int64(i))
 			}
@@ -114,6 +116,23 @@ func (src runtimeValue) reshapeBits(element runtimeValue, rank int) runtimeValue
 
 	src.array = out
 	src.typ.Width = width
+	return src
+}
+
+// A snapshot owns the current cells. Its source views and pending writes
+// have already been applied and must not be replayed on the copy.
+func (src runtimeValue) snapshot(shape []int) runtimeValue {
+	row := *src.array
+	row.shape = shape
+	src.array = &row
+
+	items := src.snapshotItems(nil, len(shape))
+	src.array = &arrayValue{
+		shape:       shape,
+		items:       items,
+		arrayWrites: &arrayWrites{},
+	}
+
 	return src
 }
 
@@ -173,11 +192,8 @@ func (element runtimeValue) arrayItems(shape []int, v any, explicit, nested bool
 		}
 
 		items, ok = src.array.items, true
-		if nested && (src.array.zero || len(src.array.writes) > 0) && !slices.Contains(shape, value.Unsized) {
-			row := *src.array
-			row.shape = shape
-			src.array = &row
-			items = src.snapshotItems(nil, len(shape))
+		if nested && (src.array.candidates != nil || src.array.zero || len(src.array.writes) > 0) && !slices.Contains(shape, value.Unsized) {
+			items = src.snapshot(shape).array.items
 		}
 
 		if items == nil {

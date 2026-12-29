@@ -88,8 +88,7 @@ func (src runtimeValue) selectedCell(selections []index.Selection) any {
 	src.array = nil
 	var changed []int64
 	if len(a.writes) > 0 {
-		view := arrayRef{axes: slices.Clone(a.view)}
-		view.selectAxes(a.shape, selections)
+		view := arrayRef{axes: composeAxes(a.view, a.shape, selections)}
 		for _, write := range a.writes {
 			if len(write.axes) != 0 && !view.intersects(arrayRef{axes: write.axes}) {
 				continue
@@ -103,15 +102,22 @@ func (src runtimeValue) selectedCell(selections []index.Selection) any {
 		}
 	}
 
+	if a.candidates != nil {
+		selections = composeAxes(a.candidates, a.shape, selections)
+	}
+
 	var cell any
 	if a.zero && a.items == nil && !src.typ.DynamicWidth {
 		cell, _ = value.CastOperand(nil, src.typ.Kind, src.typ.Width)
-	} else if slices.ContainsFunc(selections, func(s index.Selection) bool { return s.Count < 0 }) {
-		if src.typ.DynamicWidth || (!src.canBeInteger() && src.typ.Kind != "bit") {
+	} else if hasRuntimeIndex(selections) {
+		if src.typ.DynamicWidth || (!src.canBeInteger() && src.typ.Kind != "bit" && src.typ.Kind != "bool") {
 			return src
 		}
 
-		src.bits = commonBits(a.items, selections)
+		var common commonCell
+		common.collect(a.items, selections)
+		src.bits = common.bits
+		src.nonzero = common.nonzero
 		if len(changed) > 0 {
 			src = src.withoutBits(changed)
 		}
@@ -137,33 +143,48 @@ func (src runtimeValue) selectedCell(selections []index.Selection) any {
 	return src.withoutBits(changed)
 }
 
-// Follow fixed axes and merge candidates only along runtime axes.
-// Sparse arrays use their default cell and write masks in selectedCell.
-func commonBits(v any, axes []index.Selection) bits {
+// A single accumulator owns the intersection across all runtime axes.
+// Nonzero is independent of the intersection: 01 and 10 are both true.
+type commonCell struct {
+	bits    bits
+	nonzero bool
+	seen    bool
+}
+
+func (c *commonCell) collect(v any, axes []index.Selection) {
 	if len(axes) == 0 {
-		return slices.Clone(knownBits(v))
+		b := knownBits(v)
+		nonzero, _, _ := knownBoolean(v)
+
+		if !c.seen {
+			c.seen = true
+			c.bits = slices.Clone(b)
+			c.nonzero = nonzero
+			return
+		}
+
+		c.nonzero = c.nonzero && nonzero
+		c.bits.intersect(b)
+		return
 	}
 
 	items, _ := v.([]any)
 	if len(items) == 0 {
-		return nil
+		return
 	}
 
 	axis := axes[0]
 	if axis.Count >= 0 {
-		return commonBits(items[axis.Start], axes[1:])
+		c.collect(items[axis.Start], axes[1:])
+		return
 	}
 
-	common := commonBits(items[0], axes[1:])
-	for _, item := range items[1:] {
-		if !slices.Contains(common, zeroBit) && !common.nonzero() {
-			return nil
+	for _, item := range items {
+		c.collect(item, axes[1:])
+		if !c.nonzero && !slices.Contains(c.bits, zeroBit) && !c.bits.nonzero() {
+			return
 		}
-
-		common.intersect(commonBits(item, axes[1:]))
 	}
-
-	return common
 }
 
 // Resolve each axis once. Ranges preserve their axis, scalar indices remove it.
@@ -208,23 +229,36 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) 
 		return src.selectedCell(selections), nil
 	}
 
-	view := arrayRef{axes: slices.Clone(a.view)}
-	view.selectAxes(a.shape, selections)
-	var selected any
-	if !slices.ContainsFunc(selections, func(s index.Selection) bool { return s.Count < 0 }) {
-		selected = selectArray(a.items, selections)
-	}
-
-	items, _ := selected.([]any)
-	src.array = &arrayValue{
+	out := &arrayValue{
 		shape:       shape,
-		items:       items,
 		zero:        a.zero,
-		view:        view.axes,
+		view:        composeAxes(a.view, a.shape, selections),
 		arrayWrites: a.arrayWrites,
 	}
 
+	// A runtime scalar removes an axis but leaves several possible rows.
+	// Keep the original items until a cell is read or the view is copied.
+	if a.items != nil && !slices.Contains(shape, index.Unknown) {
+		if a.candidates != nil || hasRuntimeIndex(selections) {
+			out.items = a.items
+			out.candidates = composeAxes(a.candidates, a.shape, selections)
+		} else {
+			out.items, _ = selectArray(a.items, selections).([]any)
+		}
+	}
+
+	src.array = out
 	return src, nil
+}
+
+func hasRuntimeIndex(selections []index.Selection) bool {
+	return slices.ContainsFunc(selections, func(s index.Selection) bool { return s.Count == index.Unknown })
+}
+
+func composeAxes(axes []index.Selection, shape []int, selections []index.Selection) []index.Selection {
+	ref := arrayRef{axes: slices.Clone(axes)}
+	ref.selectAxes(shape, selections)
+	return ref.axes
 }
 
 func selectArray(v any, selections []index.Selection) any {

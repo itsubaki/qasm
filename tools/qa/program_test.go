@@ -335,6 +335,26 @@ func TestNewLayout_bitViews(t *testing.T) {
 		wantErr   string
 	}{
 		{
+			name: "nonzeroSkipsCall",
+			text: `include "stdgates.inc"; def flip(qubit t)->bool{x t;return true;}
+				qubit[2] q; uint[3] b=2; b[0]=measure q[0]; bool c=b||flip(q[1]);`,
+			wantState: 0,
+			wantOps:   [][]ir.Qubit{{0}},
+		},
+		{
+			name: "nonzeroRunsCallOnce",
+			text: `include "stdgates.inc"; def flip(qubit t)->bool{x t;return true;}
+				qubit[2] q; uint[3] b=2; b[0]=measure q[0]; bool c=b&&flip(q[1]);`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "mixedTruth",
+			text:      `include "stdgates.inc"; qubit[2] q; bit b; array[uint[2],2] a={0,2}; b=measure q[0]; x q[int(bool(a[int(b)]))];`,
+			wantState: 2,
+			wantErr:   "static number",
+		},
+		{
 			name:      "bitsToUint",
 			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="01"; b[0]=measure q[0]; x q[int(uint(b)&1)];`,
 			wantState: 1,
@@ -957,6 +977,104 @@ func TestNewLayout_bitViews(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNewLayout_equivalentExpressions(t *testing.T) {
+	cases := []struct {
+		name  string
+		decl  string
+		exprs []string
+		wire  ir.Qubit
+	}{
+		{
+			name:  "vectorCopy",
+			decl:  `bit b; array[bit[2],2] a={"01","10"}; b=measure q[0]; bit[2] v=a[int(b)];`,
+			exprs: []string{"bool(v)", "bool(a[int(b)])"},
+			wire:  1,
+		},
+		{
+			name:  "rowCopy",
+			decl:  `bit b; array[uint[2],2,2] a={{0,1},{2,3}}; b=measure q[0]; array[uint[2],2] row=a[int(b)];`,
+			exprs: []string{"row[1]&1", "a[int(b)][1]&1"},
+			wire:  1,
+		},
+		{
+			name:  "bitRow",
+			decl:  `bit b; array[bit,2,2] a={{0,1},{1,1}}; b=measure q[0];`,
+			exprs: []string{"uint(a[int(b)])&1", "a[int(b),1]"},
+			wire:  1,
+		},
+		{
+			name:  "row",
+			decl:  `bit b; array[uint[2],2,2] a={{0,1},{2,3}}; b=measure q[0];`,
+			exprs: []string{"a[int(b),1]&1", "a[int(b)][1]&1", "a[int(b),:][1]&1", "a[:,1][int(b)]&1", "array[uint[2],2](a[int(b)])[1]&1"},
+			wire:  1,
+		},
+		{
+			name:  "booleanCells",
+			decl:  `bit b; array[uint[2],2] a={1,2}; b=measure q[0];`,
+			exprs: []string{"bool(a[int(b)])", "array[bool,2](a)[int(b)]", "!!a[int(b)]"},
+			wire:  1,
+		},
+		{
+			name:  "zeroCells",
+			decl:  `bit b; array[bool,2] a={false,false}; b=measure q[0];`,
+			exprs: []string{"a[int(b)]", "bool(a[int(b)])"},
+			wire:  0,
+		},
+		{
+			name:  "nonzero",
+			decl:  `uint[3] b=2; b[0]=measure q[0];`,
+			exprs: []string{"bool(b)", "b||false", "true&&b", "b&&true", "bit(uint(b))"},
+			wire:  1,
+		},
+		{
+			name:  "negation",
+			decl:  `uint[3] b=2; b[0]=measure q[0];`,
+			exprs: []string{"!b", "!bool(b)", "bit[1](uint(b))[0]"},
+			wire:  0,
+		},
+		{
+			name:  "angle",
+			decl:  `angle[3] b=pi/2; b[0]=measure q[0];`,
+			exprs: []string{"bool(b)", "bool(bit[3](b))"},
+			wire:  1,
+		},
+	}
+
+	for _, c := range cases {
+		for _, expr := range c.exprs {
+			for input, prepare := range []string{"", "x q[0];"} {
+				t.Run(fmt.Sprintf("%s/%s/%d", c.name, expr, input), func(t *testing.T) {
+					text := fmt.Sprintf(`include "stdgates.inc"; qubit[2] q; %s %s x q[int(%s)];`, prepare, c.decl, expr)
+					circuit, _ := checkIR(t, text, false)
+					result, err := executor.Execute(circuit)
+					if err != nil {
+						t.Fatal(err)
+					}
+
+					want := input<<1 ^ (2 >> c.wire)
+					if prob := result.Q.Probability(); !(prob[want] > 1-1e-12) {
+						t.Errorf("Probability()=%v, want state %d", prob, want)
+					}
+
+					layout, err := svg.NewLayout(circuit)
+					if err != nil {
+						t.Fatal(err)
+					}
+
+					ops := layout.Ops()
+					if len(ops) != input+2 {
+						t.Fatalf("operations=%d, want %d", len(ops), input+2)
+					}
+
+					if got := ops[len(ops)-1].QubitIDs(); !slices.Equal(got, []ir.Qubit{c.wire}) {
+						t.Errorf("QubitIDs()=%v, want [%d]", got, c.wire)
+					}
+				})
+			}
+		}
 	}
 }
 

@@ -1,6 +1,7 @@
 package svg_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,18 @@ func TestNewLayout_array(t *testing.T) {
 		call   string
 		qubits [][]ir.Qubit
 	}{
+		{
+			name:   "runtimeRow",
+			decl:   `qubit[2] q; bit b; array[uint[2],2,2] a={{0,1},{2,3}};`,
+			call:   `b=measure q[0]; x q[int(a[int(b)][:][1]&1)];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:   "allNonzero",
+			decl:   `qubit[2] q; bit b; array[uint[2],2] a={1,2};`,
+			call:   `b=measure q[0]; x q[int(bool(a[int(b)]))];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
 		{
 			name:   "nonzeroArrayCell",
 			decl:   `qubit[2] q; array[uint[2],1] a={1};`,
@@ -529,6 +542,26 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		want string
 	}{
 		{
+			name: "differentTruthValues",
+			text: `qubit[2] q; bit b; array[bool,2] a={false,true}; b=measure q[0]; x q[int(a[int(b)])];`,
+			want: "static number",
+		},
+		{
+			name: "narrowingMayProduceZero",
+			text: `qubit[2] q; bit b; array[uint[2],2] a={1,2}; b=measure q[0]; x q[int(bool(uint[1](a[int(b)])))];`,
+			want: "static number",
+		},
+		{
+			name: "runtimeRowChanged",
+			text: `qubit[2] q; bit b; array[uint[2],2,2] a={{0,1},{2,3}}; b=measure q[0]; a[1][1][1]=measure q[1]; x q[int(a[int(b)][1]&1)];`,
+			want: "static number",
+		},
+		{
+			name: "nonzeroBeforeMeasurement",
+			text: `qubit[2] q; bit b; array[uint[2],2] a={1,2}; b=measure q[0]; a[0][1]=measure q[0]; x q[int(bool(a[int(b)]))];`,
+			want: "static number",
+		},
+		{
 			name: "maybeZeroArrayCell",
 			text: `qubit[2] q; array[uint[2],1] a={1}; a[0][1]=measure q[0]; x q[int(array[bool,1](a)[0])];`,
 			want: "static number",
@@ -974,5 +1007,26 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		if _, err := svg.NewLayout(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: NewLayout(%q): error=%v, want containing %q", c.name, c.text, err, c.want)
 		}
+	}
+}
+
+func BenchmarkNewLayout_dynamicIndex(b *testing.B) {
+	for _, size := range []int{16, 256, 1024} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			text := fmt.Sprintf(`include "stdgates.inc"; qubit[2] q; bit i;
+				array[uint[3],%d] a={%s1}; i=measure q[0]; x q[int(a[int(i)]&1)];`,
+				size, strings.Repeat("3,", size-1))
+			circuit, err := compiler.Compile(text)
+			if err != nil {
+				b.Fatal(err)
+			}
+
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := svg.NewLayout(circuit); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

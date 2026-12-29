@@ -70,7 +70,7 @@ func (v *variable) load() any {
 		return v.projection.load()
 	}
 
-	if src, ok := v.value.(runtimeValue); ok && src.isBitVector() && src.bits != nil {
+	if src, ok := v.value.(runtimeValue); ok && src.isBitVector() && src.bits != nil && !slices.Contains(src.bits, unknownBit) {
 		return src.bits.pack()
 	}
 
@@ -258,9 +258,7 @@ func (a *arrayValue) invalidate(axes []index.Selection, bits []int64) {
 	}
 
 	if a.view != nil {
-		view := arrayRef{axes: slices.Clone(a.view)}
-		view.selectAxes(a.shape, axes)
-		axes = view.axes
+		axes = composeAxes(a.view, a.shape, axes)
 	}
 
 	a.writes = append(a.writes, arrayWrite{

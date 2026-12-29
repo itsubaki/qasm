@@ -193,6 +193,16 @@ func TestNewLayout_invalidOperand(t *testing.T) {
 		want string
 	}{
 		{
+			name: "unknownLogicalOperand",
+			text: `qubit[2] q; uint[2] a=0; a[0]=measure q[0]; x q[int(a||false)];`,
+			want: "short-circuit",
+		},
+		{
+			name: "unknownScalarBit",
+			text: `qubit[2] q; uint[3] a=0; a[0]=measure q[0]; x q[int(bit(uint(a)))];`,
+			want: "static number",
+		},
+		{
 			name: "powerPlusBool",
 			text: `def f(qubit q)->int{return 1;} qubit q; int k=(1**f(q))+true;`,
 			want: "unexpected",

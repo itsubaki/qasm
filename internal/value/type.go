@@ -369,9 +369,32 @@ func (t Type) BitWidths(dst Type) (int, int) {
 	return from, to
 }
 
-// PreservesBits reports whether a valid cast leaves all encoded bits
-// in the same positions. Converting a number to an angle changes its scale.
-func (t Type) PreservesBits(dst Type) bool {
+// BitConversion describes how a valid cast transports known bits and write masks.
+type BitConversion struct {
+	Preserve bool
+	Truth    bool
+	From, To int
+	Signed   bool
+}
+
+func (t Type) BitConversion(dst Type) BitConversion {
+	if dst.Kind == "bool" || dst.ScalarBit() {
+		return BitConversion{Truth: true}
+	}
+
+	if t.preservesBits(dst) {
+		return BitConversion{Preserve: true}
+	}
+
+	from, to := t.BitWidths(dst)
+	return BitConversion{
+		From:   from,
+		To:     to,
+		Signed: t.Kind == "int",
+	}
+}
+
+func (t Type) preservesBits(dst Type) bool {
 	if t.Width != dst.Width || t.DynamicWidth || dst.DynamicWidth || t.MayFloat {
 		return false
 	}

@@ -36,14 +36,21 @@ func inferred(t value.Type, err error) (runtimeValue, error) {
 	return runtimeValue{typ: t}, err
 }
 
-func runtimeUnary(op string, src runtimeValue) (runtimeValue, error) {
+func runtimeUnary(op string, src runtimeValue) (any, error) {
 	dst, err := inferred(value.UnaryType(op, src.scalar()))
 	if err != nil {
 		return dst, err
 	}
 
 	switch op {
+	case "!":
+		if b, known, err := knownBoolean(src); err != nil {
+			return nil, err
+		} else if known {
+			return !b, nil
+		}
 	case "+":
+		dst.nonzero = src.nonzero
 		dst.bits = src.bits
 	case "~":
 		dst.bits = src.bits.invert()
@@ -75,6 +82,16 @@ func runtimeBinary(op string, left, right any) (any, error) {
 	dst, err := inferred(value.BinaryType(op, operand(left), operand(right)))
 	if err != nil || dst.typ.DynamicWidth || dst.typ.MayFloat {
 		return dst, err
+	}
+
+	// eval.Binary only evaluates the right side when it determines the result.
+	if op == "&&" || op == "||" {
+		b, known, err := knownBoolean(right)
+		if known || err != nil {
+			return b, err
+		}
+
+		return dst, nil
 	}
 
 	width := dst.typ.Width
