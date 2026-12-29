@@ -29,10 +29,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 				return runtimeBinary("mod", args[0], args[1])
 			}
 
-			return runtimeValue{
-				kind:  "float",
-				width: value.Unsized,
-			}, nil
+			return runtimeScalar("float", value.Unsized), nil
 		}
 
 		return value.Builtin(expr.Name, args...)

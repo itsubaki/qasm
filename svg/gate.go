@@ -225,7 +225,7 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 				return err
 			}
 
-			if runtimeOperand(power).kind == "bit" {
+			if runtimeOperand(power).typ.Kind == "bit" {
 				return fmt.Errorf("bit register is not a numeric argument")
 			}
 

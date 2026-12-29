@@ -109,6 +109,18 @@ The [cast matrix](program_test.go) crosses eight sources, six destination types 
 
 The integer cases cover literal masks, unequal widths, truncation, sign extension and zero extension. They include partially measured cells and a whole mutable array whose widened unsigned elements have known high bits. Tests also check that an unknown sign bit stays unknown.
 
+### Follow-up findings from 4656475
+
+In each case below, the executor selected a fixed wire but SVG rejected the layout. The [bit view tests](program_test.go) exercise both measurement outcomes and check that a genuinely variable destination still fails.
+
+| ID | Observation | Expected behavior | Representative cases |
+|---|---|---|---|
+| B15 | A bit vector lost its known positions on conversion to an unsized integer. | Zero-extend the vector and preserve the low bits. | `bitsToUint`, `bitsToInt`, `unknownLow` |
+| B16 | An unsized integer lost its known positions on conversion to a bit vector. | Keep the requested low bits in scalar and array casts. | `uintToBits`, `unknownHigh`, `unsizedArrayRoundTrip` |
+| B17 | A runtime index hid the high zero of every widened unsigned cell. | Keep bits shared by all candidates, accounting for writes. | `dynamicCell`, `differentCells`, `commonBitOverwritten` |
+| B18 | Unary plus discarded partially known values. | Preserve the operand's bits. | `positiveWord`, `unknownPositive` |
+| B19 | A bool cast lost a known one in a partially measured word. | A known one proves the value is nonzero. | `nonzeroWord`, `maybeZero`, `nonzeroArrayCell` |
+
 ## Run history
 
 ### Initial iteration from de31a2b

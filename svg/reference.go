@@ -27,7 +27,7 @@ type arraySource struct {
 	projected bool
 }
 
-func (r *resolver) captureArray(expr ir.Expr, argument bool) (arraySource, error) {
+func (r *resolver) arrayCastSource(expr ir.Expr) (arraySource, error) {
 	var ref arrayRef
 	v, word, err := r.evalReference(expr, &ref)
 	if err != nil {
@@ -36,23 +36,22 @@ func (r *resolver) captureArray(expr ir.Expr, argument bool) (arraySource, error
 
 	// A word slice is already a copy when the index expression finishes.
 	if word {
-		if argument {
-			return arraySource{}, fmt.Errorf("word slices are not array references")
-		}
-
 		return arraySource{value: v}, nil
 	}
 
+	return ref.source(v), nil
+}
+
+func (ref arrayRef) source(v any) arraySource {
 	src, ok := v.(runtimeValue)
 	if ok && src.isBitArray() && ref.base != nil && ref.base.projection != nil {
-		return ref.forward(), nil
+		return ref.forward()
 	}
 
 	return arraySource{
-		value:     v,
-		ref:       ref,
-		projected: argument && (!ok || src.array == nil),
-	}, nil
+		value: v,
+		ref:   ref,
+	}
 }
 
 func (s arraySource) load() any {
@@ -107,11 +106,7 @@ func (ref arrayRef) forward() arraySource {
 	}
 
 	axis := ref.axes[0]
-	root.value = runtimeValue{
-		kind:         "bit",
-		width:        axis.Count,
-		dynamicWidth: axis.Count == index.Unknown,
-	}
+	root.value = runtimeVector(axis.Count)
 
 	if axis.Count == index.Unknown {
 		root.ref.unknown = true
@@ -174,10 +169,7 @@ func (ref arrayRef) read(v any) any {
 			return bits.selectBits(ref.bits, true)
 		}
 
-		return runtimeValue{
-			kind:  "bit",
-			width: reg.width,
-		}
+		return runtimeScalar("bit", reg.typ.Width)
 	}
 
 	return v
@@ -237,7 +229,22 @@ func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (arraySource, erro
 		return arraySource{}, fmt.Errorf("requires an array reference")
 	}
 
-	return r.captureArray(expr, true)
+	var ref arrayRef
+	v, word, err := r.evalReference(expr, &ref)
+	if err != nil {
+		return arraySource{}, err
+	}
+
+	if word {
+		return arraySource{}, fmt.Errorf("word slices are not array references")
+	}
+
+	source := ref.source(v)
+	if src, ok := v.(runtimeValue); !ok || src.array == nil {
+		source.projected = true
+	}
+
+	return source, nil
 }
 
 // Discard only cells that may have changed. Tracking ranges keeps a large

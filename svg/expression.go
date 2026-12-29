@@ -63,10 +63,7 @@ func (r *resolver) cast(number any, typ ir.Type) (any, error) {
 		}
 	}
 
-	dst := runtimeValue{
-		kind:  typ.Kind,
-		width: width,
-	}
+	dst := runtimeScalar(typ.Kind, width)
 
 	return dst.convert(number)
 }
@@ -82,16 +79,20 @@ func (dst runtimeValue) convert(number any) (any, error) {
 		return nil, err
 	}
 
-	if isStatic(number) && !dst.dynamicWidth {
-		return value.CastOperand(number, dst.kind, dst.width)
+	if isStatic(number) && !dst.typ.DynamicWidth {
+		return value.CastOperand(number, dst.typ.Kind, dst.typ.Width)
 	}
 
 	if err := value.CheckCast(src.scalar(), dst.scalar()); err != nil {
 		return nil, err
 	}
 
-	if src.canBeInteger() && dst.canBeInteger() {
-		dst.bits = src.bits.resize(src.scalar(), dst.scalar().IntegerWidth())
+	if dst.typ.Kind == "bool" && (src.canBeInteger() || src.typ.Kind == "bit") && src.bits.nonzero() {
+		return true, nil
+	}
+
+	if from, to := src.scalar().BitWidths(dst.scalar()); from > 0 {
+		dst.bits = src.bits.resize(from, to, src.typ.Kind == "int")
 		return dst.resolveBits()
 	}
 
@@ -105,22 +106,35 @@ func (dst runtimeValue) convert(number any) (any, error) {
 // Runtime values retain type information for validating casts but cannot
 // determine a wire count or a control modifier.
 type runtimeValue struct {
-	kind         string
-	width        int
-	array        *arrayValue
-	bits         bits // Individual known and runtime bits of a partially written word.
-	mayFloat     bool
-	dynamicWidth bool // An explicit width whose value is not yet known.
+	typ   value.Type // For arrays this describes the element.
+	array *arrayValue
+	bits  bits // Individual known and runtime bits of a partially written word.
+}
+
+func runtimeScalar(kind string, width int) runtimeValue {
+	return runtimeValue{
+		typ: value.Type{
+			Kind:  kind,
+			Width: width,
+		},
+	}
+}
+
+// An unknown vector width must remain distinct from a scalar bit.
+func runtimeVector(width int) runtimeValue {
+	v := runtimeScalar("bit", width)
+	v.typ.DynamicWidth = width == value.Unsized
+	return v
 }
 
 // Use the executor's default conversion to check numeric widths without
 // allocating a bit register or assuming the value itself is zero.
 func (v runtimeValue) validateWidth() error {
-	if v.kind == "bit" || v.width == value.Unsized {
+	if v.typ.Kind == "bit" || v.typ.Width == value.Unsized {
 		return nil
 	}
 
-	if _, err := value.Cast(nil, v.kind, v.width); err != nil {
+	if _, err := value.Cast(nil, v.typ.Kind, v.typ.Width); err != nil {
 		return err
 	}
 
@@ -151,7 +165,7 @@ func (r *resolver) numericArgument(expr ir.Expr) (any, error) {
 		return nil, fmt.Errorf("expected a number, got array")
 	}
 
-	if runtimeOperand(v).kind == "bit" {
+	if runtimeOperand(v).typ.Kind == "bit" {
 		return nil, fmt.Errorf("bit register is not a numeric argument")
 	}
 
@@ -284,15 +298,11 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 	}
 
 	word = word || first
-	if src.dynamicWidth {
-		return runtimeValue{
-			kind:         "bit",
-			width:        value.Unsized,
-			dynamicWidth: true,
-		}, word, r.evalAll(expr.Indices)
+	if src.typ.DynamicWidth {
+		return runtimeVector(value.Unsized), word, r.evalAll(expr.Indices)
 	}
 
-	indices, multiple, err := r.indices(expr.Indices[0], src.width, word)
+	indices, multiple, err := r.indices(expr.Indices[0], src.typ.Width, word)
 	if err != nil {
 		return nil, false, err
 	}
@@ -314,14 +324,11 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 			width = len(indices)
 		}
 
-		return runtimeValue{
-			kind:  "bit",
-			width: width,
-		}, word, nil
+		return runtimeScalar("bit", width), word, nil
 	}
 
 	if first {
-		v, err = value.Cast(v, "bit", src.width)
+		v, err = value.Cast(v, "bit", src.typ.Width)
 		if err != nil {
 			return nil, false, err
 		}
@@ -336,7 +343,7 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 }
 
 func (v runtimeValue) isWord() bool {
-	return (v.kind == "int" || v.kind == "uint" || v.kind == "angle") && (v.dynamicWidth || v.width > 0)
+	return (v.typ.Kind == "int" || v.typ.Kind == "uint" || v.typ.Kind == "angle") && (v.typ.DynamicWidth || v.typ.Width > 0)
 }
 
 func (r *resolver) evalAll(exprs []ir.Expr) error {

@@ -335,6 +335,108 @@ func TestNewLayout_bitViews(t *testing.T) {
 		wantErr   string
 	}{
 		{
+			name:      "bitsToUint",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="01"; b[0]=measure q[0]; x q[int(uint(b)&1)];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "bitsToUintOne",
+			text:      `include "stdgates.inc"; qubit[2] q; x q[0]; bit[2] b="01"; b[0]=measure q[0]; x q[int(uint(b)&1)];`,
+			wantState: 3,
+			wantOps:   [][]ir.Qubit{{0}, {0}, {1}},
+		},
+		{
+			name:      "uintToBits",
+			text:      `include "stdgates.inc"; qubit[2] q; uint[2] b=1; b[0]=measure q[0]; x q[int(bit[2](uint(b))[1])];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "uintToBitsOne",
+			text:      `include "stdgates.inc"; qubit[2] q; x q[0]; uint[2] b=1; b[0]=measure q[0]; x q[int(bit[2](uint(b))[1])];`,
+			wantState: 3,
+			wantOps:   [][]ir.Qubit{{0}, {0}, {1}},
+		},
+		{
+			name:      "dynamicCell",
+			text:      `include "stdgates.inc"; qubit[2] q; bit b; array[uint[2],2] a={1,2}; b=measure q[0]; x q[int(array[uint[3],2](a)[int(b)][0])];`,
+			wantState: 2,
+			wantOps:   [][]ir.Qubit{{0}, {0}},
+		},
+		{
+			name:      "dynamicCellOne",
+			text:      `include "stdgates.inc"; qubit[2] q; x q[0]; bit b; array[uint[2],2] a={1,2}; b=measure q[0]; x q[int(array[uint[3],2](a)[int(b)][0])];`,
+			wantState: 0,
+			wantOps:   [][]ir.Qubit{{0}, {0}, {0}},
+		},
+		{
+			name:      "positiveWord",
+			text:      `include "stdgates.inc"; qubit[2] q; uint[2] b=1; b[0]=measure q[0]; x q[int((+b)[1])];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "positiveWordOne",
+			text:      `include "stdgates.inc"; qubit[2] q; x q[0]; uint[2] b=1; b[0]=measure q[0]; x q[int((+b)[1])];`,
+			wantState: 3,
+			wantOps:   [][]ir.Qubit{{0}, {0}, {1}},
+		},
+		{
+			name:      "nonzeroWord",
+			text:      `include "stdgates.inc"; qubit[2] q; uint[2] b=1; b[0]=measure q[0]; x q[int(bool(b))];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "nonzeroWordOne",
+			text:      `include "stdgates.inc"; qubit[2] q; x q[0]; uint[2] b=1; b[0]=measure q[0]; x q[int(bool(b))];`,
+			wantState: 3,
+			wantOps:   [][]ir.Qubit{{0}, {0}, {1}},
+		},
+		{
+			name:      "bitsToInt",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="01"; b[0]=measure q[0]; x q[int(int(b)>>2)];`,
+			wantState: 2,
+			wantOps:   [][]ir.Qubit{{0}, {0}},
+		},
+		{
+			name:      "bitsToIntOne",
+			text:      `include "stdgates.inc"; qubit[2] q; x q[0]; bit[2] b="01"; b[0]=measure q[0]; x q[int(int(b)>>2)];`,
+			wantState: 0,
+			wantOps:   [][]ir.Qubit{{0}, {0}, {0}},
+		},
+		{
+			name:      "unknownLow",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="00"; b[1]=measure q[0]; x q[int(uint(b)&1)];`,
+			wantState: 2,
+			wantErr:   "static number",
+		},
+		{
+			name:      "unknownHigh",
+			text:      `include "stdgates.inc"; qubit[2] q; uint[2] b=1; b[0]=measure q[0]; x q[int(bit[2](uint(b))[0])];`,
+			wantState: 2,
+			wantErr:   "static number",
+		},
+		{
+			name:      "differentCells",
+			text:      `include "stdgates.inc"; qubit[2] q; bit b; array[uint[2],2] a={1,2}; b=measure q[0]; x q[int(array[uint[3],2](a)[int(b)][1])];`,
+			wantState: 2,
+			wantErr:   "static number",
+		},
+		{
+			name:      "unknownPositive",
+			text:      `include "stdgates.inc"; qubit[2] q; uint[2] b=1; b[0]=measure q[0]; x q[int((+b)[0])];`,
+			wantState: 2,
+			wantErr:   "static number",
+		},
+		{
+			name:      "maybeZero",
+			text:      `include "stdgates.inc"; qubit[2] q; uint[2] b=0; b[1]=measure q[0]; x q[int(bool(b))];`,
+			wantState: 2,
+			wantErr:   "static number",
+		},
+		{
 			name: "disjointConvertedView",
 			text: `include "stdgates.inc";
 				def change(mutable array[bit,1] b,qubit t)->int{b[0]=1;return 2;}

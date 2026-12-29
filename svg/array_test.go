@@ -18,6 +18,36 @@ func TestNewLayout_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name:   "nonzeroArrayCell",
+			decl:   `qubit[2] q; array[uint[2],1] a={1};`,
+			call:   `a[0][0]=measure q[0]; x q[int(array[bool,1](a)[0])];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:   "bitArrayZeroExtension",
+			decl:   `qubit[2] q; array[bit[2],1] a={"11"};`,
+			call:   `a[0]=measure q; x q[int(array[int,1](a)[0]>>2)];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {0}},
+		},
+		{
+			name:   "unsizedArrayRoundTrip",
+			decl:   `qubit[2] q; array[uint[2],1] a={1};`,
+			call:   `a[0][0]=measure q[0]; x q[int(array[bit[2],1](array[uint,1](a))[0][1])];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:   "commonColumnBit",
+			decl:   `qubit[2] q; bit b; array[uint[2],2,2] a={{0,1},{2,3}};`,
+			call:   `b=measure q[0]; x q[int(a[int(b),1][1])];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:   "nonzeroBitVector",
+			decl:   `qubit[2] q; bit[2] a="01";`,
+			call:   `a[0]=measure q[0]; x q[int(bool(a))];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
 			name:   "unmeasuredColumnAfterReverse",
 			decl:   `qubit[2] q; array[bit,2,3] a={{0,0,0},{1,0,1}};`,
 			call:   `a[1:-1:0,2:-1:0][0,0:1]=measure q; x q[int(a[1,0])];`,
@@ -498,6 +528,16 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "maybeZeroArrayCell",
+			text: `qubit[2] q; array[uint[2],1] a={1}; a[0][1]=measure q[0]; x q[int(array[bool,1](a)[0])];`,
+			want: "static number",
+		},
+		{
+			name: "commonBitOverwritten",
+			text: `qubit[2] q; bit b; array[uint[2],2] a={1,3}; b=measure q[0]; a[0][1]=measure q[0]; x q[int(a[int(b)][1])];`,
+			want: "static number",
+		},
 		{
 			name: "registerToIntegerArray",
 			text: `bit[2] b="01"; array[int,2] a=array[int,2](b);`,

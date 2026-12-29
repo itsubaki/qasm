@@ -40,8 +40,8 @@ func knownBits(v any) bits {
 
 	src := runtimeOperand(v)
 	width := src.scalar().IntegerWidth()
-	if src.kind == "angle" {
-		width = src.width
+	if src.typ.Kind == "angle" {
+		width = src.typ.Width
 	}
 
 	if width <= 0 {
@@ -67,10 +67,7 @@ func bitItems(src []bool) bits {
 
 func (b bit) scalar() any {
 	if b == unknownBit {
-		return runtimeValue{
-			kind:  "bit",
-			width: value.Unsized,
-		}
+		return runtimeScalar("bit", value.Unsized)
 	}
 
 	return value.Bit(b == oneBit)
@@ -92,9 +89,11 @@ func (b bits) items() []any {
 func (b bits) pack() any {
 	if slices.Contains(b, unknownBit) {
 		return runtimeValue{
-			kind:  "bit",
-			width: len(b),
-			bits:  b,
+			typ: value.Type{
+				Kind:  "bit",
+				Width: len(b),
+			},
+			bits: b,
 		}
 	}
 
@@ -131,8 +130,7 @@ func (v runtimeValue) withoutBits(indices []int64) runtimeValue {
 
 // Preserve low bits and extend according to the source signedness.
 // Unknown sign bits stay unknown in every extended position.
-func (b bits) resize(src value.Type, width int) bits {
-	from := src.IntegerWidth()
+func (b bits) resize(from, width int, signed bool) bits {
 	if from <= 0 || width <= 0 {
 		return nil
 	}
@@ -147,7 +145,7 @@ func (b bits) resize(src value.Type, width int) bits {
 
 	out := make(bits, width)
 	fill := zeroBit
-	if src.Kind == "int" {
+	if signed {
 		fill = b.at(0)
 	}
 
@@ -157,6 +155,20 @@ func (b bits) resize(src value.Type, width int) bits {
 
 	copy(out[width-from:], b)
 	return out
+}
+
+// A single known one proves a word is nonzero, even after a partial write.
+func (b bits) nonzero() bool {
+	return slices.Contains(b, oneBit)
+}
+
+// Compare only materialized candidates. The receiver is a private copy.
+func (b bits) intersect(other bits) {
+	for i := range b {
+		if b[i] != other.at(i) {
+			b[i] = unknownBit
+		}
+	}
 }
 
 func (v runtimeValue) resolveBits() (any, error) {
@@ -174,7 +186,7 @@ func (v runtimeValue) resolveBits() (any, error) {
 	}
 
 	if isStatic(encoded) {
-		return value.CastOperand(encoded, v.kind, v.width)
+		return value.CastOperand(encoded, v.typ.Kind, v.typ.Width)
 	}
 
 	return v, nil

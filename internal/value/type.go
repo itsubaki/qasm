@@ -345,6 +345,30 @@ func integerResult(a, b Type) Type {
 	return a
 }
 
+// BitWidths returns the input and output widths of a valid cast that
+// resizes a binary encoding. Scalar bit destinations use truth conversion.
+// Bit vectors are unsigned, even when converted to a signed integer.
+func (t Type) BitWidths(dst Type) (int, int) {
+	from, to := t.IntegerWidth(), dst.IntegerWidth()
+	if to > 0 && t.Kind == "bit" && !t.DynamicWidth {
+		if t.ScalarBit() {
+			return 1, to
+		}
+
+		from = t.Width
+	}
+
+	if from > 0 && dst.BitVector() && !dst.DynamicWidth && dst.Width <= defaultIntegerWidth {
+		to = dst.Width
+	}
+
+	if from <= 0 || to <= 0 {
+		return Unsized, Unsized
+	}
+
+	return from, to
+}
+
 // PreservesBits reports whether a valid cast leaves all encoded bits
 // in the same positions. Converting a number to an angle changes its scale.
 func (t Type) PreservesBits(dst Type) bool {

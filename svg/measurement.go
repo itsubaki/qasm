@@ -111,8 +111,8 @@ func (r *resolver) measureTarget(target ir.Expr) (measurementTarget, error) {
 		src = runtimeOperand(v.value)
 	}
 
-	if src.kind == "angle" && src.width == value.Unsized && !src.dynamicWidth {
-		src.width = value.DefaultAngleWidth
+	if src.typ.Kind == "angle" && src.typ.Width == value.Unsized && !src.typ.DynamicWidth {
+		src.typ.Width = value.DefaultAngleWidth
 	}
 
 	ref := arrayRef{base: v}
@@ -121,7 +121,7 @@ func (r *resolver) measureTarget(target ir.Expr) (measurementTarget, error) {
 		return measurementTarget{}, err
 	}
 
-	if !src.isWord() && src.kind != "bit" {
+	if !src.isWord() && src.typ.Kind != "bit" {
 		return measurementTarget{}, fmt.Errorf("undefined register %q", id.Name)
 	}
 
@@ -181,7 +181,7 @@ func (r *resolver) measureAxes(ref *arrayRef, src runtimeValue, chain []*ir.Inde
 		chain = chain[1:]
 	}
 
-	if len(shape) > 0 && (len(shape) != 1 || src.kind != "bit" || src.width != value.Unsized) {
+	if len(shape) > 0 && (len(shape) != 1 || src.typ.Kind != "bit" || src.typ.Width != value.Unsized) {
 		return nil, false, fmt.Errorf("measurement requires a one-dimensional bit array")
 	}
 
@@ -190,7 +190,7 @@ func (r *resolver) measureAxes(ref *arrayRef, src runtimeValue, chain []*ir.Inde
 
 func (r *resolver) measureOffsets(ref *arrayRef, src runtimeValue, chain []*ir.IndexExpr, row bool) ([]int, bool, error) {
 	word := src.isWord()
-	if src.dynamicWidth || (word && len(chain) == 0) {
+	if src.typ.DynamicWidth || (word && len(chain) == 0) {
 		return nil, false, fmt.Errorf("measurement target must be a bit register")
 	}
 
@@ -200,7 +200,7 @@ func (r *resolver) measureOffsets(ref *arrayRef, src runtimeValue, chain []*ir.I
 	}
 
 	offset := offsets[0]
-	multiple := row || src.width != value.Unsized || word
+	multiple := row || src.typ.Width != value.Unsized || word
 	for i, index := range chain {
 		if !multiple || len(index.Indices) != 1 {
 			return nil, false, fmt.Errorf("expected one register index")
@@ -245,7 +245,7 @@ func (r *resolver) measureWires(v *variable, name string, src runtimeValue, offs
 // Flatten the composed selection only after the destination is known
 // to be one cell or a single row of scalar bits.
 func (ref arrayRef) wireOffsets(src runtimeValue) ([]int, error) {
-	width := max(1, src.width)
+	width := max(1, src.typ.Width)
 	start, step, count := 0, 1, width
 	if src.array != nil {
 		shape := src.array.shape

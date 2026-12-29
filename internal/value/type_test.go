@@ -150,3 +150,72 @@ func TestType_IntegerWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestType_BitWidths(t *testing.T) {
+	integer := value.Type{
+		Kind:  "int",
+		Width: value.Unsized,
+	}
+	vector := value.Type{
+		Kind:  "bit",
+		Width: 3,
+	}
+	scalar := value.Type{
+		Kind:  "bit",
+		Width: value.Unsized,
+	}
+	dynamic := value.Type{
+		Kind:         "bit",
+		Width:        value.Unsized,
+		DynamicWidth: true,
+	}
+
+	cases := []struct {
+		name             string
+		src, dst         value.Type
+		wantFrom, wantTo int
+	}{
+		{
+			name:     "vectorToInteger",
+			src:      vector,
+			dst:      integer,
+			wantFrom: 3,
+			wantTo:   64,
+		},
+		{
+			name:     "scalarToInteger",
+			src:      scalar,
+			dst:      integer,
+			wantFrom: 1,
+			wantTo:   64,
+		},
+		{
+			name:     "integerToVector",
+			src:      integer,
+			dst:      vector,
+			wantFrom: 64,
+			wantTo:   3,
+		},
+		{
+			name:     "truthConversion",
+			src:      integer,
+			dst:      scalar,
+			wantFrom: value.Unsized,
+			wantTo:   value.Unsized,
+		},
+		{
+			name:     "runtimeVector",
+			src:      dynamic,
+			dst:      integer,
+			wantFrom: value.Unsized,
+			wantTo:   value.Unsized,
+		},
+	}
+
+	for _, c := range cases {
+		from, to := c.src.BitWidths(c.dst)
+		if from != c.wantFrom || to != c.wantTo {
+			t.Errorf("%s: %+v.BitWidths(%+v)=(%d, %d), want (%d, %d)", c.name, c.src, c.dst, from, to, c.wantFrom, c.wantTo)
+		}
+	}
+}

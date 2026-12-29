@@ -7,24 +7,15 @@ import "github.com/itsubaki/qasm/internal/value"
 func runtimeOperand(v any) runtimeValue {
 	src, ok := v.(runtimeValue)
 	if !ok {
-		typ := value.OperandOf(v)
-		return runtimeValue{
-			kind:  typ.Kind,
-			width: typ.Width,
-		}
+		return runtimeValue{typ: value.OperandOf(v)}
 	}
 
 	if src.isBitArray() {
-		width := src.array.shape[0]
-		return runtimeValue{
-			kind:         "bit",
-			width:        width,
-			dynamicWidth: width == value.Unsized,
-		}
+		return runtimeVector(src.array.shape[0])
 	}
 
-	if src.kind == "angle" && src.array == nil && src.width == value.Unsized && !src.dynamicWidth {
-		src.width = value.DefaultAngleWidth
+	if src.typ.Kind == "angle" && src.array == nil && src.typ.Width == value.Unsized && !src.typ.DynamicWidth {
+		src.typ.Width = value.DefaultAngleWidth
 	}
 
 	return src
@@ -38,30 +29,26 @@ func (v runtimeValue) scalar() value.Type {
 		}
 	}
 
-	return value.Type{
-		Kind:         v.kind,
-		Width:        v.width,
-		DynamicWidth: v.dynamicWidth,
-		MayFloat:     v.mayFloat,
-	}
+	return v.typ
 }
 
 func inferred(t value.Type, err error) (runtimeValue, error) {
-	return runtimeValue{
-		kind:         t.Kind,
-		width:        t.Width,
-		dynamicWidth: t.DynamicWidth,
-		mayFloat:     t.MayFloat,
-	}, err
+	return runtimeValue{typ: t}, err
 }
 
 func runtimeUnary(op string, src runtimeValue) (runtimeValue, error) {
 	dst, err := inferred(value.UnaryType(op, src.scalar()))
-	if err != nil || op != "~" {
+	if err != nil {
 		return dst, err
 	}
 
-	dst.bits = src.bits.invert()
+	switch op {
+	case "+":
+		dst.bits = src.bits
+	case "~":
+		dst.bits = src.bits.invert()
+	}
+
 	return dst, nil
 }
 
@@ -78,7 +65,7 @@ func operandBits(v any, width int) bits {
 	b := knownBits(v)
 	t := runtimeOperand(v).scalar()
 	if t.CanBeInteger() {
-		return b.resize(t, width)
+		return b.resize(t.IntegerWidth(), width, t.Kind == "int")
 	}
 
 	return b
@@ -86,11 +73,11 @@ func operandBits(v any, width int) bits {
 
 func runtimeBinary(op string, left, right any) (any, error) {
 	dst, err := inferred(value.BinaryType(op, operand(left), operand(right)))
-	if err != nil || dst.dynamicWidth || dst.mayFloat {
+	if err != nil || dst.typ.DynamicWidth || dst.typ.MayFloat {
 		return dst, err
 	}
 
-	width := dst.width
+	width := dst.typ.Width
 	if dst.scalar().ScalarBit() {
 		width = 1
 	} else if dst.canBeInteger() {
@@ -120,7 +107,7 @@ func runtimeBinary(op string, left, right any) (any, error) {
 			return nil, err
 		}
 
-		dst.bits = knownBits(left).shift(width, n, op == "<<", dst.kind == "int")
+		dst.bits = knownBits(left).shift(width, n, op == "<<", dst.typ.Kind == "int")
 	default:
 		return dst, nil
 	}
