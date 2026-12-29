@@ -18,6 +18,54 @@ func TestNewLayout_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name:   "unpackAfterMeasurement",
+			decl:   `qubit[2] q; array[bit[2],2] a={"01","10"};`,
+			call:   `a[0]=measure q; array[bit,2,2] b=array[bit,2,2](a); x q[int(b[1,0])];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {1}},
+		},
+		{
+			name:   "packAfterMeasurement",
+			decl:   `qubit[2] q; array[bit,2,2] a={{false,true},{false,false}};`,
+			call:   `a[1,0]=measure q[0]; array[uint,2] b=array[uint,2](a); x q[b[0]];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:   "nestedUntouchedCell",
+			decl:   `qubit[2] q; array[bit,2] v={false,true};`,
+			call:   `v[0]=measure q[0]; array[bit,1,2] b={v}; x q[int(b[0,1])];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:   "nestedZeroRow",
+			decl:   `qubit[2] q; array[int,2] a;`,
+			call:   `array[int,1,2] b={a}; x q[b[0,0]];`,
+			qubits: [][]ir.Qubit{{0}},
+		},
+		{
+			name:   "packBitRows",
+			decl:   `qubit[2] q; array[bit,2,2] a={{false,true},{false,false}};`,
+			call:   `array[int,2] b=array[int,2](a); x q[b[0]];`,
+			qubits: [][]ir.Qubit{{1}},
+		},
+		{
+			name:   "unpackBitRegisters",
+			decl:   `qubit[2] q; array[bit[2],2] a={"01","10"};`,
+			call:   `array[bit,2,2] b=array[bit,2,2](a); x q[int(b[0,1])];`,
+			qubits: [][]ir.Qubit{{1}},
+		},
+		{
+			name:   "constantBitArraySize",
+			decl:   `qubit[uint(array[bit,2]("01"))] q;`,
+			call:   `x q;`,
+			qubits: [][]ir.Qubit{{0}},
+		},
+		{
+			name:   "constantBitArrayControl",
+			decl:   `qubit[2] q;`,
+			call:   `ctrl(int(array[bit,2]("01"))) @ x q[0],q[1];`,
+			qubits: [][]ir.Qubit{{0, 1}},
+		},
+		{
 			name:   "measurementPreservesOtherElement",
 			decl:   `qubit[2] q; array[bit[2],2] a={"01","00"};`,
 			call:   `a[1]=measure q; x q[uint(a[0])];`,
@@ -292,6 +340,41 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "unpackMeasuredRow",
+			text: `qubit[2] q; array[bit[2],2] a; a[0]=measure q; array[bit,2,2] b=array[bit,2,2](a); x q[int(b[0,0])];`,
+			want: "static number",
+		},
+		{
+			name: "castWrongVectorWidth",
+			text: `array[bit[2],2] a; array[bit,2,3] b=array[bit,2,3](a);`,
+			want: "array size mismatch",
+		},
+		{
+			name: "nestedMeasuredRow",
+			text: `qubit[2] q; array[bit,2] v={false,false}; x q[0]; v[0]=measure q[0]; array[bit,1,2] b={v}; x q[int(b[0,0])];`,
+			want: "static number",
+		},
+		{
+			name: "nestedMutableRow",
+			text: `def f(mutable array[int,1] a,qubit c){a[0]=1;} qubit[2] q; array[int,2] v={0,0}; f(v[0:0],q[0]); array[int,1,2] b={v}; x q[b[0,0]];`,
+			want: "static number",
+		},
+		{
+			name: "duplicateCastBits",
+			text: `def f(mutable array[bit,2] a,qubit b){} array[bit[2],1] v; qubit q; f(array[bit[2],1](v)[0][{0,0}],q);`,
+			want: "overlapping mutable",
+		},
+		{
+			name: "castWordSlice",
+			text: `def f(mutable array[bit,2] a,qubit b){} array[uint[2],1] v; qubit q; f(array[uint[2],1](v)[0][0:1],q);`,
+			want: "array reference",
+		},
+		{
+			name: "measuredBitArrayAsIndex",
+			text: `qubit[2] q; array[bit,2] v={false,true}; v[0]=measure q[0]; x q[int(v)];`,
+			want: "static number",
+		},
 		{
 			name: "measuredArrayIndex",
 			text: `qubit[2] q; array[bit[2],2] a={"01","00"}; a[1]=measure q; x q[uint(a[1])];`,

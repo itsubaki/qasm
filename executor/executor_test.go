@@ -1154,6 +1154,16 @@ func TestExecute_clbits(t *testing.T) {
 		want string
 	}{
 		{
+			name: "shadowedArrayRank",
+			text: `const int n=1; def f(readonly array[int,#dim=n] a)->bit {const int n=2; switch(a[0]){case 1{return true;}} return false;} array[int,2] v={1,0}; bit b=f(v);`,
+			want: "1",
+		},
+		{
+			name: "integerScaledAngleSwitch",
+			text: `angle[3] a=pi/2; bit b; switch((2*a)/a){case 2{b=true;}}`,
+			want: "1",
+		},
+		{
 			name: "mixedBitwiseLeftBit",
 			text: `bit a=true; bit[1] b=bit[1](angle[1](a & true));`,
 			want: "1",
@@ -2536,6 +2546,21 @@ func TestExecute_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "angleSumSwitch",
+			text: `def f(){angle[3] a=pi; switch((a+1)/a){case 1{}}}`,
+			want: "switch requires an integer",
+		},
+		{
+			name: "angleProductSwitch",
+			text: `def f(){angle[3] a=pi; switch((a*a)/a){case 1{}}}`,
+			want: "switch requires an integer",
+		},
+		{
+			name: "angleModSwitch",
+			text: `def f(){angle[3] a=pi; switch((mod(a,a))/a){case 1{}}}`,
+			want: "switch requires an integer",
+		},
 		{
 			name: "shortCircuitConstWidth",
 			text: `const bool b=true || int[2.5](1)==1;`,

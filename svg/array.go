@@ -130,6 +130,9 @@ func (r *resolver) arrayDeclaration(op *ir.Declaration) (runtimeValue, error) {
 }
 
 func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (runtimeValue, error) {
+	if len(typ.Dimensions) == 0 {
+		return runtimeValue{}, fmt.Errorf("array requires dimensions")
+	}
 	// A cast evaluates its operand before the dimensions of the new array.
 	var v any
 	var err error
@@ -169,6 +172,10 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 		}
 
 		if src, ok := v.(runtimeValue); ok && src.array != nil {
+			if explicit && src.kind == "bit" {
+				src = src.reshapeBits(element, len(a.shape))
+				v = src
+			}
 			a.zero = src.array.zero
 			a.view = src.array.view
 			a.writes = slices.Clone(src.array.writes)
@@ -215,6 +222,126 @@ func (r *resolver) arraySize(expr ir.Expr) (int, error) {
 	}
 
 	return int(n), nil
+}
+
+// Read a bit array as a register only in value contexts. Indexing and
+// reference arguments still need the array's shape and storage identity.
+func readBits(v any) any {
+	src, ok := v.(runtimeValue)
+	if !ok || !src.isBitArray() {
+		return v
+	}
+	return src.bitRow(nil)
+}
+
+func (src runtimeValue) bitRow(path []int) any {
+	a := src.array
+	width := a.shape[len(path)]
+	unknown := runtimeValue{kind: "bit", width: width, dynamicWidth: width == value.Unsized}
+	if width == value.Unsized || a.items == nil && !a.zero {
+		return unknown
+	}
+	bits := make([]bool, width)
+	for i := range bits {
+		bit, ok := src.cell(append(path, i)).(value.Bit)
+		if !ok {
+			return unknown
+		}
+		bits[i] = bool(bit)
+	}
+	return bits
+}
+
+// Resolve one cell of a snapshot, including writes made through a slice.
+func (src runtimeValue) cell(path []int) any {
+	selections := make([]arraySelection, len(path))
+	for i, n := range path {
+		selections[i] = arraySelection{start: int64(n), count: 1}
+	}
+	return src.selectedCell(selections)
+}
+
+// A measured or mutable cell has a known type but no static value.
+func (src runtimeValue) selectedCell(selections []arraySelection) any {
+	a := src.array
+	src.array = nil
+	if len(a.writes) > 0 {
+		view := arrayRef{axes: slices.Clone(a.view)}
+		view.selectAxes(a.shape, selections)
+		for _, write := range a.writes {
+			if view.intersects(arrayRef{axes: write}) {
+				return src
+			}
+		}
+	}
+	if a.zero && a.items == nil && !src.dynamicWidth {
+		if zero, err := value.CastOperand(nil, src.kind, src.width); err == nil {
+			return zero
+		}
+	}
+	if !slices.ContainsFunc(selections, func(s arraySelection) bool { return s.count < 0 }) {
+		if selected := selectArray(a.items, selections); selected != nil {
+			return selected
+		}
+	}
+	return src
+}
+
+// One innermost axis of scalar bits is equivalent to a bit register.
+func (src runtimeValue) reshapeBits(element runtimeValue, rank int) runtimeValue {
+	a := src.array
+	out := &arrayValue{zero: a.zero}
+	width := src.width
+	switch {
+	case src.width == value.Unsized && len(a.shape) == rank+1:
+		out.shape = a.shape[:rank]
+		width = a.shape[rank]
+	case src.width > 0 && len(a.shape)+1 == rank && element.kind == "bit" && element.width == value.Unsized:
+		out.shape = append(slices.Clone(a.shape), src.width)
+		width = value.Unsized
+	default:
+		return src
+	}
+	if a.items != nil || len(a.writes) > 0 {
+		out.items = src.snapshotItems(nil, rank)
+	}
+	src.array = out
+	src.width = width
+	return src
+}
+
+// Nested rows and rank-changing casts cannot reuse the source axes.
+// Read the current cells, including any values made unknown by writes.
+func (src runtimeValue) snapshotItems(path []int, rank int) []any {
+	shape := src.array.shape
+	n := shape[len(path)]
+	if n < 0 {
+		return nil
+	}
+	items := make([]any, n)
+	for i := range items {
+		next := append(path, i)
+		switch {
+		case len(next) < rank && len(next) < len(shape):
+			items[i] = src.snapshotItems(next, rank)
+		case rank < len(shape):
+			items[i] = src.bitRow(next)
+		case rank > len(shape):
+			bits, known := src.cell(next).([]bool)
+			row := make([]any, src.width)
+			for j := range row {
+				if known {
+					row[j] = value.Bit(bits[j])
+				} else {
+					row[j] = runtimeValue{kind: "bit", width: value.Unsized}
+				}
+			}
+			items[i] = row
+		default:
+			items[i] = src.cell(next)
+		}
+	}
+	return items
 }
 
 // Convert each leaf using the declared element type. Check every row, not
@@ -271,6 +398,13 @@ func (element runtimeValue) arrayItems(shape []int, v any, explicit bool) ([]any
 	for i, item := range items {
 		var err error
 		if len(shape) > 1 {
+			if row, ok := item.(runtimeValue); ok && row.array != nil && (row.array.zero || len(row.array.writes) > 0) {
+				// Snapshot before embedding a row in a new coordinate system.
+				if !explicit && !element.matchesElement(row) {
+					return nil, fmt.Errorf("array element type or width mismatch")
+				}
+				item = row.snapshotItems(nil, len(row.array.shape))
+			}
 			out[i], err = element.arrayItems(shape[1:], item, explicit)
 		} else {
 			_, nested := item.([]any)
@@ -321,30 +455,15 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) 
 		ref.selectAxes(a.shape, selections)
 	}
 	shape = append(shape, a.shape[len(exprs):]...)
+	if len(shape) == 0 {
+		return src.selectedCell(selections), nil
+	}
 
 	view := arrayRef{axes: slices.Clone(a.view)}
 	view.selectAxes(a.shape, selections)
 	var selected any
 	if !slices.ContainsFunc(selections, func(s arraySelection) bool { return s.count < 0 }) {
 		selected = selectArray(a.items, selections)
-	}
-
-	if len(shape) == 0 {
-		src.array = nil
-		for _, write := range a.writes {
-			if view.intersects(arrayRef{axes: write}) {
-				return src, nil
-			}
-		}
-		if selected != nil {
-			return selected, nil
-		}
-
-		if a.zero && !src.dynamicWidth {
-			return value.CastOperand(nil, src.kind, src.width)
-		}
-
-		return src, nil
 	}
 
 	items, _ := selected.([]any)
@@ -499,19 +618,20 @@ func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, er
 		}
 		root = index.Value
 	}
-	if cast, ok := root.(*ir.CastExpr); ok && cast.Type.Kind == "array" {
-		// Explicit array casts create independent temporary storage.
+	switch root := root.(type) {
+	case *ir.CastExpr:
+		if root.Type.Kind != "array" {
+			return nil, ref, fmt.Errorf("requires an array reference")
+		}
+		// A cast owns fresh storage, but its subscripts still select references.
 		ref.base = &variable{}
-		v, err := r.eval(expr)
-		return v, ref, err
-	}
-	id, ok := root.(*ir.Identifier)
-	if !ok {
+	case *ir.Identifier:
+		ref.base, _ = r.values[root.Name].(*variable)
+		if !readonly && (ref.base == nil || ref.base.readOnly) {
+			return nil, ref, fmt.Errorf("cannot pass a readonly array to a mutable parameter")
+		}
+	default:
 		return nil, ref, fmt.Errorf("requires an array reference")
-	}
-	ref.base, _ = r.values[id.Name].(*variable)
-	if !readonly && (ref.base == nil || ref.base.readOnly) {
-		return nil, ref, fmt.Errorf("cannot pass a readonly array to a mutable parameter")
 	}
 	if index, ok := expr.(*ir.IndexExpr); ok {
 		v, _, err := r.evalIndex(index, &ref)

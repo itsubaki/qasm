@@ -684,6 +684,7 @@ func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
 		}
 	}
 
+	info.parameters = len(def.Params)
 	if len(call.Modifiers) == 0 && r.gates[call.Name] == info {
 		return info
 	}
@@ -1233,6 +1234,7 @@ func (r *resolver) cast(number any, typ ir.Type) (any, error) {
 }
 
 func (dst runtimeValue) convert(number any) (any, error) {
+	number = readBits(number)
 	src := runtimeOperand(number)
 	if src.array != nil {
 		return nil, fmt.Errorf("expected scalar, got array")
@@ -1396,6 +1398,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			return nil, err
 		}
 
+		v = readBits(v)
 		if !isStatic(v) {
 			return runtimeUnary(expr.Operator, runtimeOperand(v))
 		}
@@ -1407,6 +1410,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			return nil, err
 		}
 
+		left = readBits(left)
 		if expr.Operator == "&&" || expr.Operator == "||" {
 			if !isStatic(left) {
 				return nil, fmt.Errorf("runtime short-circuit evaluation is unsupported in SVG")
@@ -1427,6 +1431,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			return nil, err
 		}
 
+		right = readBits(right)
 		if !isStatic(left) || !isStatic(right) {
 			return runtimeBinary(expr.Operator, left, right)
 		}

@@ -319,6 +319,52 @@ func TestNewLayout_layers(t *testing.T) {
 	}
 }
 
+func TestNewLayout_controlledGateAlias(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "rotation",
+			text: `gate CRX(t) c,b {crx(t) c,b;} qubit[2] q; CRX(pi) q[0],q[1];`,
+			want: "RX",
+		},
+		{
+			name: "phase",
+			text: `gate CP(t) c,b {cp(t) c,b;} qubit[2] q; CP(pi) q[0],q[1];`,
+			want: "P",
+		},
+		{
+			name: "hadamard",
+			text: `gate CH c,b {ch c,b;} qubit[2] q; CH q[0],q[1];`,
+			want: "H",
+		},
+	}
+	for _, c := range cases {
+		circuit, err := compiler.Compile(`include "stdgates.inc"; ` + c.text)
+		if err != nil {
+			t.Errorf("%s: Compile: %v", c.name, err)
+			continue
+		}
+		layout, err := svg.NewLayout(circuit)
+		if err != nil {
+			t.Errorf("%s: NewLayout: %v", c.name, err)
+			continue
+		}
+		ops := layout.Ops()
+		if len(ops) != 1 {
+			t.Errorf("%s: got %d operations, want 1", c.name, len(ops))
+			continue
+		}
+		gate := ops[0].(*ir.Gate)
+		controls, err := gate.Controls()
+		if err != nil || gate.Name != c.want || !slices.Equal(controls, []ir.Control{{Qubit: 0}}) {
+			t.Errorf("%s: gate=%s controls=%v error=%v, want %s controlled by q[0]", c.name, gate.Name, controls, err, c.want)
+		}
+	}
+}
+
 func TestNewLayout_gphase(t *testing.T) {
 	type want struct {
 		Names    []string

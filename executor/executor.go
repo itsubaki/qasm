@@ -528,9 +528,16 @@ func (e *executor) checkOp(op ir.Op) error {
 				return err
 			}
 
-			child.env.symbols[param.Name] = &binding{
-				typ: param.Type,
+			// Resolve #dim before a local declaration can shadow its constants.
+			typ := param.Type
+			if typ.Rank != nil {
+				rank, err := child.size(typ.Rank)
+				if err != nil {
+					return err
+				}
+				typ.Rank = &ir.Literal{Value: int64(rank)}
 			}
+			child.env.symbols[param.Name] = &binding{typ: typ}
 		}
 
 		if op.ReturnType != nil {
@@ -637,14 +644,30 @@ func (e *executor) subjectType(expr ir.Expr) ir.Type {
 			return e.subjectType(x.Left)
 		}
 		left, right := e.subjectType(x.Left), e.subjectType(x.Right)
-		if x.Operator == "/" && left.Kind == "angle" && right.Kind == "angle" {
-			return ir.Type{Kind: "uint"}
-		}
 		if left.Kind == "float" || right.Kind == "float" {
 			return ir.Type{Kind: "float"}
 		}
 		if left.Kind == "angle" || right.Kind == "angle" {
-			return ir.Type{Kind: "angle"}
+			// Only operations on the encoded value preserve angle precision.
+			both := left.Kind == "angle" && right.Kind == "angle"
+			switch x.Operator {
+			case "/":
+				if both {
+					return ir.Type{Kind: "uint"}
+				}
+				if left.Kind == "angle" && (right.Kind == "int" || right.Kind == "uint") {
+					return left
+				}
+			case "+", "-", "&", "|", "^":
+				if both {
+					return left
+				}
+			case "*":
+				if left.Kind == "int" || left.Kind == "uint" || right.Kind == "int" || right.Kind == "uint" {
+					return ir.Type{Kind: "angle"}
+				}
+			}
+			return ir.Type{Kind: "float"}
 		}
 		if left.Kind == "bit" || right.Kind == "bit" {
 			return ir.Type{Kind: "bit"}
