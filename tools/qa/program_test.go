@@ -37,6 +37,7 @@ func checkIR(t *testing.T, src string, allowFiles bool) (*ir.Circuit, *ir.Circui
 
 		return c
 	}
+
 	c := compile(src)
 	copyIR, err := ir.Clone(c)
 	if err != nil || !ir.Equal(c, copyIR) || !ir.Equal(c, compile(formatted)) {
@@ -48,11 +49,19 @@ func checkIR(t *testing.T, src string, allowFiles bool) (*ir.Circuit, *ir.Circui
 
 func checkProgram(t *testing.T, src string, want uint) {
 	t.Helper()
+
 	c, copyIR := checkIR(t, src, false)
-	opts := []executor.Option{executor.WithMaxSteps(512), executor.WithMaxQubits(4), executor.WithRand(func() float64 { return 0.5 })}
+	opts := []executor.Option{
+		executor.WithMaxSteps(512),
+		executor.WithMaxQubits(4),
+		executor.WithRand(func() float64 { return 0.5 }),
+	}
+
 	session := executor.NewSession(opts...)
 	for _, run := range []func(*ir.Circuit) (*executor.Result, error){
-		func(c *ir.Circuit) (*executor.Result, error) { return executor.Execute(c, opts...) }, session.Execute,
+		func(c *ir.Circuit) (*executor.Result, error) {
+			return executor.Execute(c, opts...)
+		}, session.Execute,
 	} {
 		result, err := run(c)
 		if err != nil {
