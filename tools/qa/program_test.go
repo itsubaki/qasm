@@ -335,6 +335,125 @@ func TestNewLayout_bitViews(t *testing.T) {
 		wantErr   string
 	}{
 		{
+			name: "castRegisterAfterWrite",
+			text: `include "stdgates.inc";
+				def f(mutable array[bit,1] a,qubit c)->int{a[0]=1;return 2;}
+				qubit[2] q; bit[2] b="00";
+				array[bit,2] a=array[bit,f(b[1:1],q[0])](b); x q[int(a[1])];`,
+			wantState: 1,
+			wantErr:   "static number",
+		},
+		{
+			name: "castReverseAfterWrite",
+			text: `include "stdgates.inc";
+				def f(mutable array[bit,1] a,qubit c)->int{a[0]=1;return 2;}
+				qubit[2] q; bit[2] b="00";
+				array[bit,2] a=array[bit,f(b[1:1],q[0])](b[1:-1:0]); x q[int(a[0])];`,
+			wantState: 1,
+			wantErr:   "static number",
+		},
+		{
+			name: "castDisjointBit",
+			text: `include "stdgates.inc";
+				def f(mutable array[bit,1] a,qubit c)->int{a[0]=1;return 2;}
+				qubit[2] q; bit[2] b="00";
+				array[bit,2] a=array[bit,f(b[1:1],q[0])](b); x q[int(a[0])];`,
+			wantState: 2,
+			wantOps:   [][]ir.Qubit{{0}, {0}},
+		},
+		{
+			name: "castForwardedSlice",
+			text: `include "stdgates.inc";
+				def setbit(mutable array[bit,2] a,qubit c)->int{a[1]=1;return 2;}
+				def flip(qubit t)->int{x t;return 1;}
+				def g(mutable array[bit,2] a,qubit[2] c,qubit[flip(c[int(array[bit,setbit(a,c[0])](a[1:-1:0])[0])])] t){}
+				qubit[3] q; bit[2] b="00"; g(b,q[0:1],q[2:2]);`,
+			wantState: 2,
+			wantErr:   "static number",
+		},
+		{
+			name: "temporaryArrayRow",
+			text: `include "stdgates.inc";
+				def setbit(mutable array[bit,2] a,qubit c)->int{a[1]=1;return 1;}
+				def flip(qubit t)->int{x t;return 1;}
+				def g(mutable array[bit,2] a,qubit[2] c,qubit[setbit(a,c[0])+flip(c[int(a)])-1] t){}
+				qubit[3] q; array[bit[2],1] a; g(array[bit[2],1](a)[0],q[0:1],q[2:2]);`,
+			wantState: 2,
+			wantErr:   "static number",
+		},
+		{
+			name:      "scalarBit",
+			text:      `include "stdgates.inc"; qubit[2] q; bit b=1; x q[int(b)];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{1}},
+		},
+		{
+			name:      "measuredScalar",
+			text:      `include "stdgates.inc"; qubit[2] q; bit b=1; b=measure q[0]; x q[int(b)];`,
+			wantState: 2,
+			wantErr:   "static number",
+		},
+		{
+			name:      "unsignedWord",
+			text:      `include "stdgates.inc"; qubit[2] q; uint[2] b=1; b[0]=measure q[0]; x q[int(b[1])];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "signedWord",
+			text:      `include "stdgates.inc"; qubit[2] q; int[2] b=1; b[0]=measure q[0]; x q[int(b[1])];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "angleWord",
+			text:      `include "stdgates.inc"; qubit[2] q; angle[2] b=pi/2; b[0]=measure q[0]; x q[int(b[1])];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "scalarCopy",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="01"; b[0]=measure q[0]; bit c=b[1]; x q[int(c)];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "bitNot",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="01"; b[0]=measure q[0]; x q[int((~b)[1])];`,
+			wantState: 2,
+			wantOps:   [][]ir.Qubit{{0}, {0}},
+		},
+		{
+			name:      "bitAnd",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="01"; b[0]=measure q[0]; x q[int((b & "01")[1])];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "bitOr",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="01"; b[0]=measure q[0]; x q[int((b | "10")[0])];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "bitXor",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="01"; b[0]=measure q[0]; x q[int((b ^ "01")[1])];`,
+			wantState: 2,
+			wantOps:   [][]ir.Qubit{{0}, {0}},
+		},
+		{
+			name:      "bitXorUnknown",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="01"; b[0]=measure q[0]; x q[int((b ^ "01")[0])];`,
+			wantState: 2,
+			wantErr:   "static number",
+		},
+		{
+			name:      "fullMask",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="01"; b[0]=measure q[0]; x q[int(b & "01")];`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
 			name: "forwardRegister",
 			text: `include "stdgates.inc";
 				def setbit(mutable array[bit,2] a,qubit c)->int{a[1]=1;return 1;}

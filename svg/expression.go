@@ -257,25 +257,13 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 // Track a word slice through chained indices so negative indices continue
 // to count from the end without changing the rules for ordinary registers.
 func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, error) {
-	var v any
-	var word bool
-	var err error
-	if parent, ok := expr.Value.(*ir.IndexExpr); ok {
-		v, word, err = r.evalIndex(parent, ref)
-	} else {
-		v, err = r.eval(expr.Value)
-	}
-
+	v, word, err := r.evalReference(expr.Value, ref)
 	if err != nil {
 		return nil, false, err
 	}
 
 	src, dynamic := v.(runtimeValue)
 	if dynamic && src.array != nil {
-		if ref != nil && src.kind == "bit" && ref.source.array == nil {
-			ref.source = src
-		}
-
 		out, err := r.indexArray(src, expr.Indices, ref)
 		return out, false, err
 	}

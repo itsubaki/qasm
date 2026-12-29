@@ -13,9 +13,6 @@ type Type struct {
 	MayFloat bool
 }
 
-// Deprecated: use Type with the integer kind and MayFloat set.
-const Numeric = "number"
-
 // Operand optionally supplies a known constant for value-dependent rules.
 type Operand struct {
 	Type     Type
@@ -23,7 +20,7 @@ type Operand struct {
 }
 
 func (t Type) CanBeInteger() bool {
-	return t.Kind == "int" || t.Kind == "uint" || t.Kind == Numeric
+	return t.Kind == "int" || t.Kind == "uint"
 }
 
 func (t Type) ScalarBit() bool {
@@ -37,11 +34,6 @@ func (t Type) BitVector() bool {
 // infer evaluates each possible operand type separately. Float arithmetic
 // can add a floating result or fail, but cannot change the other branch.
 func (t Type) infer(apply func(Type) (Type, error)) (Type, error) {
-	if t.Kind == Numeric {
-		t.Kind = "int"
-		t.MayFloat = true
-	}
-
 	if !t.MayFloat {
 		return apply(t)
 	}

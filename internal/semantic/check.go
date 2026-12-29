@@ -161,9 +161,13 @@ func (e checker) checkOp(op ir.Op) error {
 			arity := -1
 			if sym, ok := e.Lookup(op.Name); ok && sym.Gate != nil {
 				arity = len(sym.Gate.Qubits)
-			} else if op.Name == "U" || op.Name == "gphase" {
-				sig, _ := ir.Primitive(op.Name)
-				arity = sig.Targets
+			} else {
+				for name, sig := range ir.BuiltinGates {
+					if name == op.Name {
+						arity = sig.Targets
+						break
+					}
+				}
 			}
 
 			if arity >= 0 {

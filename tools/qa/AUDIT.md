@@ -75,6 +75,19 @@ Inputs are in [program_test.go](program_test.go) and [internal/value/type_test.g
 | B6 | `value.BinaryType("unknown", x, x)` returned an integer type for integer operands. | Unknown operators fell through to integer promotion. Reject them consistently with `value.Binary`. The parser cannot generate this operator. | `TestBinaryType_unsupportedOperator` in `internal/value` |
 | B7 | Pass a bit[2] value into a function and forward `b[1:1]` as a one-bit array. SVG panicked when reading index 1 of the one-element slice. | The original index was applied to the slice twice. Read from the original register and apply the selection once. The flip must target q[1]. | `TestNewLayout_bitViews` — sliceByValue |
 
+### Follow-up findings from e8a0258
+
+The cases in [TestNewLayout_bitViews](program_test.go) check the final executor state and either the SVG wire IDs or a specific error. [SVG array tests](../../svg/array_test.go) also cover temporary storage, forwarded registers and masks on array rows.
+
+| ID | Observation | Expected behavior | Representative cases |
+|---|---|---|---|
+| B8 | A cast dimension mutated the source register after SVG had read it. The same issue affected slices and forwarded parameters. | Evaluate indices once and read the original storage after the dimension expressions. Reject an unknown target and retain known bits outside the write. | castRegisterAfterWrite, castReverseAfterWrite, castDisjointBit, castForwardedSlice |
+| B9 | A mutable parameter referred to a row of a temporary array. Writes invalidated an empty variable. | Invalidate the temporary array's row and preserve the original array. | temporaryArrayRow, temporaryRowCopy |
+| B10 | SVG discarded an initialized scalar bit, including one copied from a partially measured register. | Keep its value until it is written. | scalarBit, scalarCopy, measuredScalar |
+| B11 | Measuring one bit of a sized integer or angle discarded all positions. | Use the word's encoding to retain the other positions. | signedWord, unsignedWord, angleWord |
+
+Bitwise regression cases also cover inversion, AND, OR and XOR on partially measured vectors. AND with zero and OR with one determine an output bit even when the other input is unknown. XOR requires two known inputs.
+
 ## Run history
 
 ### Initial iteration from de31a2b
@@ -107,6 +120,12 @@ On macOS, `make qa`, `go test -count=1 ./tools/qa`, and `go test -race ./...` pa
 All six follow-up findings (B2–B7) have fixed regressions. The final macOS run passed `make qa`, `go test -count=1 ./tools/qa`, and `go test -race -count=1 ./...`. The final QA run used `GOFLAGS=-buildvcs=false` to avoid a read-only module cache warning. Go listed 18 packages, with 15 tested directly. Callers exercised the generated parser and both internal packages. FuzzProgram ran 3,008 times and FuzzPow ran 3,000 times. Both golangci-lint 2.12.2 and 2.15.0 reported zero issues.
 
 A separate local comparison replayed 13,218 generated inputs from the review. Acceptance changed for two shift expressions, 114 invalid switch expressions, and three valid switch expressions. No replay panicked. These counts describe the local sample. The permanent suite keeps representative regressions with independent expected outcomes, including the executor's final state and the SVG operation wires.
+
+### Follow-up from e8a0258
+
+The local macOS run passed `make qa`, `go test -count=1 ./tools/qa` and `go test -race -count=1 ./...`. FuzzProgram and FuzzPow each ran 3,000 times. Both golangci-lint 2.12.2 and 2.15.0 reported zero issues.
+
+A separate replay covered 13,251 programs, 15,552 type conversions and 432 casts that passed the entire source register to a mutable parameter. No replay panicked. The type conversion results stayed unchanged. Before the fix, 112 of the 432 casts produced an incorrect wire. SVG now rejects all 432 because any bit of the register may change. The disjoint slice regression checks that a write confined to a different bit still allows rendering.
 
 ## Replaying failures
 

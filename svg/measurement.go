@@ -99,7 +99,12 @@ func (r *resolver) measureTarget(target ir.Expr) (register, error) {
 
 	if reg, ok := r.registers[id.Name]; ok {
 		dest, err := r.operand(target)
-		if v, ok := r.values[id.Name].(*variable); err == nil && ok && runtimeOperand(v.value).bits != nil {
+		if v, ok := r.values[id.Name].(*variable); err == nil && ok {
+			if len(chain) == 0 {
+				v.invalidate(nil, nil)
+				return dest, nil
+			}
+
 			selected := make(map[ir.Clbit]bool, len(dest.clbits))
 			for _, bit := range dest.clbits {
 				selected[bit] = true
@@ -241,14 +246,14 @@ func (r *resolver) measureTarget(target ir.Expr) (register, error) {
 			}
 		}
 
-		src.array.invalidate(ref.axes, ref.bits)
+		v.invalidate(ref.axes, ref.bits)
 	} else {
 		indices := make([]int64, len(offsets))
 		for i, offset := range offsets {
 			indices[i] = int64(offset)
 		}
 
-		v.value = src.withoutBits(indices)
+		v.invalidate(nil, indices)
 	}
 
 	if v.wires == nil {

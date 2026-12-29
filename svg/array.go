@@ -36,6 +36,31 @@ func (v runtimeValue) isBitArray() bool {
 		v.kind == "bit" && v.width == value.Unsized && !v.dynamicWidth
 }
 
+// Preserve known bits across partial writes, whether the storage is a
+// register, a sized number or an array cell. A nil slice means all unknown.
+func knownBits(v any) []any {
+	switch src := v.(type) {
+	case runtimeValue:
+		return src.bits
+	case value.Bit:
+		return []any{src}
+	case []bool:
+		return bitItems(src)
+	}
+
+	src := runtimeOperand(v)
+	if !src.isWord() {
+		return nil
+	}
+
+	encoded, err := value.Cast(v, "bit", src.width)
+	if err != nil {
+		return nil
+	}
+
+	return bitItems(encoded.([]bool))
+}
+
 // Stored bit slices are immutable snapshots. Invalidation copies them so
 // changing a register never changes a previously copied word.
 func bitItems(bits []bool) []any {
@@ -152,12 +177,7 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 	var err error
 	var ref arrayRef
 	if explicit {
-		if index, ok := expr.(*ir.IndexExpr); ok {
-			v, _, err = r.evalIndex(index, &ref)
-		} else {
-			v, err = r.eval(expr)
-		}
-
+		v, _, err = r.evalReference(expr, &ref)
 		if err != nil {
 			return runtimeValue{}, err
 		}
@@ -192,6 +212,7 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 		}
 
 		if element.kind == "bit" && typ.Element.Size == nil && len(a.shape) == 1 {
+			v, ref = ref.forward(v)
 			v = arrayOperand(ref.read(v))
 		}
 
@@ -365,27 +386,7 @@ func (src runtimeValue) selectedCell(selections []index.Selection) any {
 		return cell
 	}
 
-	// Retain the original bits outside the selected writes.
-	if partial, ok := cell.(runtimeValue); ok {
-		if partial.bits == nil {
-			return src
-		}
-
-		src.bits = partial.bits
-	} else {
-		width := runtimeOperand(cell).width
-		if width < 1 {
-			return src
-		}
-
-		encoded, err := value.Cast(cell, "bit", width)
-		if err != nil {
-			return src
-		}
-
-		src.bits = bitItems(encoded.([]bool))
-	}
-
+	src.bits = knownBits(cell)
 	return src.withoutBits(changed)
 }
 

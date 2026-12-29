@@ -15,7 +15,6 @@ type arrayRef struct {
 	base    *variable
 	axes    []index.Selection
 	bits    []int64
-	source  runtimeValue
 	unknown bool // A runtime slice can change any bit within the original view.
 }
 
@@ -39,13 +38,12 @@ func (v *variable) invalidate(axes []index.Selection, bits []int64) {
 		return
 	}
 
-	if src := runtimeOperand(v.value); src.isBitVector() {
-		if known, ok := v.value.([]bool); ok {
-			src.bits = bitItems(known)
-		}
-
-		v.value = src.withoutBits(bits)
+	src := runtimeOperand(v.value)
+	if bits != nil && !src.scalar().ScalarBit() {
+		src.bits = knownBits(v.value)
 	}
+
+	v.value = src.withoutBits(bits)
 }
 
 // A forwarded bit row still points to its original register or array cell.
@@ -108,37 +106,55 @@ func (ref arrayRef) read(v any) any {
 		return v
 	}
 
-	if ref.source.array != nil {
-		v = ref.source.selectedCell(ref.axes)
-	} else if ref.base != nil && runtimeOperand(ref.base.value).isBitVector() {
-		// Indices refer to the original register, not the evaluated slice.
+	if ref.base == nil {
+		return v
+	}
+
+	// Read from the same storage that invalidate updates.
+	if src, ok := ref.base.value.(runtimeValue); ok && src.array != nil && src.kind == "bit" {
+		v = src.selectedCell(ref.axes)
+	} else if runtimeOperand(ref.base.value).isBitVector() {
 		v = ref.base.value
 	} else {
 		return v
 	}
 
 	if ref.bits != nil {
-		switch src := v.(type) {
-		case runtimeValue:
-			if src.bits == nil {
-				return runtimeValue{
-					kind:  "bit",
-					width: reg.width,
-				}
-			}
+		if bits := knownBits(v); bits != nil {
+			return selectBits(bits, ref.bits, true)
+		}
 
-			return selectBits(src.bits, ref.bits, true)
-		case []bool:
-			bits := make([]bool, len(ref.bits))
-			for i, n := range ref.bits {
-				bits[i] = src[n]
-			}
-
-			return bits
+		return runtimeValue{
+			kind:  "bit",
+			width: reg.width,
 		}
 	}
 
 	return v
+}
+
+// Capture the root before evaluating any indices. A cast owns a new
+// array, so projections of its cells must keep that temporary alive.
+func (r *resolver) evalReference(expr ir.Expr, ref *arrayRef) (any, bool, error) {
+	if indexed, ok := expr.(*ir.IndexExpr); ok {
+		return r.evalIndex(indexed, ref)
+	}
+
+	v, err := r.eval(expr)
+	if err != nil || ref == nil {
+		return v, false, err
+	}
+
+	switch root := expr.(type) {
+	case *ir.Identifier:
+		ref.base, _ = r.values[root.Name].(*variable)
+	case *ir.CastExpr:
+		if root.Type.Kind == "array" {
+			ref.base = &variable{value: v}
+		}
+	}
+
+	return v, false, nil
 }
 
 func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, error) {
@@ -158,31 +174,22 @@ func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, er
 		if root.Type.Kind != "array" {
 			return nil, ref, fmt.Errorf("requires an array reference")
 		}
-
-		ref.base = &variable{}
 	case *ir.Identifier:
-		ref.base, _ = r.values[root.Name].(*variable)
-		if !readonly && (ref.base == nil || ref.base.readOnly) {
+		base, _ := r.values[root.Name].(*variable)
+		if !readonly && (base == nil || base.readOnly) {
 			return nil, ref, fmt.Errorf("cannot pass a readonly array to a mutable parameter")
 		}
 	default:
 		return nil, ref, fmt.Errorf("requires an array reference")
 	}
 
-	var v any
-	var err error
-	if indexed, ok := expr.(*ir.IndexExpr); ok {
-		var word bool
-		v, word, err = r.evalIndex(indexed, &ref)
-		if err == nil && word {
-			return nil, ref, fmt.Errorf("word slices are not array references")
-		}
-	} else {
-		v, err = r.eval(expr)
-	}
-
+	v, word, err := r.evalReference(expr, &ref)
 	if err != nil {
 		return nil, ref, err
+	}
+
+	if word {
+		return nil, ref, fmt.Errorf("word slices are not array references")
 	}
 
 	v, ref = ref.forward(v)

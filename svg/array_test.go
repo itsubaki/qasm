@@ -18,6 +18,19 @@ func TestNewLayout_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "temporaryRowCopy",
+			decl: `def setbit(mutable array[bit,2] a,qubit c){a[1]=1;}
+				qubit[2] q; array[bit[2],1] a={"00"};`,
+			call:   `setbit(array[bit[2],1](a)[0],q[1]); x q[int(a[0][1])];`,
+			qubits: [][]ir.Qubit{{1}, {0}},
+		},
+		{
+			name:   "maskedRow",
+			decl:   `qubit[2] q; array[bit[2],1] a={"01"};`,
+			call:   `a[0][0]=measure q[0]; x q[int("01" & a[0])];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
 			name:   "knownBitAfterRegisterCopy",
 			decl:   `qubit[2] q; array[bit[2],1] a={"01"};`,
 			call:   `a[0][0]=measure q[0]; bit[2] b=a[0]; x q[int(b[1])];`,
@@ -473,6 +486,14 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "castForwardedRegister",
+			text: `def setbit(mutable array[bit,2] a,qubit c)->int{a[1]=1;return 2;}
+				def flip(qubit t)->int{x t;return 1;}
+				def g(mutable array[bit,2] a,qubit[2] c,qubit[flip(c[int(array[bit,setbit(a,c[0])](a)[1])])] t){}
+				qubit[3] q; bit[2] b="00"; g(b,q[0:1],q[2:2]);`,
+			want: "static number",
+		},
 		{
 			name: "measuredBitAfterRegisterCopy",
 			text: `qubit[2] q; array[bit[2],1] a={"01"}; a[0][0]=measure q[0]; bit[2] b=a[0]; b[1]=measure q[1]; x q[int(b[1])];`,

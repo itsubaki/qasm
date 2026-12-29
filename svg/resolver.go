@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/itsubaki/qasm/internal/constant"
-	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -350,22 +349,12 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 		if op.Constant {
 			r.values[op.Name] = initial
 		} else {
-			width := value.Unsized
-			if typ.Size != nil {
-				width = int(size)
-			}
-
-			bits := runtimeOperand(initial).bits
-			if known, ok := initial.([]bool); ok && op.Value != nil && !measuring && !op.Input {
-				bits = bitItems(known)
+			if op.Value == nil || measuring || op.Input {
+				initial = runtimeOperand(initial)
 			}
 
 			r.values[op.Name] = &variable{
-				value: runtimeValue{
-					kind:  "bit",
-					width: width,
-					bits:  bits,
-				},
+				value:    initial,
 				readOnly: op.Input,
 			}
 		}
