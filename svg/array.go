@@ -291,7 +291,7 @@ func (src runtimeValue) selectedCell(selections []arraySelection) any {
 func (src runtimeValue) reshapeBits(element runtimeValue, rank int) runtimeValue {
 	a := src.array
 	out := &arrayValue{}
-	width := src.width
+	var width int
 	switch {
 	case src.width == value.Unsized && len(a.shape) == rank+1:
 		out.shape = a.shape[:rank]
