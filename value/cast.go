@@ -85,6 +85,7 @@ func Number(val any) (float64, error) {
 				if position >= 1024 {
 					return math.Inf(1), nil
 				}
+
 				n.SetBit(&n, position, 1)
 			}
 		}
@@ -227,12 +228,16 @@ func Cast(val any, kind string, width int) (any, error) {
 			val = []bool{bool(v)}
 		}
 	case sizedInteger:
-		if kind == "bit" && width == Unsized && v.width != 1 {
-			return nil, fmt.Errorf("integer to bit width mismatch: got=%d, want=1", v.width)
-		}
-
-		if kind == "bit" && width != Unsized && v.width != width {
-			return nil, fmt.Errorf("integer to bit width mismatch: got=%d, want=%d", v.width, width)
+		if kind == "bit" {
+			if err := CheckCast(Type{
+				Kind:  "int",
+				Width: v.width,
+			}, Type{
+				Kind:  kind,
+				Width: width,
+			}); err != nil {
+				return nil, err
+			}
 		}
 	case []bool:
 		if (kind == "int" || kind == "uint") && width != Unsized && len(v) != width {
@@ -277,6 +282,7 @@ func castBit(val any, width int) (any, error) {
 	if _, ok := val.(float64); ok && width == Unsized {
 		return nil, fmt.Errorf("cannot convert float to bit")
 	}
+
 	if phase, ok := val.(*angle.Angle); ok {
 		if width == Unsized {
 			return nil, fmt.Errorf("angle to bit requires an explicit width")

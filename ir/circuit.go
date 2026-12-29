@@ -467,31 +467,3 @@ type End struct{}
 func (*End) QubitIDs() []Qubit {
 	return nil
 }
-
-// PrimitiveArity reports the parameter and target counts of a resolved
-// primitive gate. Controls added by modifiers are excluded.
-func PrimitiveArity(name string) (params, targets int, ok bool) {
-	switch name {
-	case "gphase":
-		return 1, 0, true
-	case "U":
-		return 3, 1, true
-	case "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx", "id", "i":
-		return 0, 1, true
-	case "p", "phase", "rx", "ry", "rz", "u1":
-		return 1, 1, true
-	case "u2":
-		return 2, 1, true
-	case "u3":
-		return 3, 1, true
-	case "cx", "CX", "cy", "cz", "ch", "swap":
-		return 0, 2, true
-	case "cp", "cphase", "crx", "cry", "crz":
-		return 1, 2, true
-	case "cu":
-		return 4, 2, true
-	case "ccx", "cswap":
-		return 0, 3, true
-	}
-	return 0, 0, false
-}

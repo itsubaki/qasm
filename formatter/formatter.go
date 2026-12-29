@@ -12,7 +12,7 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/itsubaki/qasm/gen/parser"
-	"github.com/itsubaki/qasm/listener"
+	xparser "github.com/itsubaki/qasm/parser"
 )
 
 type braceKind uint8
@@ -68,23 +68,13 @@ func New(tokens *antlr.CommonTokenStream) *Formatter {
 // input. It does not perform semantic checks or resolve includes. Nonempty
 // output ends in a newline; formatting an empty program returns an empty string.
 func Format(text string) (string, error) {
-	errors := &listener.ErrorListener{}
-	lexer := parser.Newqasm3Lexer(antlr.NewInputStream(text))
-	lexer.RemoveErrorListeners()
-	lexer.AddErrorListener(errors)
-
-	stream := antlr.NewCommonTokenStream(lexer, antlr.TokenDefaultChannel)
-	p := parser.Newqasm3Parser(stream)
-	p.RemoveErrorListeners()
-	p.AddErrorListener(errors)
-
-	tree := p.Program()
-	if len(errors.Errors) > 0 {
-		return "", errors.Errors[0]
+	program, err := xparser.ParseProgram(text)
+	if err != nil {
+		return "", err
 	}
 
-	f := New(stream)
-	antlr.ParseTreeWalkerDefault.Walk(f, tree)
+	f := New(program.Tokens)
+	antlr.ParseTreeWalkerDefault.Walk(f, program.Tree)
 	return f.Format(), nil
 }
 

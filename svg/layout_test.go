@@ -351,22 +351,26 @@ func TestNewLayout_controlledGateAlias(t *testing.T) {
 			want: "H",
 		},
 	}
+
 	for _, c := range cases {
 		circuit, err := compiler.Compile(`include "stdgates.inc"; ` + c.text)
 		if err != nil {
 			t.Errorf("%s: Compile: %v", c.name, err)
 			continue
 		}
+
 		layout, err := svg.NewLayout(circuit)
 		if err != nil {
 			t.Errorf("%s: NewLayout: %v", c.name, err)
 			continue
 		}
+
 		ops := layout.Ops()
 		if len(ops) != 1 {
 			t.Errorf("%s: got %d operations, want 1", c.name, len(ops))
 			continue
 		}
+
 		gate := ops[0].(*ir.Gate)
 		controls, err := gate.Controls()
 		if err != nil || gate.Name != c.want || !slices.Equal(controls, []ir.Control{{Qubit: 0}}) {
@@ -721,14 +725,51 @@ func TestNewLayout_gateParameterCount(t *testing.T) {
 		want    string
 	}{
 		{
+			name: "missingCUParameters",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "CU",
+					Qubits: []ir.Qubit{0, 1},
+				}},
+			},
+			want: "CU expects 4 parameters",
+		},
+		{
+			name: "missingMixedCaseCUParameters",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "cU",
+					Qubits: []ir.Qubit{0, 1},
+				}},
+			},
+			want: "cU expects 4 parameters",
+		},
+		{
+			name: "missingCRXParameters",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "CRX",
+					Qubits: []ir.Qubit{0, 1},
+				}},
+			},
+			want: "CRX expects 1 parameters",
+		},
+
+		{
 			name: "extraControlledTarget",
 			circuit: &ir.Circuit{
 				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}, {Name: "c"}},
 				Ops: []ir.Op{
 					&ir.Gate{
-						Name:      "x",
-						Qubits:    []ir.Qubit{0, 1, 2},
-						Modifiers: []ir.Modifier{{Kind: ir.Ctrl, Count: 1}},
+						Name:   "x",
+						Qubits: []ir.Qubit{0, 1, 2},
+						Modifiers: []ir.Modifier{{
+							Kind:  ir.Ctrl,
+							Count: 1,
+						}},
 					},
 				},
 			},
@@ -738,7 +779,10 @@ func TestNewLayout_gateParameterCount(t *testing.T) {
 			name: "missingRotationAngle",
 			circuit: &ir.Circuit{
 				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
-				Ops:    []ir.Op{&ir.Gate{Name: "rx", Qubits: []ir.Qubit{0}}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "rx",
+					Qubits: []ir.Qubit{0},
+				}},
 			},
 			want: "rx expects 1 parameters",
 		},
@@ -746,7 +790,10 @@ func TestNewLayout_gateParameterCount(t *testing.T) {
 			name: "extraTarget",
 			circuit: &ir.Circuit{
 				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
-				Ops:    []ir.Op{&ir.Gate{Name: "x", Qubits: []ir.Qubit{0, 1}}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "x",
+					Qubits: []ir.Qubit{0, 1},
+				}},
 			},
 			want: "x expects 1 operands",
 		},
@@ -754,7 +801,10 @@ func TestNewLayout_gateParameterCount(t *testing.T) {
 			name: "missingUnitaryParameters",
 			circuit: &ir.Circuit{
 				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
-				Ops:    []ir.Op{&ir.Gate{Name: "cu", Qubits: []ir.Qubit{0, 1}}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "cu",
+					Qubits: []ir.Qubit{0, 1},
+				}},
 			},
 			want: "cu expects 4 parameters",
 		},
@@ -770,7 +820,15 @@ func TestNewLayout_gateParameterCount(t *testing.T) {
 			name: "extraControlledParameter",
 			circuit: &ir.Circuit{
 				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
-				Ops:    []ir.Op{&ir.Gate{Name: "x", Params: []float64{1}, Qubits: []ir.Qubit{0, 1}, Modifiers: []ir.Modifier{{Kind: ir.Ctrl, Count: 1}}}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "x",
+					Params: []float64{1},
+					Qubits: []ir.Qubit{0, 1},
+					Modifiers: []ir.Modifier{{
+						Kind:  ir.Ctrl,
+						Count: 1,
+					}},
+				}},
 			},
 			want: "x expects 0 parameters",
 		},
@@ -778,7 +836,14 @@ func TestNewLayout_gateParameterCount(t *testing.T) {
 			name: "nestedRotation",
 			circuit: &ir.Circuit{
 				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
-				Ops:    []ir.Op{&ir.Gate{Name: "custom", Qubits: []ir.Qubit{0}, Body: []ir.Op{&ir.Gate{Name: "ry", Qubits: []ir.Qubit{0}}}}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "custom",
+					Qubits: []ir.Qubit{0},
+					Body: []ir.Op{&ir.Gate{
+						Name:   "ry",
+						Qubits: []ir.Qubit{0},
+					}},
+				}},
 			},
 			want: "ry expects 1 parameters",
 		},
@@ -786,7 +851,10 @@ func TestNewLayout_gateParameterCount(t *testing.T) {
 			name: "missingPrimitiveParameters",
 			circuit: &ir.Circuit{
 				Ops: []ir.Op{
-					&ir.Declaration{Name: "q", Type: ir.Type{Kind: "qubit"}},
+					&ir.Declaration{
+						Name: "q",
+						Type: ir.Type{Kind: "qubit"},
+					},
 					&ir.GateCall{
 						Name:     "U",
 						Operands: []ir.Expr{&ir.Identifier{Name: "q"}},
@@ -799,8 +867,14 @@ func TestNewLayout_gateParameterCount(t *testing.T) {
 			name: "extraCustomParameter",
 			circuit: &ir.Circuit{
 				Ops: []ir.Op{
-					&ir.Declaration{Name: "q", Type: ir.Type{Kind: "qubit"}},
-					&ir.GateDefinition{Name: "g", Qubits: []string{"a"}},
+					&ir.Declaration{
+						Name: "q",
+						Type: ir.Type{Kind: "qubit"},
+					},
+					&ir.GateDefinition{
+						Name:   "g",
+						Qubits: []string{"a"},
+					},
 					&ir.GateCall{
 						Name:     "g",
 						Params:   []ir.Expr{&ir.Literal{Value: int64(2)}},
@@ -811,6 +885,7 @@ func TestNewLayout_gateParameterCount(t *testing.T) {
 			want: "g expects 0 parameters, got 1",
 		},
 	}
+
 	for _, c := range cases {
 		if _, err := svg.NewLayout(c.circuit); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: NewLayout: error=%v, want containing %q", c.name, err, c.want)

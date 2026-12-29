@@ -18,6 +18,26 @@ func TestNewLayout_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name:   "knownBitAfterRegisterCopy",
+			decl:   `qubit[2] q; array[bit[2],1] a={"01"};`,
+			call:   `a[0][0]=measure q[0]; bit[2] b=a[0]; x q[int(b[1])];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:   "knownBitAfterWordCast",
+			decl:   `qubit[2] q; array[bit[2],1] a={"01"};`,
+			call:   `a[0][0]=measure q[0]; uint[2] b=uint[2](a[0]); x q[int(b[1])];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name: "aliasedSizeAfterMutation",
+			decl: `def setbit(mutable array[bit[2],1] a,qubit c)->int{a[0]="01";return 1;}
+				def g(mutable array[bit[2],1] a,readonly array[bit,2] b,qubit c,qubit[setbit(a,c)] t,qubit[int(b)+1] u){}
+				qubit[4] q; array[bit[2],1] a;`,
+			call:   `g(a,a[0],q[0],q[1:1],q[2:3]);`,
+			qubits: [][]ir.Qubit{{0}, {0, 1, 2, 3}},
+		},
+		{
 			name:   "unmeasuredBit",
 			decl:   `qubit[2] q; array[bit[2],2] v={"01","10"};`,
 			call:   `v[0][0]=measure q[0]; x q[int(v[0][1])];`,
@@ -453,6 +473,27 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "measuredBitAfterRegisterCopy",
+			text: `qubit[2] q; array[bit[2],1] a={"01"}; a[0][0]=measure q[0]; bit[2] b=a[0]; b[1]=measure q[1]; x q[int(b[1])];`,
+			want: "static number",
+		},
+		{
+			name: "mutableBitRowInSignature",
+			text: `def setbit(mutable array[bit,2] b,qubit c)->int{b[1]=1;return 1;}
+				def flip(qubit t)->int{x t;return 1;}
+				def g(readonly array[bit[2],1] a,mutable array[bit,2] b,qubit[2] c,qubit[setbit(b,c[0])+flip(c[int(a[0])])-1] t){}
+				qubit[3] q; array[bit[2],1] a; g(a,a[0],q[0:1],q[2:2]);`,
+			want: "static number",
+		},
+		{
+			name: "aliasedBitRowInSignature",
+			text: `def setbit(mutable array[bit[2],1] a,qubit c)->int{a[0]="01";return 1;}
+				def flip(qubit t)->int{x t;return 1;}
+				def g(mutable array[bit[2],1] a,readonly array[bit,2] b,qubit[2] c,qubit[setbit(a,c[0])+flip(c[int(b)])-1] t){}
+				qubit[3] q; array[bit[2],1] a; g(a,a[0],q[0:1],q[2:2]);`,
+			want: "static number",
+		},
 		{
 			name: "knownSizeAfterDisjointArgumentWrite",
 			text: `def f(mutable array[bit,1] a,qubit c)->int{a[0]=true;return 0;}

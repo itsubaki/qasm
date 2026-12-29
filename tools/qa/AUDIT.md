@@ -69,3 +69,15 @@ got, err := value.Number(bits)
 1. 今回の完了は上記代表条件に限定。別測定の `go test -cover ./...` ではパッケージ内の文カバレッジがルート 25.1%、constant 52.5%、ir 56.1%、value 77.8%。他パッケージ経由・子プロセスでの到達は含まない。次回は CLI 読込エラー、型の入れ子、手組み IR の異常系を優先。
 2. 文法生成は部分文法。構文破損の網羅、深い再帰・巨大入力、量子測定の統計分布、SVG の視覚的な重なり、外部処理系との相互運用は未検証。比較した二経路は実装を共有するため共通の誤りを見落とし得る。
 3. Linux 上の実際の CI、別アーキテクチャ、競合検出器は今回未実行。仕様保留項目は合意後に正負のテストを追加する。
+
+## 共通化後の再検証（基点 bd39c1c）
+
+| 修正した現象 | 回帰テスト |
+|---|---|
+| 関数の引数のサイズを評価中、配列と同じ配列のビット列を別々に渡すと変更前の値で SVG の配線が決まる | svg の TestNewLayout_array、TestNewLayout_invalidArray で両方向の変更を確認 |
+| 指数の符号が実行まで決まらないべき乗の後に演算すると、整数の場合の幅を失う | tools/qa の TestExecute_staticErrors で加算・乗算・除算・ビット積を確認 |
+| 部分測定した値をレジスタにコピーまたは整数に変換すると既知ビットまで失う | svg の TestNewLayout_array、TestNewLayout_invalidArray でコピー後の再測定も確認 |
+| SVG が未呼び出し関数内の幅と switch の型の違反を見逃す | tools/qa の TestExecute_staticErrors で executor と SVG の両方を確認 |
+| 解決済み IR の CU、cU、CRX のパラメータ不足を SVG が受理する | svg の TestNewLayout_gateParameterCount |
+
+macOS 上で make qa、go test -count=1 ./tools/qa、go test -race ./... が成功。最終実行の FuzzProgram と FuzzPow は各 3,000 回。golangci-lint 2.12.2 と 2.15.0 はともに指摘 0 件。Linux CI は未実行。SVG は関数本体の変更結果を予測せず、対象の配線を静的に確定できない場合はエラーを返す。

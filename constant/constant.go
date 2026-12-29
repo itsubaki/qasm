@@ -3,10 +3,18 @@ package constant
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/value"
 )
+
+// Numbers returns a fresh set of the predefined mathematical constants.
+func Numbers() map[string]float64 {
+	return map[string]float64{
+		"pi": math.Pi, "π": math.Pi, "tau": 2 * math.Pi, "τ": 2 * math.Pi, "euler": math.E, "ℇ": math.E,
+	}
+}
 
 // Lookup reports whether a name is a compile-time constant and whether it
 // is bound. Only unbound call names can refer to mathematical builtins.

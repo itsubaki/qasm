@@ -13,6 +13,7 @@ import (
 	"github.com/itsubaki/qasm/formatter"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/parser"
+	"github.com/itsubaki/qasm/svg"
 )
 
 func checkIR(t *testing.T, src string, allowFiles bool) (*ir.Circuit, *ir.Circuit) {
@@ -21,16 +22,19 @@ func checkIR(t *testing.T, src string, allowFiles bool) (*ir.Circuit, *ir.Circui
 	if err != nil {
 		t.Fatalf("%s: %v", src, err)
 	}
+
 	again, err := formatter.Format(formatted)
 	if err != nil || again != formatted {
 		t.Fatalf("unstable: %q -> %q: %v", formatted, again, err)
 	}
+
 	compile := func(s string) *ir.Circuit {
 		t.Helper()
 		c, err := compiler.Compile(s, compiler.WithFileIncludes(allowFiles))
 		if err != nil {
 			t.Fatalf("%s: %v", s, err)
 		}
+
 		return c
 	}
 	c := compile(src)
@@ -38,6 +42,7 @@ func checkIR(t *testing.T, src string, allowFiles bool) (*ir.Circuit, *ir.Circui
 	if err != nil || !ir.Equal(c, copyIR) || !ir.Equal(c, compile(formatted)) {
 		t.Fatalf("IR changed: %s -> %s: %v", src, formatted, err)
 	}
+
 	return c, copyIR
 }
 
@@ -53,9 +58,11 @@ func checkProgram(t *testing.T, src string, want uint) {
 		if err != nil {
 			t.Fatalf("%s: %v", src, err)
 		}
+
 		if got := result.Variables["answer"]; got != want {
 			t.Fatalf("%s: got %v (%T), want %d", src, got, got, want)
 		}
+
 		if !ir.Equal(c, copyIR) {
 			t.Fatalf("execution mutated IR: %s", src)
 		}
@@ -66,6 +73,7 @@ func TestConformance(t *testing.T) {
 	for _, version := range []string{"", "OPENQASM 3;", "OPENQASM 3.0;", "OPENQASM 3.1;"} {
 		checkProgram(t, version+`bit[2] b="00"; b[0]=true; uint[2] answer=uint[2](b);`, 2)
 	}
+
 	checkProgram(t, `include "stdgates.inc"; qubit[3] q; x q; inv @ x q[1]; bit[3] b=measure q; uint[3] answer=uint[3](b);`, 5)
 	checkProgram(t, `array[int,3] a={1,2,4}; int n=0; for int i in [2:-1:0] { if(i==1){continue;} n+=a[i]; } uint answer=uint(n);`, 5)
 	for _, tc := range []struct {
@@ -84,6 +92,7 @@ func TestConformance(t *testing.T) {
 		} else if _, err := executor.Execute(c, executor.WithMaxSteps(32)); err != nil {
 			phase = "execute"
 		}
+
 		if phase != tc.phase {
 			t.Errorf("%s: got %s, want %s", tc.src, phase, tc.phase)
 		}
@@ -102,6 +111,7 @@ func program(width int, initial uint, operations []byte) (string, uint) {
 		if op>>3 == 31 {
 			i = width - 1 // Exercise the last bit even for registers wider than 32.
 		}
+
 		bit := uint(1) << (width - 1 - i)
 		switch op % 8 {
 		case 0:
@@ -131,6 +141,7 @@ func program(width int, initial uint, operations []byte) (string, uint) {
 			src.WriteString("/* copy */ b=b[0:w-1];")
 		}
 	}
+
 	src.WriteString("uint[w] answer=uint[w](b);")
 	return src.String(), n
 }
@@ -163,12 +174,14 @@ func TestFixtureRoundTrip(t *testing.T) {
 		if err != nil || len(paths) == 0 {
 			t.Fatalf("%s: no fixtures or invalid pattern: %v", pattern, err)
 		}
+
 		for _, path := range paths {
 			t.Run(filepath.Base(filepath.Dir(path))+"/"+filepath.Base(path), func(t *testing.T) {
 				src, err := os.ReadFile(path)
 				if err != nil {
 					t.Fatal(err)
 				}
+
 				switch filepath.Base(path) {
 				case "invalid_syntax.qasm":
 					if _, err := formatter.Format(string(src)); err == nil {
@@ -178,6 +191,7 @@ func TestFixtureRoundTrip(t *testing.T) {
 					if _, err := parser.Parse(string(src)); err != nil {
 						t.Fatal(err)
 					}
+
 					if _, err := compiler.Compile(string(src), compiler.WithFileIncludes(false)); err == nil {
 						t.Fatal("accepted undefined name")
 					}
@@ -186,5 +200,66 @@ func TestFixtureRoundTrip(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestExecute_staticErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "unsupportedLocalWidth",
+			text: `def f(qubit q){float[16] v;} qubit q; f(q);`,
+			want: "unsupported float width",
+		},
+		{
+			name: "uncalledDynamicWidth",
+			text: `def f(qubit q){int i=1; int[i] v;}`,
+			want: "constant expression",
+		},
+		{
+			name: "uncalledSwitch",
+			text: `def f(){switch(1.5){case 1{}}}`,
+			want: "switch requires an integer",
+		},
+		{
+			name: "plusAfterPower",
+			text: `def f(qubit q)->int[3]{return 2;} qubit q; bit[3] b=bit[3]((2**f(q))+1);`,
+			want: "integer to bit width mismatch",
+		},
+		{
+			name: "timesAfterPower",
+			text: `def f(qubit q)->int[3]{return 2;} qubit q; bit[3] b=bit[3]((2**f(q))*1);`,
+			want: "integer to bit width mismatch",
+		},
+		{
+			name: "divideAfterPower",
+			text: `def f(qubit q)->int[3]{return 2;} qubit q; bit[3] b=bit[3]((2**f(q))/1);`,
+			want: "integer to bit width mismatch",
+		},
+		{
+			name: "andAfterPower",
+			text: `def f(qubit q)->int[3]{return 2;} qubit q; bit[3] b=bit[3]((2**f(q))&1);`,
+			want: "integer to bit width mismatch",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			circuit, original := checkIR(t, c.text, false)
+			if _, err := executor.Execute(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("Execute: got %v, want %q", err, c.want)
+			}
+
+			if _, err := svg.NewLayout(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("NewLayout: got %v, want %q", err, c.want)
+			}
+
+			if !ir.Equal(circuit, original) {
+				t.Error("validation changed the circuit")
+			}
+		})
 	}
 }

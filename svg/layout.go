@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/itsubaki/qasm/ir"
+	"github.com/itsubaki/qasm/semantic"
 )
 
 type gateDisplay struct {
@@ -151,6 +152,10 @@ func NewLayout(circuit *ir.Circuit) (*Layout, error) {
 	}
 
 	r := newResolver(circuit)
+	if err := semantic.Check(staticScope{r, make(map[string]semantic.Symbol)}, circuit.Ops); err != nil {
+		return nil, err
+	}
+
 	if err := r.resolve(circuit.Ops); err != nil {
 		return nil, err
 	}

@@ -5,7 +5,9 @@ import (
 	"math"
 	"slices"
 
+	"github.com/itsubaki/qasm/index"
 	"github.com/itsubaki/qasm/ir"
+	"github.com/itsubaki/qasm/semantic"
 	"github.com/itsubaki/qasm/value"
 )
 
@@ -15,7 +17,7 @@ type arrayValue struct {
 	shape []int
 	items []any
 	zero  bool
-	view  []arraySelection
+	view  []index.Selection
 	*arrayWrites
 }
 
@@ -25,7 +27,7 @@ type arrayWrites struct {
 }
 
 type arrayWrite struct {
-	axes []arraySelection
+	axes []index.Selection
 	bits []int64 // nil denotes all bits of each selected element.
 }
 
@@ -92,31 +94,8 @@ func (r *resolver) arrayParameter(typ ir.Type, src runtimeValue) error {
 		return err
 	}
 
-	shape := src.array.shape
-	if typ.Rank != nil {
-		rank, err := r.arraySize(typ.Rank)
-		if err != nil {
-			return err
-		}
-
-		if rank != value.Unsized && rank != len(shape) {
-			return fmt.Errorf("array rank mismatch: got=%d, want=%d", len(shape), rank)
-		}
-	} else {
-		if len(typ.Dimensions) != len(shape) {
-			return fmt.Errorf("array rank mismatch: got=%d, want=%d", len(shape), len(typ.Dimensions))
-		}
-
-		for i, dim := range typ.Dimensions {
-			size, err := r.arraySize(dim)
-			if err != nil {
-				return err
-			}
-
-			if size >= 0 && shape[i] >= 0 && size != shape[i] {
-				return fmt.Errorf("array dimension mismatch at axis %d: got=%d, want=%d", i, shape[i], size)
-			}
-		}
+	if err := semantic.CheckShape(typ, src.array.shape, r.arraySize); err != nil {
+		return err
 	}
 
 	if !element.matchesElement(src) {
@@ -265,7 +244,12 @@ func readBits(v any) any {
 func (src runtimeValue) bitRow(path []int) any {
 	a := src.array
 	width := a.shape[len(path)]
-	unknown := runtimeValue{kind: "bit", width: width, dynamicWidth: width == value.Unsized}
+	unknown := runtimeValue{
+		kind:         "bit",
+		width:        width,
+		dynamicWidth: width == value.Unsized,
+	}
+
 	if width == value.Unsized || a.items == nil && !a.zero {
 		return unknown
 	}
@@ -274,6 +258,7 @@ func (src runtimeValue) bitRow(path []int) any {
 	for i := range items {
 		items[i] = src.cell(append(path, i))
 	}
+
 	return packBits(items)
 }
 
@@ -282,10 +267,16 @@ func packBits(items []any) any {
 	for i, item := range items {
 		bit, ok := item.(value.Bit)
 		if !ok {
-			return runtimeValue{kind: "bit", width: len(items), bits: items}
+			return runtimeValue{
+				kind:  "bit",
+				width: len(items),
+				bits:  items,
+			}
 		}
+
 		bits[i] = bool(bit)
 	}
+
 	return bits
 }
 
@@ -298,21 +289,25 @@ func selectBits(bits []any, indices []int64, multiple bool) any {
 	for i, index := range indices {
 		items[i] = bits[index]
 	}
+
 	return packBits(items)
 }
 
 // Resolve one cell of a snapshot, including writes made through a slice.
 func (src runtimeValue) cell(path []int) any {
-	selections := make([]arraySelection, len(path))
+	selections := make([]index.Selection, len(path))
 	for i, n := range path {
-		selections[i] = arraySelection{start: int64(n), count: 1}
+		selections[i] = index.Selection{
+			Start: int64(n),
+			Count: 1,
+		}
 	}
 
 	return src.selectedCell(selections)
 }
 
 // A measured or mutable cell has a known type but no static value.
-func (src runtimeValue) selectedCell(selections []arraySelection) any {
+func (src runtimeValue) selectedCell(selections []index.Selection) any {
 	a := src.array
 	src.array = nil
 	var changed []int64
@@ -323,9 +318,11 @@ func (src runtimeValue) selectedCell(selections []arraySelection) any {
 			if len(write.axes) != 0 && !view.intersects(arrayRef{axes: write.axes}) {
 				continue
 			}
+
 			if write.bits == nil {
 				return src
 			}
+
 			changed = append(changed, write.bits...)
 		}
 	}
@@ -333,12 +330,14 @@ func (src runtimeValue) selectedCell(selections []arraySelection) any {
 	var cell any
 	if a.zero && a.items == nil && !src.dynamicWidth {
 		cell, _ = value.CastOperand(nil, src.kind, src.width)
-	} else if !slices.ContainsFunc(selections, func(s arraySelection) bool { return s.count < 0 }) {
+	} else if !slices.ContainsFunc(selections, func(s index.Selection) bool { return s.Count < 0 }) {
 		cell = selectArray(a.items, selections)
 	}
+
 	if cell == nil {
 		return src
 	}
+
 	if len(changed) == 0 {
 		return cell
 	}
@@ -348,24 +347,32 @@ func (src runtimeValue) selectedCell(selections []arraySelection) any {
 		if partial.bits == nil {
 			return src
 		}
+
 		src.bits = slices.Clone(partial.bits)
 	} else {
 		width := runtimeOperand(cell).width
 		if width < 1 {
 			return src
 		}
+
 		encoded, err := value.Cast(cell, "bit", width)
 		if err != nil {
 			return src
 		}
+
 		src.bits = make([]any, width)
 		for i, bit := range encoded.([]bool) {
 			src.bits[i] = value.Bit(bit)
 		}
 	}
+
 	for _, bit := range changed {
-		src.bits[bit] = runtimeValue{kind: "bit", width: value.Unsized}
+		src.bits[bit] = runtimeValue{
+			kind:  "bit",
+			width: value.Unsized,
+		}
 	}
+
 	return src
 }
 
@@ -422,13 +429,17 @@ func (src runtimeValue) snapshotItems(path []int, rank int) []any {
 				items[i] = partial.bits
 				continue
 			}
+
 			bits, known := cell.([]bool)
 			row := make([]any, src.width)
 			for j := range row {
 				if known {
 					row[j] = value.Bit(bits[j])
 				} else {
-					row[j] = runtimeValue{kind: "bit", width: value.Unsized}
+					row[j] = runtimeValue{
+						kind:  "bit",
+						width: value.Unsized,
+					}
 				}
 			}
 
@@ -517,13 +528,6 @@ func (element runtimeValue) arrayItems(shape []int, v any, explicit, nested bool
 	return out, nil
 }
 
-// A zero step selects a single element. An unknown count means the
-// selection depends on a runtime value.
-type arraySelection struct {
-	start, step int64
-	count       int
-}
-
 // Resolve each axis once. Ranges preserve their axis, scalar indices remove it.
 func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) (any, error) {
 	a := src.array
@@ -532,16 +536,16 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) 
 	}
 
 	var shape []int
-	var selections []arraySelection
+	var selections []index.Selection
 	for i, expr := range exprs {
-		sel, err := r.arraySelection(expr, a.shape[i])
+		sel, err := index.Select(expr, a.shape[i], r.indexInteger)
 		if err != nil {
 			return nil, err
 		}
 
 		selections = append(selections, sel)
-		if sel.step != 0 {
-			shape = append(shape, sel.count)
+		if sel.Step != 0 {
+			shape = append(shape, sel.Count)
 		}
 	}
 
@@ -557,7 +561,7 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) 
 	view := arrayRef{axes: slices.Clone(a.view)}
 	view.selectAxes(a.shape, selections)
 	var selected any
-	if !slices.ContainsFunc(selections, func(s arraySelection) bool { return s.count < 0 }) {
+	if !slices.ContainsFunc(selections, func(s index.Selection) bool { return s.Count < 0 }) {
 		selected = selectArray(a.items, selections)
 	}
 
@@ -573,7 +577,7 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) 
 	return src, nil
 }
 
-func selectArray(v any, selections []arraySelection) any {
+func selectArray(v any, selections []index.Selection) any {
 	if len(selections) == 0 {
 		return v
 	}
@@ -584,130 +588,77 @@ func selectArray(v any, selections []arraySelection) any {
 		return nil
 	}
 
-	if sel.step == 0 {
-		return selectArray(items[sel.start], selections[1:])
+	if sel.Step == 0 {
+		return selectArray(items[sel.Start], selections[1:])
 	}
 
-	result := make([]any, sel.count)
+	result := make([]any, sel.Count)
 	for i := range result {
-		index := sel.start + int64(i)*sel.step
+		index := sel.At(i)
 		result[i] = selectArray(items[index], selections[1:])
 	}
 
 	return result
 }
 
-func (r *resolver) arraySelection(expr ir.Expr, size int) (arraySelection, error) {
-	switch expr := expr.(type) {
-	case *ir.SetExpr:
-		return arraySelection{}, fmt.Errorf("arrays do not support set indexing")
-	case *ir.RangeExpr:
-		return r.indexRange(expr, size)
-	}
-
-	n, known, err := r.indexInteger(expr)
-	if err != nil {
-		return arraySelection{}, err
-	}
-
-	if size == 0 {
-		return arraySelection{}, fmt.Errorf("array index out of range for size 0")
-	}
-
-	if !known || size < 0 {
-		return arraySelection{
-			count: value.Unsized,
-		}, nil
-	}
-
-	if n < 0 {
-		n += int64(size)
-	}
-
-	if n < 0 || n >= int64(size) {
-		return arraySelection{}, fmt.Errorf("array index %d out of range for size %d", n, size)
-	}
-
-	return arraySelection{
-		start: n,
-		count: 1,
-	}, nil
-}
-
-// Array and register ranges use inclusive bounds and count negative
-// endpoints from the end. Keep the range compact until values are needed.
-func (r *resolver) indexRange(expr *ir.RangeExpr, size int) (arraySelection, error) {
-	start, step, stop := int64(0), int64(1), int64(size-1)
-	bounds := []*int64{&start, &step, &stop}
-	known := size >= 0
-	for i, bound := range []ir.Expr{
-		expr.Start,
-		expr.Step,
-		expr.Stop,
-	} {
-		if bound == nil {
-			continue
-		}
-
-		n, static, err := r.indexInteger(bound)
-		if err != nil {
-			return arraySelection{}, err
-		}
-
-		if !static {
-			known = false
-			continue
-		}
-
-		if i != 1 && size >= 0 {
-			if n < 0 {
-				n += int64(size)
-			}
-
-			if n < 0 || n >= int64(size) {
-				return arraySelection{}, fmt.Errorf("range endpoint %d out of range for size %d", n, size)
-			}
-		}
-
-		*bounds[i] = n
-	}
-
-	if step == 0 {
-		return arraySelection{}, fmt.Errorf("range step must not be zero")
-	}
-
-	if !known {
-		return arraySelection{
-			step:  1,
-			count: value.Unsized,
-		}, nil
-	}
-
-	if step < 0 {
-		if expr.Start == nil {
-			start = int64(size - 1)
-		}
-
-		if expr.Stop == nil {
-			stop = 0
-		}
-	}
-
-	sel := arraySelection{start: start, step: step}
-	if step > 0 && start <= stop || step < 0 && start >= stop {
-		sel.count = int((stop-start)/step) + 1
-	}
-
-	return sel, nil
-}
-
 // Track the original cells of a mutable argument while evaluating its
 // indices once. A nil axis or bit selection denotes the entire variable.
 type arrayRef struct {
 	base   *variable
-	axes   []arraySelection
+	axes   []index.Selection
 	bits   []int64
 	source runtimeValue
+}
+
+// A bit row passed as array[bit, n] is a view. Later parameter sizes can
+// call functions that mutate the same storage through another parameter.
+func (v *variable) load() any {
+	if v.projection == nil {
+		return v.value
+	}
+
+	return arrayOperand(v.projection.read(v.value))
+}
+
+func (v *variable) invalidate(axes []index.Selection, bits []int64) {
+	if src, ok := v.value.(runtimeValue); ok && src.array != nil {
+		src.array.invalidate(axes, bits)
+		return
+	}
+
+	if ref := v.projection; ref != nil && ref.base != nil {
+		selected := ref.bits
+		if len(axes) > 0 && axes[0].Count >= 0 {
+			selected = make([]int64, axes[0].Count)
+			for i := range selected {
+				n := axes[0].At(i)
+				if ref.bits != nil {
+					n = ref.bits[n]
+				}
+
+				selected[i] = n
+			}
+		}
+
+		ref.base.invalidate(ref.axes, selected)
+		return
+	}
+
+	if src := runtimeOperand(v.value); src.isBitVector() {
+		if bits == nil || src.bits == nil {
+			src.bits = nil
+		} else {
+			src.bits = slices.Clone(src.bits)
+			for _, bit := range bits {
+				src.bits[bit] = runtimeValue{
+					kind:  "bit",
+					width: value.Unsized,
+				}
+			}
+		}
+
+		v.value = src
+	}
 }
 
 // Recheck a register after later arguments or cast dimensions have run.
@@ -716,26 +667,43 @@ func (ref arrayRef) read(v any) any {
 	if src, ok := v.(runtimeValue); ok && src.array != nil {
 		return v
 	}
+
 	reg := runtimeOperand(v)
 	if !reg.isBitVector() {
 		return v
 	}
 
 	if ref.source.array != nil {
-		if current, ok := ref.source.selectedCell(ref.axes).(runtimeValue); ok {
-			if current.bits != nil && ref.bits != nil {
-				return selectBits(current.bits, ref.bits, true)
-			}
-			if ref.bits == nil {
-				return current
-			}
-			return runtimeValue{kind: "bit", width: reg.width}
-		}
+		v = ref.source.selectedCell(ref.axes)
 	} else if ref.base != nil {
 		if src, ok := ref.base.value.(runtimeValue); ok && src.isBitVector() {
-			return runtimeValue{kind: "bit", width: reg.width}
+			v = src
+		}
+	} else {
+		return v
+	}
+
+	if ref.bits != nil {
+		switch src := v.(type) {
+		case runtimeValue:
+			if src.bits == nil {
+				return runtimeValue{
+					kind:  "bit",
+					width: reg.width,
+				}
+			}
+
+			return selectBits(src.bits, ref.bits, true)
+		case []bool:
+			bits := make([]bool, len(ref.bits))
+			for i, n := range ref.bits {
+				bits[i] = src[n]
+			}
+
+			return bits
 		}
 	}
+
 	return v
 }
 
@@ -747,6 +715,7 @@ func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, er
 		if !ok {
 			break
 		}
+
 		root = index.Value
 	}
 
@@ -781,7 +750,7 @@ func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, er
 
 // Discard only cells that may have changed. Tracking ranges keeps a large
 // default-initialized array sparse and preserves known values outside a slice.
-func (a *arrayValue) invalidate(axes []arraySelection, bits []int64) {
+func (a *arrayValue) invalidate(axes []index.Selection, bits []int64) {
 	if len(axes) == 0 && a.view == nil {
 		a.items = nil
 		a.zero = false
@@ -795,14 +764,20 @@ func (a *arrayValue) invalidate(axes []arraySelection, bits []int64) {
 		axes = view.axes
 	}
 
-	a.writes = append(a.writes, arrayWrite{axes: axes, bits: bits})
+	a.writes = append(a.writes, arrayWrite{
+		axes: axes,
+		bits: bits,
+	})
 }
 
 // Scalar subscripts fix an axis. Later subscripts operate on the remaining axes.
-func (ref *arrayRef) selectAxes(shape []int, selections []arraySelection) {
+func (ref *arrayRef) selectAxes(shape []int, selections []index.Selection) {
 	if ref.axes == nil {
 		for _, n := range shape {
-			ref.axes = append(ref.axes, arraySelection{count: n, step: 1})
+			ref.axes = append(ref.axes, index.Selection{
+				Count: n,
+				Step:  1,
+			})
 		}
 	}
 
@@ -812,16 +787,16 @@ func (ref *arrayRef) selectAxes(shape []int, selections []arraySelection) {
 			break
 		}
 
-		if axis.step == 0 {
+		if axis.Step == 0 {
 			continue
 		}
 
 		sel := selections[i]
 		i++
-		sel.start = axis.start + axis.step*sel.start
-		sel.step *= axis.step
-		if axis.count < 0 {
-			sel.count = value.Unsized
+		sel.Start = axis.Start + axis.Step*sel.Start
+		sel.Step *= axis.Step
+		if axis.Count < 0 {
+			sel.Count = value.Unsized
 		}
 
 		ref.axes[j] = sel
@@ -829,7 +804,7 @@ func (ref *arrayRef) selectAxes(shape []int, selections []arraySelection) {
 }
 
 func (ref arrayRef) empty() bool {
-	return slices.ContainsFunc(ref.axes, func(axis arraySelection) bool { return axis.count == 0 })
+	return slices.ContainsFunc(ref.axes, func(axis index.Selection) bool { return axis.Count == 0 })
 }
 
 func (ref arrayRef) overlaps(previous []arrayRef) bool {
@@ -869,32 +844,12 @@ func (ref arrayRef) overlaps(previous []arrayRef) bool {
 
 func (ref arrayRef) intersects(other arrayRef) bool {
 	for i, axis := range ref.axes {
-		if !axis.intersects(other.axes[i]) {
+		if !axis.Intersects(other.axes[i]) {
 			return false
 		}
 	}
 
 	return true
-}
-
-// An unknown bound cannot prove that two mutable references are disjoint.
-func (a arraySelection) intersects(b arraySelection) bool {
-	if a.count < 0 || b.count < 0 {
-		return true
-	}
-
-	if a.count > b.count {
-		a, b = b, a
-	}
-
-	for i := range a.count {
-		d := a.start + int64(i)*a.step - b.start
-		if d == 0 || b.step != 0 && d%b.step == 0 && d/b.step >= 0 && d/b.step < int64(b.count) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // Resolve a measurement destination as a view of the original storage.
@@ -917,8 +872,25 @@ func (r *resolver) measureTarget(target ir.Expr) (register, error) {
 		return r.operand(target)
 	}
 
-	if _, ok := r.registers[id.Name]; ok {
-		return r.operand(target)
+	if reg, ok := r.registers[id.Name]; ok {
+		dest, err := r.operand(target)
+		if v, ok := r.values[id.Name].(*variable); err == nil && ok && runtimeOperand(v.value).bits != nil {
+			selected := make(map[ir.Clbit]bool, len(dest.clbits))
+			for _, bit := range dest.clbits {
+				selected[bit] = true
+			}
+
+			var indices []int64
+			for i, bit := range reg.clbits {
+				if selected[bit] {
+					indices = append(indices, int64(i))
+				}
+			}
+
+			v.invalidate(nil, indices)
+		}
+
+		return dest, err
 	}
 
 	v, ok := r.values[id.Name].(*variable)
@@ -965,28 +937,28 @@ func (r *resolver) measureTarget(target ir.Expr) (register, error) {
 			ref.selectAxes(shape, nil)
 		}
 
-		var selections []arraySelection
+		var selections []index.Selection
 		var axis int
-		for _, index := range indices {
-			sel, err := r.arraySelection(index, shape[axis])
+		for _, subscript := range indices {
+			sel, err := index.Select(subscript, shape[axis], r.indexInteger)
 			if err != nil {
 				return register{}, err
 			}
 
-			if sel.count < 1 {
+			if sel.Count < 1 {
 				return register{}, fmt.Errorf("measurement requires static nonempty indices")
 			}
 
 			selections = append(selections, sel)
-			offset += int(sel.start) * strides[axis]
-			if sel.step == 0 {
+			offset += int(sel.Start) * strides[axis]
+			if sel.Step == 0 {
 				shape = slices.Delete(shape, axis, axis+1)
 				strides = slices.Delete(strides, axis, axis+1)
 				continue
 			}
 
-			shape[axis] = sel.count
-			strides[axis] *= int(sel.step)
+			shape[axis] = sel.Count
+			strides[axis] *= int(sel.Step)
 			axis++
 		}
 
@@ -1043,14 +1015,19 @@ func (r *resolver) measureTarget(target ir.Expr) (register, error) {
 				ref.bits = append(ref.bits, int64(index-offset))
 			}
 		}
+
 		src.array.invalidate(ref.axes, ref.bits)
 	} else {
 		if src.bits != nil {
 			src.bits = slices.Clone(src.bits)
 			for _, index := range offsets {
-				src.bits[index] = runtimeValue{kind: "bit", width: value.Unsized}
+				src.bits[index] = runtimeValue{
+					kind:  "bit",
+					width: value.Unsized,
+				}
 			}
 		}
+
 		v.value = src
 	}
 

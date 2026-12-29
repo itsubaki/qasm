@@ -7,6 +7,31 @@ import (
 	"github.com/itsubaki/qasm/angle"
 )
 
+var functions = map[string]func(float64) float64{
+	"sin":     math.Sin,
+	"cos":     math.Cos,
+	"tan":     math.Tan,
+	"arcsin":  math.Asin,
+	"arccos":  math.Acos,
+	"arctan":  math.Atan,
+	"ceiling": math.Ceil,
+	"floor":   math.Floor,
+	"sqrt":    math.Sqrt,
+	"exp":     math.Exp,
+	"log":     math.Log,
+}
+
+// Builtins enumerates mathematical functions and their arities.
+func Builtins(yield func(string, int) bool) {
+	for name := range functions {
+		if !yield(name, 1) {
+			return
+		}
+	}
+
+	yield("mod", 2)
+}
+
 // Builtin evaluates a built-in mathematical function on evaluated arguments.
 func Builtin(name string, args ...any) (any, error) {
 	if name == "mod" {
@@ -43,20 +68,6 @@ func Builtin(name string, args ...any) (any, error) {
 		}
 
 		return Binary("%", args[0], args[1])
-	}
-
-	functions := map[string]func(float64) float64{
-		"sin":     math.Sin,
-		"cos":     math.Cos,
-		"tan":     math.Tan,
-		"arcsin":  math.Asin,
-		"arccos":  math.Acos,
-		"arctan":  math.Atan,
-		"ceiling": math.Ceil,
-		"floor":   math.Floor,
-		"sqrt":    math.Sqrt,
-		"exp":     math.Exp,
-		"log":     math.Log,
 	}
 
 	function, ok := functions[name]

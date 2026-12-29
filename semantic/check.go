@@ -1,0 +1,454 @@
+// Package semantic checks static constraints on symbolic circuits.
+package semantic
+
+import (
+	"fmt"
+
+	"github.com/itsubaki/qasm/constant"
+	"github.com/itsubaki/qasm/ir"
+	"github.com/itsubaki/qasm/value"
+)
+
+type Symbol struct {
+	Type     ir.Type
+	Constant bool
+	Gate     *ir.GateDefinition
+	Function *ir.FunctionDefinition
+}
+
+// Scope supplies lexical bindings and evaluation of constant expressions.
+// Child must isolate new bindings from the caller.
+type Scope interface {
+	Child() Scope
+	Lookup(string) (Symbol, bool)
+	Bind(string, Symbol)
+	Declare(*ir.Declaration) error
+	Eval(ir.Expr) (any, error)
+	Size(ir.Expr) (int, error)
+}
+
+type checker struct{ Scope }
+
+func (e checker) enclosed() checker {
+	return checker{e.Child()}
+}
+
+func (e checker) lookupConstant(name string) (bool, bool) {
+	s, ok := e.Lookup(name)
+	return s.Constant, ok
+}
+
+func (e checker) constantExpr(expr ir.Expr) bool {
+	return constant.Lookup(e.lookupConstant).Expr(expr)
+}
+
+func Check(scope Scope, ops []ir.Op) error {
+	return checker{scope.Child()}.checkBlock(ops)
+}
+
+func (e checker) checkWidth(typ ir.Type) error {
+	return constant.Lookup(e.lookupConstant).CheckWidth(typ, e.Size)
+}
+
+func (e checker) checkCasts(exprs ...ir.Expr) error {
+	return constant.Lookup(e.lookupConstant).CheckCasts(e.Size, exprs...)
+}
+
+// Check static constraints even in skipped branches and uncalled functions.
+// Only constants need values. Other names shadow outer constants without
+// allocating registers, reading inputs or running user code.
+func (e checker) checkBlock(ops []ir.Op) error {
+	for i, op := range ops {
+		if err := e.checkOp(op); err != nil {
+			return fmt.Errorf("operation[%d]: %w", i, err)
+		}
+	}
+
+	return nil
+}
+
+func (e checker) checkOp(op ir.Op) error {
+	switch op := op.(type) {
+	case *ir.Declaration:
+		if err := e.checkWidth(op.Type); err != nil {
+			return err
+		}
+
+		if err := e.checkCasts(op.Value); err != nil {
+			return err
+		}
+
+		if op.Constant && !op.Input && op.Type.Kind != "qubit" {
+			return e.Declare(op)
+		}
+
+		e.Bind(op.Name, Symbol{Type: op.Type})
+	case *ir.Alias:
+		if err := e.checkCasts(op.Value); err != nil {
+			return err
+		}
+
+		e.Bind(op.Name, Symbol{Type: ir.Type{Kind: "qubit"}})
+	case *ir.Assignment:
+		return e.checkCasts(op.Target, op.Value)
+	case *ir.ExpressionStatement:
+		return e.checkCasts(op.Expression)
+	case *ir.Return:
+		return e.checkCasts(op.Value)
+	case *ir.Reset:
+		return e.checkCasts(op.Operand)
+	case *ir.Barrier:
+		return e.checkCasts(op.Operands...)
+	case *ir.Nop:
+		return e.checkCasts(op.Operands...)
+	case *ir.GateCall:
+		if err := e.checkCasts(op.Params...); err != nil {
+			return err
+		}
+
+		if err := e.checkCasts(op.Operands...); err != nil {
+			return err
+		}
+
+		remaining := len(op.Operands)
+		for _, mod := range op.Modifiers {
+			if err := e.checkCasts(mod.Argument); err != nil {
+				return err
+			}
+
+			if mod.Kind != ir.Ctrl && mod.Kind != ir.NegCtrl {
+				continue
+			}
+
+			if !e.constantExpr(mod.Argument) {
+				return fmt.Errorf("control count requires a constant expression")
+			}
+
+			v, err := e.Eval(mod.Argument)
+			if err != nil {
+				return err
+			}
+
+			n, err := value.Integer(v)
+			if err != nil {
+				return err
+			}
+
+			if n < 1 || n > int64(remaining) {
+				return fmt.Errorf("invalid control count %d", n)
+			}
+
+			remaining -= int(n)
+		}
+
+		if remaining != len(op.Operands) {
+			arity := -1
+			if sym, ok := e.Lookup(op.Name); ok && sym.Gate != nil {
+				arity = len(sym.Gate.Qubits)
+			} else if op.Name == "U" || op.Name == "gphase" {
+				sig, _ := ir.Primitive(op.Name)
+				arity = sig.Targets
+			}
+
+			if arity >= 0 && remaining != arity {
+				return fmt.Errorf("invalid control count for %q: expects %d operands, got %d", op.Name, len(op.Operands)-remaining+arity, len(op.Operands))
+			}
+		}
+
+		return e.checkCasts(op.Duration)
+	case *ir.GateDefinition:
+		e.Bind(op.Name, Symbol{Gate: op})
+		child := e.enclosed()
+		for _, name := range op.Params {
+			child.Bind(name, Symbol{})
+		}
+
+		for _, name := range op.Qubits {
+			child.Bind(name, Symbol{})
+		}
+
+		return child.checkBlock(op.Body)
+	case *ir.FunctionDefinition:
+		e.Bind(op.Name, Symbol{Function: op})
+		child := e.enclosed()
+		for _, param := range op.Params {
+			if err := child.checkWidth(param.Type); err != nil {
+				return err
+			}
+
+			// Resolve #dim before a local declaration can shadow its constants.
+			typ := param.Type
+			if typ.Rank != nil {
+				rank, err := child.Size(typ.Rank)
+				if err != nil {
+					return err
+				}
+
+				typ.Rank = &ir.Literal{Value: int64(rank)}
+			}
+
+			child.Bind(param.Name, Symbol{Type: typ})
+		}
+
+		if op.ReturnType != nil {
+			if err := child.checkWidth(*op.ReturnType); err != nil {
+				return err
+			}
+		}
+
+		return child.checkBlock(op.Body)
+	case *ir.Block:
+		return e.enclosed().checkBlock(op.Body)
+	case *ir.If:
+		if err := e.checkCasts(op.Condition); err != nil {
+			return err
+		}
+
+		if err := e.enclosed().checkBlock(op.Then); err != nil {
+			return err
+		}
+
+		return e.enclosed().checkBlock(op.Else)
+	case *ir.While:
+		if err := e.checkCasts(op.Condition); err != nil {
+			return err
+		}
+
+		return e.enclosed().checkBlock(op.Body)
+	case *ir.For:
+		if err := e.checkCasts(op.Iterable); err != nil {
+			return err
+		}
+
+		if err := e.checkWidth(op.Type); err != nil {
+			return err
+		}
+
+		child := e.enclosed()
+		child.Bind(op.Variable, Symbol{Type: op.Type})
+		return child.checkBlock(op.Body)
+	case *ir.Switch:
+		if err := e.checkCasts(op.Value); err != nil {
+			return err
+		}
+
+		if _, err := SwitchCases(e.Scope, op); err != nil {
+			return err
+		}
+
+		if err := e.checkSubject(op.Value); err != nil {
+			return err
+		}
+
+		for _, item := range op.Cases {
+			if err := e.enclosed().checkBlock(item.Body); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func (e checker) checkSubject(expr ir.Expr) error {
+	kind := e.subjectType(expr).Kind
+	if kind != value.Numeric && kind != "" && kind != "int" && kind != "uint" {
+		return fmt.Errorf("switch requires an integer")
+	}
+
+	return nil
+}
+
+// Infer the controlling type without executing the switch expression.
+// An unknown result is checked by SwitchKey when execution reaches it.
+func (e checker) subjectType(expr ir.Expr) ir.Type {
+	switch x := expr.(type) {
+	case *ir.Literal:
+		if x.Kind != "" {
+			return ir.Type{Kind: x.Kind}
+		}
+
+		kind, _ := value.OperandType(x.Value)
+		return ir.Type{Kind: kind}
+	case *ir.Identifier:
+		if sym, ok := e.Lookup(x.Name); ok {
+			return sym.Type
+		}
+	case *ir.CastExpr:
+		return x.Type
+	case *ir.UnaryExpr:
+		if x.Operator == "!" {
+			return ir.Type{Kind: "bool"}
+		}
+
+		return e.subjectType(x.Value)
+	case *ir.BinaryExpr:
+		left, right := e.subjectType(x.Left), e.subjectType(x.Right)
+		if left.Kind == "invalid" || right.Kind == "invalid" {
+			return ir.Type{Kind: "invalid"}
+		}
+
+		if left.Kind == "" || right.Kind == "" {
+			return ir.Type{}
+		}
+
+		operand := func(t ir.Type) value.Operand {
+			return value.Operand{Type: value.Type{
+				Kind:         t.Kind,
+				Width:        value.Unsized,
+				DynamicWidth: t.Size != nil,
+			}}
+		}
+		rhs := operand(right)
+		if x.Operator == "**" && e.constantExpr(x.Right) {
+			rhs.Constant, _ = e.Eval(x.Right)
+		}
+
+		typ, err := value.BinaryType(x.Operator, operand(left), rhs)
+		if err != nil {
+			return ir.Type{Kind: "invalid"}
+		}
+
+		return ir.Type{Kind: typ.Kind}
+	case *ir.IndexExpr:
+		// Each scalar subscript removes one axis. A range preserves it.
+		var removed int64
+		for {
+			for _, idx := range x.Indices {
+				if _, ranged := idx.(*ir.RangeExpr); !ranged {
+					removed++
+				}
+			}
+
+			parent, ok := x.Value.(*ir.IndexExpr)
+			if !ok {
+				break
+			}
+
+			x = parent
+		}
+
+		t := e.subjectType(x.Value)
+		if t.Kind != "array" {
+			return ir.Type{Kind: "bit"}
+		}
+
+		if t.Element == nil {
+			return ir.Type{}
+		}
+
+		rank := int64(len(t.Dimensions))
+		if t.Rank != nil {
+			if !e.constantExpr(t.Rank) {
+				return ir.Type{}
+			}
+
+			v, err := e.Eval(t.Rank)
+			if err != nil {
+				return ir.Type{}
+			}
+
+			rank, err = value.Integer(v)
+			if err != nil {
+				return ir.Type{}
+			}
+		}
+
+		if removed == rank {
+			return *t.Element
+		}
+
+		if removed > rank {
+			return ir.Type{Kind: "bit"}
+		}
+
+		return t
+	case *ir.CallExpr:
+		if sym, ok := e.Lookup(x.Name); ok {
+			if sym.Function != nil {
+				if sym.Function.ReturnType == nil {
+					return ir.Type{Kind: "void"}
+				}
+
+				return *sym.Function.ReturnType
+			}
+		} else if x.Name == "mod" && len(x.Args) == 2 {
+			return e.subjectType(&ir.BinaryExpr{
+				Operator: "mod",
+				Left:     x.Args[0],
+				Right:    x.Args[1],
+			})
+		} else {
+			return ir.Type{Kind: "float"}
+		}
+	case *ir.MeasureExpr:
+		return ir.Type{Kind: "bit"}
+	case *ir.ArrayExpr, *ir.SetExpr:
+		return ir.Type{Kind: "array"}
+	}
+
+	return ir.Type{}
+}
+
+// The nil key denotes default. A matching case can itself have an empty body.
+func SwitchCases(scope Scope, op *ir.Switch) (map[any][]ir.Op, error) {
+	e := checker{scope}
+	cases := make(map[any][]ir.Op)
+	hasLabel := false
+	for _, item := range op.Cases {
+		if item.Default {
+			cases[nil] = item.Body
+			continue
+		}
+
+		for _, expr := range item.Values {
+			if err := e.checkCasts(expr); err != nil {
+				return nil, err
+			}
+
+			if !e.constantExpr(expr) {
+				return nil, fmt.Errorf("switch case requires a constant expression")
+			}
+
+			val, err := e.Eval(expr)
+			if err != nil {
+				return nil, err
+			}
+
+			label, err := SwitchKey(val)
+			if err != nil {
+				return nil, err
+			}
+
+			if _, ok := cases[label]; ok {
+				return nil, fmt.Errorf("duplicate switch case %v", label)
+			}
+
+			cases[label] = item.Body
+			hasLabel = true
+		}
+	}
+
+	if !hasLabel {
+		return nil, fmt.Errorf("switch requires at least one case")
+	}
+
+	return cases, nil
+}
+
+func SwitchKey(v any) (any, error) {
+	switch n := value.Unwrap(v).(type) {
+	case int:
+		return SwitchKey(int64(n))
+	case int64:
+		if n < 0 {
+			return n, nil
+		}
+
+		return uint(n), nil
+	case uint:
+		return n, nil
+	}
+
+	return nil, fmt.Errorf("switch requires an integer")
+}

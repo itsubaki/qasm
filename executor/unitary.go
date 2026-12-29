@@ -109,13 +109,13 @@ func (u *unitary) remap(indices map[q.Qubit]q.Qubit) *unitary {
 
 func primitive(name string, params []float64, targets []q.Qubit) (*unitary, error) {
 	var m *matrix.Matrix
-	numParams, numTargets, ok := ir.PrimitiveArity(name)
+	sig, ok := ir.Primitive(name)
 	if !ok {
 		return nil, fmt.Errorf("unknown primitive gate %q", name)
 	}
 
-	if len(params) != numParams || len(targets) != numTargets {
-		return nil, fmt.Errorf("%s: got %d parameters and %d qubits, want %d and %d", name, len(params), len(targets), numParams, numTargets)
+	if len(params) != sig.Parameters || len(targets) != sig.Targets {
+		return nil, fmt.Errorf("%s: got %d parameters and %d qubits, want %d and %d", name, len(params), len(targets), sig.Parameters, sig.Targets)
 	}
 
 	for _, param := range params {
@@ -140,20 +140,8 @@ func primitive(name string, params []float64, targets []q.Qubit) (*unitary, erro
 		}
 
 		return u, nil
-	} else if numTargets > 1 {
-		base, count := name[1:], 1
-		if name == "CX" {
-			base = "x"
-		}
-
-		if name == "cphase" {
-			base = "phase"
-		}
-
-		if name == "ccx" {
-			base, count = "x", 2
-		}
-
+	} else if sig.Controls > 0 {
+		base, count := sig.Base, sig.Controls
 		u, err := primitive(base, params, targets[count:])
 		if err != nil {
 			return nil, err
