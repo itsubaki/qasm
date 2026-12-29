@@ -326,6 +326,16 @@ func TestNewLayout_controlledGateAlias(t *testing.T) {
 		want string
 	}{
 		{
+			name: "unitary",
+			text: `gate CU(a,b,c,d) m,n {cu(a,b,c,d) m,n;} qubit[2] q; CU(1,2,3,4) q[0],q[1];`,
+			want: "CU",
+		},
+		{
+			name: "swap",
+			text: `gate CSWAP c,m,n {cswap c,m,n;} qubit[3] q; CSWAP q[0],q[1],q[2];`,
+			want: "SWAP",
+		},
+		{
 			name: "rotation",
 			text: `gate CRX(t) c,b {crx(t) c,b;} qubit[2] q; CRX(pi) q[0],q[1];`,
 			want: "RX",

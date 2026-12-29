@@ -181,7 +181,7 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 			a.writes = slices.Clone(src.array.writes)
 		}
 
-		a.items, err = element.arrayItems(a.shape, v, explicit)
+		a.items, err = element.arrayItems(a.shape, v, explicit, false)
 		if err != nil {
 			return runtimeValue{}, err
 		}
@@ -290,7 +290,7 @@ func (src runtimeValue) selectedCell(selections []arraySelection) any {
 // One innermost axis of scalar bits is equivalent to a bit register.
 func (src runtimeValue) reshapeBits(element runtimeValue, rank int) runtimeValue {
 	a := src.array
-	out := &arrayValue{zero: a.zero}
+	out := &arrayValue{}
 	width := src.width
 	switch {
 	case src.width == value.Unsized && len(a.shape) == rank+1:
@@ -304,6 +304,8 @@ func (src runtimeValue) reshapeBits(element runtimeValue, rank int) runtimeValue
 	}
 	if a.items != nil || len(a.writes) > 0 {
 		out.items = src.snapshotItems(nil, rank)
+	} else {
+		out.zero = a.zero
 	}
 	src.array = out
 	src.width = width
@@ -346,7 +348,7 @@ func (src runtimeValue) snapshotItems(path []int, rank int) []any {
 
 // Convert each leaf using the declared element type. Check every row, not
 // just the first, and copy values when initializing from another array.
-func (element runtimeValue) arrayItems(shape []int, v any, explicit bool) ([]any, error) {
+func (element runtimeValue) arrayItems(shape []int, v any, explicit, nested bool) ([]any, error) {
 	items, ok := v.([]any)
 	if src, typed := v.(runtimeValue); typed && src.array != nil {
 		if !explicit && !element.matchesElement(src) {
@@ -368,6 +370,13 @@ func (element runtimeValue) arrayItems(shape []int, v any, explicit bool) ([]any
 		}
 
 		items, ok = src.array.items, true
+		// Resolve dimensions before embedding a row in new coordinates.
+		if nested && (src.array.zero || len(src.array.writes) > 0) && !slices.Contains(shape, value.Unsized) {
+			row := *src.array
+			row.shape = shape
+			src.array = &row
+			items = src.snapshotItems(nil, len(shape))
+		}
 		if items == nil {
 			// Even without stored items, each nonempty leaf must be convertible.
 			if !slices.Contains(shape, 0) {
@@ -398,17 +407,9 @@ func (element runtimeValue) arrayItems(shape []int, v any, explicit bool) ([]any
 	for i, item := range items {
 		var err error
 		if len(shape) > 1 {
-			if row, ok := item.(runtimeValue); ok && row.array != nil && (row.array.zero || len(row.array.writes) > 0) {
-				// Snapshot before embedding a row in a new coordinate system.
-				if !explicit && !element.matchesElement(row) {
-					return nil, fmt.Errorf("array element type or width mismatch")
-				}
-				item = row.snapshotItems(nil, len(row.array.shape))
-			}
-			out[i], err = element.arrayItems(shape[1:], item, explicit)
+			out[i], err = element.arrayItems(shape[1:], item, explicit, true)
 		} else {
-			_, nested := item.([]any)
-			if nested {
+			if _, ok := item.([]any); ok {
 				return nil, fmt.Errorf("expected scalar array element")
 			}
 

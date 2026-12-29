@@ -640,9 +640,9 @@ func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
 	}
 
 	body, params := def.Body, def.Params
-	if info.target == "CU" {
+	if info.target == "CU" && len(body) == 2 {
 		// cu(a,b,d,g) applies a phase to the control before ctrl @ U(a,b,d).
-		if len(body) != 2 || len(params) != 4 || r.keepCase["P"] {
+		if len(params) != 4 || r.keepCase["P"] {
 			return plain
 		}
 
@@ -685,17 +685,20 @@ func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
 	}
 
 	info.parameters = len(def.Params)
-	if len(call.Modifiers) == 0 && r.gates[call.Name] == info {
+	target := strings.ToLower(info.target)
+	if info.target == "SWAP" {
+		info.swap = r.gates[target].swap
+	}
+
+	if len(def.Body) == 1 && len(call.Modifiers) == 0 && r.gates[call.Name] == info {
 		return info
 	}
 
-	target := strings.ToLower(info.target)
 	if info.target == "CU" {
+		if len(def.Body) != 2 {
+			return plain
+		}
 		target = "U"
-	}
-
-	if info.target == "SWAP" {
-		info.swap = r.gates[target].swap
 	}
 
 	if call.Name != target || len(call.Modifiers) != 1 || call.Modifiers[0].Kind != ir.Ctrl {
@@ -1083,6 +1086,8 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 			args[i], err = r.quantum(arg)
 		default:
 			args[i], err = r.eval(arg)
+			// A later argument may mutate the source bit array.
+			args[i] = readBits(args[i])
 		}
 		if err != nil {
 			return nil, err
@@ -1447,6 +1452,12 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 				return nil, err
 			}
 
+			// Later initializers can invalidate the source array.
+			if src, ok := v.(runtimeValue); ok && src.array != nil {
+				row := *src.array
+				src.array = &row
+				v = src
+			}
 			items[i] = v
 		}
 

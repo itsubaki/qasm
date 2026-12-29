@@ -18,6 +18,30 @@ func TestNewLayout_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name:   "dynamicRowLength",
+			decl:   `def dim(qubit a)->int{return 2;} qubit q; array[int,dim(q)] a;`,
+			call:   `array[int,1,2] b={a};`,
+			qubits: [][]ir.Qubit{{0}},
+		},
+		{
+			name:   "dynamicRowZero",
+			decl:   `def dim(qubit a)->int{return 2;} qubit[2] q; array[int,dim(q[1])] a;`,
+			call:   `array[int,1,2] b={a}; x q[b[0,0]];`,
+			qubits: [][]ir.Qubit{{1}, {0}},
+		},
+		{
+			name:   "rowBeforeMutableInitializer",
+			decl:   `def f(mutable array[int,2] a,qubit c)->int{a[0]=1;return 0;} qubit[2] q; array[int,2] v={0,1};`,
+			call:   `array[int,2,2] b={v,{f(v,q[0]),0}}; x q[b[0,1]];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:   "rowBeforeMutableSlice",
+			decl:   `def f(mutable array[int,1] a,qubit c)->int{a[0]=1;return 0;} qubit[2] q; array[int,2] v={0,1};`,
+			call:   `array[int,2,2] b={v,{f(v[0:0],q[1]),0}}; x q[b[0,0]];`,
+			qubits: [][]ir.Qubit{{1}, {0}},
+		},
+		{
 			name:   "unpackAfterMeasurement",
 			decl:   `qubit[2] q; array[bit[2],2] a={"01","10"};`,
 			call:   `a[0]=measure q; array[bit,2,2] b=array[bit,2,2](a); x q[int(b[1,0])];`,
@@ -340,6 +364,21 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "dynamicRowAfterUnpack",
+			text: `qubit[2] q; array[bit[2],2] v; x q[0]; v[0]=measure q; array[bit,2,2] b=array[bit,2,2](v); bit k=measure q[1]; x q[int(b[int(k)][0])];`,
+			want: "static number",
+		},
+		{
+			name: "scalarBeforeMutableArgument",
+			text: `def f(mutable array[bit,2] a,qubit b)->int{a[0]=true;return 1;} def g(int n,int k,qubit[n] q){} qubit[2] q; array[bit,2] a={false,true}; g(a,f(a,q[0]),q);`,
+			want: "qubit array size mismatch",
+		},
+		{
+			name: "dynamicRowKnownAxisMismatch",
+			text: `def dim(qubit a)->int{return 2;} qubit q; array[int,dim(q),2] a; array[int,1,2,3] b={a};`,
+			want: "array size mismatch: got=2, want=3",
+		},
 		{
 			name: "unpackMeasuredRow",
 			text: `qubit[2] q; array[bit[2],2] a; a[0]=measure q; array[bit,2,2] b=array[bit,2,2](a); x q[int(b[0,0])];`,
