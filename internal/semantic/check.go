@@ -4,7 +4,7 @@ package semantic
 import (
 	"fmt"
 
-	"github.com/itsubaki/qasm/constant"
+	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/internal/gatecheck"
 	"github.com/itsubaki/qasm/ir"

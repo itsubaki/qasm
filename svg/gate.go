@@ -5,10 +5,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/itsubaki/qasm/constant"
+	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/internal/gatecheck"
+	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/semantic"
 	"github.com/itsubaki/qasm/value"
 )
 

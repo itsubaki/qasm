@@ -3,7 +3,7 @@ package constant_test
 import (
 	"testing"
 
-	"github.com/itsubaki/qasm/constant"
+	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/ir"
 )
 

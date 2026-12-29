@@ -10,9 +10,9 @@ import (
 
 	"github.com/itsubaki/q"
 	"github.com/itsubaki/q/math/vector"
-	"github.com/itsubaki/qasm/constant"
+	"github.com/itsubaki/qasm/internal/constant"
+	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/semantic"
 )
 
 var (

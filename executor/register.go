@@ -5,7 +5,7 @@ import (
 
 	"github.com/itsubaki/q"
 	"github.com/itsubaki/qasm/angle"
-	"github.com/itsubaki/qasm/index"
+	"github.com/itsubaki/qasm/internal/index"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/value"
 )

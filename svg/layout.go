@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/semantic"
 )
 
 type gateDisplay struct {

@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/itsubaki/qasm/constant"
+	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/ir"
 	xparser "github.com/itsubaki/qasm/parser"
 	"github.com/itsubaki/qasm/value"

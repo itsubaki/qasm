@@ -16,9 +16,9 @@ import (
 	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/executor"
 	"github.com/itsubaki/qasm/formatter"
+	"github.com/itsubaki/qasm/internal/scan"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/parser"
-	"github.com/itsubaki/qasm/scan"
 	renderer "github.com/itsubaki/qasm/svg"
 )
 

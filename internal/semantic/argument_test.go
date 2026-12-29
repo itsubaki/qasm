@@ -3,7 +3,7 @@ package semantic_test
 import (
 	"testing"
 
-	"github.com/itsubaki/qasm/semantic"
+	"github.com/itsubaki/qasm/internal/semantic"
 )
 
 func TestBroadcast(t *testing.T) {

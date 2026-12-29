@@ -9,8 +9,8 @@ import (
 	"github.com/itsubaki/q/math/matrix"
 	"github.com/itsubaki/q/math/vector"
 	"github.com/itsubaki/qasm/internal/gatecheck"
+	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/semantic"
 )
 
 func (e *executor) emit(plan *unitary) error {

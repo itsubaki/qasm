@@ -7,7 +7,7 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/itsubaki/qasm/scan"
+	"github.com/itsubaki/qasm/internal/scan"
 )
 
 func ExampleText() {

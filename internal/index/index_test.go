@@ -3,7 +3,7 @@ package index_test
 import (
 	"testing"
 
-	"github.com/itsubaki/qasm/index"
+	"github.com/itsubaki/qasm/internal/index"
 )
 
 func TestSelection_Intersects(t *testing.T) {

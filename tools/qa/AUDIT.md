@@ -30,14 +30,14 @@ Keep these questions open until a decision is made. Current behavior alone does 
 
 The evidence lives in package-level `*_test.go` files and [tools/qa](./).
 
-- [x] Root `main` and `scan` — long lines, REPL reset, CLI input and output
+- [x] Root `main` and `internal/scan` — long lines, REPL reset, CLI input and output
 - [x] `grammar`, `gen/parser`, `listener`, and `parser` — lexing, parsing, error locations
 - [x] `formatter` — comments, operators, idempotence, recompilation
 - [x] `compiler` — declarations, versions, includes, standard gates, sessions
 - [x] `ir` — structural validation, cloning, equality, invalid references
-- [x] `constant` — widths, constant dependencies, casts
+- [x] `internal/constant` — widths, constant dependencies, casts
 - [x] `angle` and `value` — angles, numbers, built-ins, bit operations, width limits, inferred types
-- [x] `index` and `semantic` — selections, broadcasting, array shapes, static checks
+- [x] `internal/index` and `internal/semantic` — selections, broadcasting, array shapes, static checks
 - [x] `internal/eval` and `internal/gatecheck` — evaluation order, sizes, control counts, gate arity through callers
 - [x] `executor` — control flow, arrays, measurement, modifiers, matrices, resource limits, session rollback
 - [x] `svg` — arrays, operands, name resolution, layout, themes, output

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/semantic"
 	"github.com/itsubaki/qasm/value"
 )
 

@@ -5,7 +5,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/itsubaki/qasm/index"
+	"github.com/itsubaki/qasm/internal/index"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/value"
 )
