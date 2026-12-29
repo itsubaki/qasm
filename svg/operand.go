@@ -118,6 +118,32 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 	}
 
 	if a.kind == "" || b.kind == "" {
+		// An integer power with an unknown exponent is still numeric.
+		// Reject operands incompatible with both integer and float results.
+		other := a
+		if a.kind == "" {
+			other = b
+		}
+		switch op {
+		case "&", "|", "^", "%":
+			if !other.canBeInteger() {
+				return runtimeValue{}, fmt.Errorf("unexpected %s operand for %s", other.kind, op)
+			}
+		case "mod":
+			if other.kind == "float" || other.kind == "angle" {
+				return floating, nil
+			}
+		default:
+			if other.kind == "bit" || other.kind == "bool" || op == "**" && other.kind == "angle" {
+				return runtimeValue{}, fmt.Errorf("unexpected %s operand for %s", other.kind, op)
+			}
+			if op == "<" || op == "<=" || op == ">" || op == ">=" {
+				return boolean, nil
+			}
+			if other.kind == "float" {
+				return floating, nil
+			}
+		}
 		return unknown, nil
 	}
 

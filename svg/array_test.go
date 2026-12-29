@@ -18,6 +18,52 @@ func TestNewLayout_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name:   "castWordSlice",
+			decl:   `qubit[2] q; array[uint[2],2] a={1,0};`,
+			call:   `array[bit,2] b=array[bit,2](a[0][:]); x q[int(b)];`,
+			qubits: [][]ir.Qubit{{1}},
+		},
+		{
+			name: "bitRowMutatedByLaterArgument",
+			decl: `def f(mutable array[bit[2],2] a,qubit c)->int{a[0]="01";return 0;}
+				def g(readonly array[bit,2] v,int z,qubit[int(v)+1] q){} qubit[2] q; array[bit[2],2] a;`,
+			call:   `g(a[0][:],f(a,q[0]),q);`,
+			qubits: [][]ir.Qubit{{0}, {0, 1}},
+		},
+		{
+			name:   "sliceUnchangedCellAfterCastDimension",
+			decl:   `def f(mutable array[int,1] a,qubit c)->int{a[0]=1;return 2;} qubit[2] q; array[int,2] a={1,0};`,
+			call:   `array[int,2] b=array[int,f(a[1:1],q[1])](a[:]); x q[b[0]];`,
+			qubits: [][]ir.Qubit{{1}, {1}},
+		},
+		{
+			name: "sliceMutatedByLaterArgument",
+			decl: `def f(mutable array[int,2] a,qubit c)->int{a[0]=1;return 0;}
+				def g(readonly array[int,2] v,int z,qubit[v[0]+1] q){} qubit[2] q; array[int,2] a;`,
+			call:   `g(a[:],f(a,q[0]),q);`,
+			qubits: [][]ir.Qubit{{0}, {0, 1}},
+		},
+		{
+			name: "signatureMutableForward",
+			decl: `def f(mutable array[int,2] a,qubit c)->int{a[0]=1;return 2;}
+				def g(mutable array[int,2] a,qubit c,qubit[f(a,c)] b){} array[int,2] v; qubit[3] q;`,
+			call:   `g(v,q[0],q[1:2]);`,
+			qubits: [][]ir.Qubit{{0}, {0, 1, 2}},
+		},
+		{
+			name: "signatureBitCopy",
+			decl: `def f(mutable array[bit,2] a,qubit c)->int{a[0]=true;return 2;}
+				def g(bit[2] a,qubit c,qubit[f(a,c)] b){} bit[2] v; qubit[3] q;`,
+			call:   `g(v,q[0],q[1:2]);`,
+			qubits: [][]ir.Qubit{{0}, {0, 1, 2}},
+		},
+		{
+			name:   "emptyMutableSlice",
+			decl:   `def f(mutable array[int,#dim=1] a,mutable array[int,#dim=1] b,qubit c){} qubit q; array[int,2] a;`,
+			call:   `f(a,a[1:0],q); f(a[1:0],a,q);`,
+			qubits: [][]ir.Qubit{{0}, {0}},
+		},
+		{
 			name:   "dynamicRowLength",
 			decl:   `def dim(qubit a)->int{return 2;} qubit q; array[int,dim(q)] a;`,
 			call:   `array[int,1,2] b={a};`,
@@ -364,6 +410,21 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "bitRowMutatedByCastDimension",
+			text: `def f(mutable array[bit[2],2] a,qubit c)->int{a[0]="01";return 2;} qubit[2] q; array[bit[2],2] a; array[bit,2] b=array[bit,f(a,q[1])](a[0]); x q[int(b)];`,
+			want: "static number",
+		},
+		{
+			name: "sliceMutatedByCastDimension",
+			text: `def f(mutable array[int,2] a,qubit c)->int{a[0]=1;return 2;} qubit[2] q; array[int,2] a; array[int,2] b=array[int,f(a,q[1])](a[:]); x q[b[0]];`,
+			want: "static number",
+		},
+		{
+			name: "signatureReadonlyForward",
+			text: `def f(mutable array[int,2] a,qubit c)->int{return 2;} def g(readonly array[int,2] a,qubit c,qubit[f(a,c)] b){} array[int,2] v; qubit[3] q; g(v,q[0],q[1:2]);`,
+			want: "readonly",
+		},
 		{
 			name: "dynamicRowAfterUnpack",
 			text: `qubit[2] q; array[bit[2],2] v; x q[0]; v[0]=measure q; array[bit,2,2] b=array[bit,2,2](v); bit k=measure q[1]; x q[int(b[int(k)][0])];`,

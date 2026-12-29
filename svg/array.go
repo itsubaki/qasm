@@ -17,7 +17,12 @@ type arrayValue struct {
 	zero  bool // Default-initialized arrays need no per-element storage.
 
 	// Keep selections in the original axes, even across chained slices.
-	view   []arraySelection
+	view []arraySelection
+	*arrayWrites
+}
+
+// Slices share writes with their source until an expression copies the value.
+type arrayWrites struct {
 	writes [][]arraySelection
 }
 
@@ -28,7 +33,7 @@ func (v runtimeValue) isBitArray() bool {
 
 // A register can supply a one-dimensional array of scalar bits.
 func arrayOperand(v any) any {
-	var a arrayValue
+	a := arrayValue{arrayWrites: &arrayWrites{}}
 	switch src := v.(type) {
 	case runtimeValue:
 		if !src.isBitVector() {
@@ -136,8 +141,13 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 	// A cast evaluates its operand before the dimensions of the new array.
 	var v any
 	var err error
+	var ref arrayRef
 	if explicit {
-		v, err = r.eval(expr)
+		if index, ok := expr.(*ir.IndexExpr); ok {
+			v, _, err = r.evalIndex(index, &ref)
+		} else {
+			v, err = r.eval(expr)
+		}
 		if err != nil {
 			return runtimeValue{}, err
 		}
@@ -147,7 +157,7 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 		return runtimeValue{}, err
 	}
 
-	a := &arrayValue{}
+	a := &arrayValue{arrayWrites: &arrayWrites{}}
 	for _, dim := range typ.Dimensions {
 		size, err := r.arraySize(dim)
 		if err != nil {
@@ -168,7 +178,7 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 		}
 
 		if element.kind == "bit" && typ.Element.Size == nil && len(a.shape) == 1 {
-			v = arrayOperand(v)
+			v = arrayOperand(ref.read(v))
 		}
 
 		if src, ok := v.(runtimeValue); ok && src.array != nil {
@@ -269,7 +279,7 @@ func (src runtimeValue) selectedCell(selections []arraySelection) any {
 		view := arrayRef{axes: slices.Clone(a.view)}
 		view.selectAxes(a.shape, selections)
 		for _, write := range a.writes {
-			if view.intersects(arrayRef{axes: write}) {
+			if len(write) == 0 || view.intersects(arrayRef{axes: write}) {
 				return src
 			}
 		}
@@ -290,7 +300,7 @@ func (src runtimeValue) selectedCell(selections []arraySelection) any {
 // One innermost axis of scalar bits is equivalent to a bit register.
 func (src runtimeValue) reshapeBits(element runtimeValue, rank int) runtimeValue {
 	a := src.array
-	out := &arrayValue{}
+	out := &arrayValue{arrayWrites: &arrayWrites{}}
 	var width int
 	switch {
 	case src.width == value.Unsized && len(a.shape) == rank+1:
@@ -469,11 +479,11 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) 
 
 	items, _ := selected.([]any)
 	src.array = &arrayValue{
-		shape:  shape,
-		items:  items,
-		zero:   a.zero,
-		view:   view.axes,
-		writes: a.writes,
+		shape:       shape,
+		items:       items,
+		zero:        a.zero,
+		view:        view.axes,
+		arrayWrites: a.arrayWrites,
 	}
 
 	return src, nil
@@ -604,9 +614,30 @@ func (r *resolver) indexRange(expr *ir.RangeExpr, size int) (arraySelection, err
 // Track the original cells of a mutable argument while evaluating its
 // indices once. A nil axis or bit selection denotes the entire variable.
 type arrayRef struct {
-	base *variable
-	axes []arraySelection
-	bits []int64
+	base   *variable
+	axes   []arraySelection
+	bits   []int64
+	source runtimeValue
+}
+
+// A bit register selected from an array is represented by a slice of bools.
+// Check its source again after later arguments or cast dimensions have run,
+// without re-evaluating any subscript expressions.
+func (ref arrayRef) read(v any) any {
+	bits, ok := v.([]bool)
+	if !ok {
+		return v
+	}
+	if ref.source.array != nil {
+		if _, known := ref.source.selectedCell(ref.axes).([]bool); !known {
+			return runtimeValue{kind: "bit", width: len(bits)}
+		}
+	} else if ref.base != nil {
+		if src, ok := ref.base.value.(runtimeValue); ok && src.isBitVector() {
+			return runtimeValue{kind: "bit", width: len(bits)}
+		}
+	}
+	return v
 }
 
 func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, error) {
@@ -635,7 +666,10 @@ func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, er
 		return nil, ref, fmt.Errorf("requires an array reference")
 	}
 	if index, ok := expr.(*ir.IndexExpr); ok {
-		v, _, err := r.evalIndex(index, &ref)
+		v, word, err := r.evalIndex(index, &ref)
+		if err == nil && word {
+			return nil, ref, fmt.Errorf("word slices are not array references")
+		}
 		return v, ref, err
 	}
 	v, err := r.eval(expr)
@@ -645,10 +679,11 @@ func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (any, arrayRef, er
 // Discard only cells that may have changed. Tracking ranges keeps a large
 // default-initialized array sparse and preserves known values outside a slice.
 func (a *arrayValue) invalidate(axes []arraySelection) {
-	if len(axes) == 0 {
+	if len(axes) == 0 && a.view == nil {
 		a.items = nil
 		a.zero = false
-		a.writes = nil
+		// Existing slices still hold their original items.
+		a.writes = [][]arraySelection{nil}
 		return
 	}
 	if a.view != nil {
@@ -685,7 +720,14 @@ func (ref *arrayRef) selectAxes(shape []int, selections []arraySelection) {
 	}
 }
 
+func (ref arrayRef) empty() bool {
+	return slices.ContainsFunc(ref.axes, func(axis arraySelection) bool { return axis.count == 0 })
+}
+
 func (ref arrayRef) overlaps(previous []arrayRef) bool {
+	if ref.empty() {
+		return false
+	}
 	bits := make(map[int64]bool)
 	for _, bit := range ref.bits {
 		if bits[bit] {
@@ -694,7 +736,7 @@ func (ref arrayRef) overlaps(previous []arrayRef) bool {
 		bits[bit] = true
 	}
 	for _, other := range previous {
-		if ref.base != other.base {
+		if ref.base != other.base || other.empty() {
 			continue
 		}
 		if len(ref.axes) == 0 || len(other.axes) == 0 || ref.intersects(other) {

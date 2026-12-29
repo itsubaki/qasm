@@ -442,7 +442,7 @@ func (e *executor) checkOp(op ir.Op) error {
 		if err := e.checkCasts(op.Value); err != nil {
 			return err
 		}
-		e.env.symbols[op.Name] = &binding{}
+		e.env.symbols[op.Name] = &binding{typ: ir.Type{Kind: "qubit"}}
 	case *ir.Assignment:
 		return e.checkCasts(op.Target, op.Value)
 	case *ir.ExpressionStatement:
@@ -639,11 +639,15 @@ func (e *executor) subjectType(expr ir.Expr) ir.Type {
 		case "<<", ">>":
 			right := e.subjectType(x.Right)
 			if right.Kind != "" && right.Kind != "int" && right.Kind != "uint" {
-				return right
+				// Do not let enclosing arithmetic treat the count as the result.
+				return ir.Type{Kind: "invalid"}
 			}
 			return e.subjectType(x.Left)
 		}
 		left, right := e.subjectType(x.Left), e.subjectType(x.Right)
+		if left.Kind == "invalid" || right.Kind == "invalid" {
+			return ir.Type{Kind: "invalid"}
+		}
 		if left.Kind == "float" || right.Kind == "float" {
 			return ir.Type{Kind: "float"}
 		}

@@ -193,6 +193,21 @@ func TestNewLayout_invalidOperand(t *testing.T) {
 		want string
 	}{
 		{
+			name: "powerPlusBool",
+			text: `def f(qubit q)->int{return 1;} qubit q; int k=(1**f(q))+true;`,
+			want: "unexpected",
+		},
+		{
+			name: "bitsPlusPower",
+			text: `def f(qubit q)->int{return 1;} qubit q; int k="11"+(1**f(q));`,
+			want: "unexpected",
+		},
+		{
+			name: "powerAndFloat",
+			text: `def f(qubit q)->int{return 1;} qubit q; int k=(1**f(q)) & 1.5;`,
+			want: "unexpected",
+		},
+		{
 			name: "runtimePowerIntegerWidth",
 			text: `def f(qubit q)->int[3]{return 2;} qubit q; bit[3] b=bit[3](2**f(q));`,
 			want: "integer to bit width mismatch",

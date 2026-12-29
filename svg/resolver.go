@@ -57,6 +57,7 @@ type resolver struct {
 	functions map[string]functionInfo
 	gates     map[string]gateInfo
 	hardware  map[int64]ir.Qubit
+	calls     int
 	ended     bool
 }
 
@@ -1064,7 +1065,11 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	}
 
 	// Evaluate all arguments in the caller before any signature expressions.
-	args := make([]any, len(expr.Args))
+	type argument struct {
+		value any
+		ref   *arrayRef
+	}
+	args := make([]argument, len(expr.Args))
 	var refs []arrayRef
 	for i, arg := range expr.Args {
 		var err error
@@ -1072,10 +1077,11 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 		switch param.Type.Kind {
 		case "array":
 			var ref arrayRef
-			args[i], ref, err = r.arrayArgument(arg, param.Type.ReadOnly)
+			args[i].value, ref, err = r.arrayArgument(arg, param.Type.ReadOnly)
 			if err != nil {
 				return nil, fmt.Errorf("array parameter %q: %w", param.Name, err)
 			}
+			args[i].ref = &ref
 			if !param.Type.ReadOnly {
 				if ref.overlaps(refs) {
 					return nil, fmt.Errorf("overlapping mutable array argument %q", param.Name)
@@ -1083,21 +1089,28 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 				refs = append(refs, ref)
 			}
 		case "qubit":
-			args[i], err = r.quantum(arg)
+			args[i].value, err = r.quantum(arg)
 		default:
-			args[i], err = r.eval(arg)
+			args[i].value, err = r.eval(arg)
 			// A later argument may mutate the source bit array.
-			args[i] = readBits(args[i])
+			args[i].value = readBits(args[i].value)
 		}
 		if err != nil {
 			return nil, err
 		}
 	}
 
+	// Signature dimensions can call the same function recursively.
+	if r.calls >= 256 {
+		return nil, fmt.Errorf("function recursion limit exceeded")
+	}
+	r.calls++
+
 	// Swap only the bindings. Nested calls in the signature must append
 	// operations to the same diagram, before the call itself.
 	values, registers := r.values, r.registers
 	defer func() {
+		r.calls--
 		r.values, r.registers = values, registers
 	}()
 	r.values = maps.Clone(function.values)
@@ -1108,9 +1121,9 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	seen := make(map[ir.Qubit]bool)
 	for i, param := range function.Params {
 		if param.Type.Kind != "qubit" {
-			v := args[i]
+			v := args[i].value
 			if param.Type.Kind == "array" {
-				v = arrayOperand(v)
+				v = arrayOperand(args[i].ref.read(v))
 				src, ok := v.(runtimeValue)
 				if !ok || src.array == nil {
 					return nil, fmt.Errorf("array parameter %q requires an array reference", param.Name)
@@ -1133,11 +1146,11 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 
 			params = append(params, expr.Args[i])
 			delete(r.registers, param.Name)
-			r.values[param.Name] = v
+			r.values[param.Name] = &variable{value: v, readOnly: param.Type.ReadOnly}
 			continue
 		}
 
-		reg := args[i].(register)
+		reg := args[i].value.(register)
 		if param.Type.Size == nil {
 			if reg.array {
 				return nil, fmt.Errorf("expected scalar qubit for %q", param.Name)
@@ -1181,6 +1194,8 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	for _, ref := range refs {
 		if src, ok := ref.base.value.(runtimeValue); ok && src.array != nil {
 			src.array.invalidate(ref.axes)
+		} else if bits, ok := ref.base.value.([]bool); ok {
+			ref.base.value = runtimeValue{kind: "bit", width: len(bits)}
 		}
 	}
 
@@ -1455,6 +1470,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			// Later initializers can invalidate the source array.
 			if src, ok := v.(runtimeValue); ok && src.array != nil {
 				row := *src.array
+				row.arrayWrites = &arrayWrites{writes: slices.Clone(src.array.writes)}
 				src.array = &row
 				v = src
 			}
@@ -1493,6 +1509,9 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 	}
 	src, dynamic := v.(runtimeValue)
 	if dynamic && src.array != nil {
+		if ref != nil && src.kind == "bit" && ref.source.array == nil {
+			ref.source = src
+		}
 		out, err := r.indexArray(src, expr.Indices, ref)
 		return out, false, err
 	}
@@ -1512,10 +1531,7 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 	if err != nil {
 		return nil, false, err
 	}
-	if ref != nil {
-		if word {
-			return nil, false, fmt.Errorf("word slices are not array references")
-		}
+	if ref != nil && !word {
 		if ref.bits != nil {
 			next := make([]int64, len(indices))
 			for i, n := range indices {
@@ -1608,6 +1624,16 @@ func expressionList(exprs []ir.Expr) string {
 	return strings.Join(parts, ",")
 }
 
+func typeText(t ir.Type) string {
+	if t.Kind == "array" && t.Element != nil {
+		return "array[" + typeText(*t.Element) + "," + expressionList(t.Dimensions) + "]"
+	}
+	if t.Size != nil {
+		return t.Kind + "[" + expressionText(t.Size) + "]"
+	}
+	return t.Kind
+}
+
 func expressionText(expr ir.Expr) string {
 	switch expr := expr.(type) {
 	case nil:
@@ -1673,12 +1699,7 @@ func expressionText(expr ir.Expr) string {
 	case *ir.HardwareQubit:
 		return fmt.Sprintf("$%d", expr.Index)
 	case *ir.CastExpr:
-		name := expr.Type.Kind
-		if expr.Type.Size != nil {
-			name += "[" + expressionText(expr.Type.Size) + "]"
-		}
-
-		return name + "(" + expressionText(expr.Value) + ")"
+		return typeText(expr.Type) + "(" + expressionText(expr.Value) + ")"
 	case *ir.CallExpr:
 		return expr.Name + "(" + expressionList(expr.Args) + ")"
 	case *ir.MeasureExpr:

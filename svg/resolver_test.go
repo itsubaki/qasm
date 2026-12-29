@@ -386,6 +386,11 @@ func TestNewLayout_invalidResolution(t *testing.T) {
 		want string
 	}{
 		{
+			name: "recursiveParameterSize",
+			text: `def f(qubit a,qubit[f(a,a)] b)->int{return 1;} qubit[2] q; f(q[0],q[1:1]);`,
+			want: "recursion limit",
+		},
+		{
 			name: "discardedReturnWidth",
 			text: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
 				def f(qubit b) -> int[dim(b)] { return 0; }

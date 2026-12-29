@@ -2547,6 +2547,16 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "unreachableAliasSwitch",
+			text: `qubit q; let a=q; if(false){switch(a){case 1{}}}`,
+			want: "switch requires an integer",
+		},
+		{
+			name: "nestedInvalidShiftCount",
+			text: `def f(){switch((1 << angle[3](1))/angle[3](1)){case 1{}}}`,
+			want: "switch requires an integer",
+		},
+		{
 			name: "angleSumSwitch",
 			text: `def f(){angle[3] a=pi; switch((a+1)/a){case 1{}}}`,
 			want: "switch requires an integer",
