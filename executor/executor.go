@@ -2844,7 +2844,6 @@ func (e *executor) power(plan *unitary, exponent float64) (*unitary, error) {
 	for col := range dim {
 		amplitude := make([]complex128, dim)
 		amplitude[col] = 1
-
 		qsim.Qubit().Set(vector.New(amplitude...))
 		if err := local.apply(qsim, nil, e.tick); err != nil {
 			return nil, err

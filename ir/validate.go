@@ -394,6 +394,7 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowCo
 				names[name] = true
 			}
 		}
+
 		flow = flowContext{inGate: true}
 		numQubits = len(node.Qubits)
 		body(node.Body)
@@ -412,6 +413,7 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowCo
 			if names[node.Params[i].Name] {
 				return fmt.Errorf("duplicate function parameter %q", node.Params[i].Name)
 			}
+
 			names[node.Params[i].Name] = true
 			children = append(children, &node.Params[i].Type)
 		}

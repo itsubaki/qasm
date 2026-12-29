@@ -24,13 +24,21 @@ func runtimeOperand(v any) runtimeValue {
 		if isScalarBit(v) {
 			return runtimeValue{kind: "bit", width: value.Unsized}
 		}
+
 		kind, width := value.OperandType(v)
-		return runtimeValue{kind: kind, width: width}
+		return runtimeValue{
+			kind:  kind,
+			width: width,
+		}
 	}
 
 	if src.isBitArray() {
 		width := src.array.shape[0]
-		return runtimeValue{kind: "bit", width: width, dynamicWidth: width == value.Unsized}
+		return runtimeValue{
+			kind:         "bit",
+			width:        width,
+			dynamicWidth: width == value.Unsized,
+		}
 	}
 
 	if src.kind == "angle" && src.array == nil && src.width == value.Unsized && !src.dynamicWidth {
@@ -74,23 +82,34 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 		}
 	}
 
-	boolean := runtimeValue{kind: "bool", width: value.Unsized}
-	floating := runtimeValue{kind: "float", width: value.Unsized}
-	unknown := runtimeValue{width: value.Unsized}
+	boolean := runtimeValue{
+		kind:  "bool",
+		width: value.Unsized,
+	}
+
+	floating := runtimeValue{
+		kind:  "float",
+		width: value.Unsized,
+	}
+
+	unknown := runtimeValue{
+		width: value.Unsized,
+	}
+
 	switch op {
 	case "==", "!=":
-		// Bit vectors compare as unsigned integers. A negative signed
-		// operand cannot be promoted, regardless of the measured bits.
 		if a.isBitVector() && isStatic(right) {
 			if n, err := value.Integer(right); err == nil && n < 0 {
 				return runtimeValue{}, fmt.Errorf("unexpected uint and int64")
 			}
 		}
+
 		if b.isBitVector() && isStatic(left) {
 			if n, err := value.Integer(left); err == nil && n < 0 {
 				return runtimeValue{}, fmt.Errorf("unexpected int64 and uint")
 			}
 		}
+
 		return boolean, nil
 	case "&&", "||":
 		return boolean, nil
@@ -109,7 +128,6 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 			return runtimeValue{}, fmt.Errorf("unexpected shift operand: %s", a.kind)
 		}
 
-		// A sized count makes an otherwise unsized integer result explicit.
 		if a.canBeInteger() && a.kind != "" && !a.dynamicWidth && a.width == value.Unsized && b.width > 0 {
 			a.width = 64
 		}
@@ -118,12 +136,11 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 	}
 
 	if a.kind == "" || b.kind == "" {
-		// An integer power with an unknown exponent is still numeric.
-		// Reject operands incompatible with both integer and float results.
 		other := a
 		if a.kind == "" {
 			other = b
 		}
+
 		switch op {
 		case "&", "|", "^", "%":
 			if !other.canBeInteger() {
@@ -137,13 +154,16 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 			if other.kind == "bit" || other.kind == "bool" || op == "**" && other.kind == "angle" {
 				return runtimeValue{}, fmt.Errorf("unexpected %s operand for %s", other.kind, op)
 			}
+
 			if op == "<" || op == "<=" || op == ">" || op == ">=" {
 				return boolean, nil
 			}
+
 			if other.kind == "float" {
 				return floating, nil
 			}
 		}
+
 		return unknown, nil
 	}
 
@@ -153,18 +173,22 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 			if a.dynamicWidth {
 				return b, nil
 			}
+
 			if !b.dynamicWidth && a.width != b.width {
 				return runtimeValue{}, fmt.Errorf("angle width mismatch: %d and %d", a.width, b.width)
 			}
+
 			return a, nil
 		}
 
 		if a.isBitVector() && (a.width == 1 || a.dynamicWidth) && isScalarBit(right) {
 			b = runtimeValue{kind: "bit", width: 1}
 		}
+
 		if b.isBitVector() && (b.width == 1 || b.dynamicWidth) && isScalarBit(left) {
 			a = runtimeValue{kind: "bit", width: 1}
 		}
+
 		if a.isBitVector() != b.isBitVector() {
 			return runtimeValue{}, fmt.Errorf("cannot mix bit vector and scalar operands for %s", op)
 		}
@@ -184,6 +208,7 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 		if isScalarBit(left) && (isScalarBit(right) || b.kind == "bool") || isScalarBit(right) && a.kind == "bool" {
 			return runtimeValue{kind: "bit", width: value.Unsized}, nil
 		}
+
 		if a.kind == "bool" && b.kind == "bool" {
 			return boolean, nil
 		}
@@ -206,13 +231,12 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 		if a.kind == "angle" || b.kind == "angle" || a.kind == "bool" || b.kind == "bool" || a.kind == "bit" || b.kind == "bit" {
 			return runtimeValue{}, fmt.Errorf("invalid exponentiation operands %s and %s", a.kind, b.kind)
 		}
-		// A negative exponent can change an integer result to floating point.
+
 		if a.kind == "float" || b.kind == "float" {
 			return floating, nil
 		}
+
 		if !isStatic(right) && b.kind != "uint" {
-			// Only the integer branch can be cast to bits. Preserve its
-			// width even when the exponent sign is unknown.
 			unknown.width = integerResult(a, b).width
 			return unknown, nil
 		}
@@ -232,10 +256,12 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 		if op == "/" && a.canBeInteger() && b.kind == "angle" {
 			return runtimeValue{}, fmt.Errorf("cannot divide an integer by an angle")
 		}
+
 		if op == "/" && a.kind == "angle" && b.canBeInteger() {
 			if n, err := value.Integer(right); err == nil && n < 0 {
 				return runtimeValue{}, fmt.Errorf("negative angle divisor")
 			}
+
 			return a, nil
 		}
 
@@ -245,7 +271,11 @@ func runtimeBinary(op string, left, right any) (runtimeValue, error) {
 			}
 
 			if a.dynamicWidth || b.dynamicWidth {
-				return runtimeValue{kind: a.kind, width: value.Unsized, dynamicWidth: true}, nil
+				return runtimeValue{
+					kind:         a.kind,
+					width:        value.Unsized,
+					dynamicWidth: true,
+				}, nil
 			}
 
 			a.width = max(a.width, b.width)

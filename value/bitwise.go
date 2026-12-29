@@ -151,7 +151,6 @@ func (v *Value) bitshift(w *Value, left bool) (*Value, error) {
 	case []bool:
 		result := make([]bool, len(val))
 		if count < uint64(len(val)) {
-			// Bit strings are stored from the most significant bit to the least.
 			if left {
 				copy(result, val[int(count):])
 			} else {

@@ -720,6 +720,12 @@ func TestNewLayout_gateParameterCount(t *testing.T) {
 		circuit *ir.Circuit
 		want    string
 	}{
+		{name: "missingRotationAngle", circuit: &ir.Circuit{Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}}, Ops: []ir.Op{&ir.Gate{Name: "rx", Qubits: []ir.Qubit{0}}}}, want: "rx expects 1 parameters"},
+		{name: "extraTarget", circuit: &ir.Circuit{Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}}, Ops: []ir.Op{&ir.Gate{Name: "x", Qubits: []ir.Qubit{0, 1}}}}, want: "x expects 1 operands"},
+		{name: "missingUnitaryParameters", circuit: &ir.Circuit{Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}}, Ops: []ir.Op{&ir.Gate{Name: "cu", Qubits: []ir.Qubit{0, 1}}}}, want: "cu expects 4 parameters"},
+		{name: "missingPhase", circuit: &ir.Circuit{Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}}, Ops: []ir.Op{&ir.Gate{Name: "gphase"}}}, want: "gphase expects 1 parameters"},
+		{name: "extraControlledParameter", circuit: &ir.Circuit{Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}}, Ops: []ir.Op{&ir.Gate{Name: "x", Params: []float64{1}, Qubits: []ir.Qubit{0, 1}, Modifiers: []ir.Modifier{{Kind: ir.Ctrl, Count: 1}}}}}, want: "x expects 0 parameters"},
+		{name: "nestedRotation", circuit: &ir.Circuit{Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}}, Ops: []ir.Op{&ir.Gate{Name: "custom", Qubits: []ir.Qubit{0}, Body: []ir.Op{&ir.Gate{Name: "ry", Qubits: []ir.Qubit{0}}}}}}, want: "ry expects 1 parameters"},
 		{
 			name: "missingPrimitiveParameters",
 			circuit: &ir.Circuit{

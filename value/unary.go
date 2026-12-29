@@ -15,6 +15,7 @@ func Unary(op string, operand any) (any, error) {
 		}
 		return !b, nil
 	}
+
 	if bit, ok := operand.(Bit); ok {
 		if op == "~" {
 			return !bit, nil

@@ -19,8 +19,7 @@ import (
 )
 
 var (
-	ErrNotSupported = errors.New("not supported by circuit compiler")
-	// ErrIncludeNotAllowed identifies file includes rejected by WithFileIncludes(false).
+	ErrNotSupported      = errors.New("not supported by circuit compiler")
 	ErrIncludeNotAllowed = errors.New("include is not allowed")
 )
 

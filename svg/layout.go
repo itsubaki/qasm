@@ -70,8 +70,6 @@ func (l *Layout) gateLabel(g *ir.Gate) string {
 	display := l.display[g]
 	name := g.Name
 
-	// Reserve P and X for the expansion of controlled gphase. If both
-	// spellings are taken, identify the generated operation explicitly.
 	if display.phaseTarget && l.names[name] {
 		if lower := strings.ToLower(name); l.names[lower] {
 			name += " [gphase]"
@@ -81,6 +79,7 @@ func (l *Layout) gateLabel(g *ir.Gate) string {
 	} else if display.standardTarget && (l.names[name] || l.keepCase[name]) {
 		name = strings.ToLower(name)
 	}
+
 	switch name {
 	case "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx", "rx", "ry", "rz",
 		"p", "phase", "swap", "id", "u1", "u2", "u3":
@@ -132,7 +131,6 @@ func (l *Layer) Conflicts(cur ir.Op) bool {
 		}
 	}
 
-	// Measurements must be in a separate layer from non-measurements.
 	_, measurement := cur.(*ir.Measurement)
 	for _, op := range l.Ops {
 		if _, ok := op.(*ir.Measurement); ok != measurement {
@@ -180,7 +178,6 @@ func NewLayout(circuit *ir.Circuit) (*Layout, error) {
 				return nil, fmt.Errorf("gate %q has no target", op.Name)
 			}
 
-			// Each multi-wire gate needs its own vertical connector.
 			separated = len(op.Qubits) > 1
 		case *subroutine, *ir.Barrier:
 			separated = true

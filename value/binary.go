@@ -24,6 +24,7 @@ func Binary(operator string, left, right any) (any, error) {
 				left = []bool{bool(a)}
 			}
 		}
+
 		if b, ok := right.(Bit); ok {
 			if a, ok := left.([]bool); ok && len(a) == 1 {
 				right = []bool{bool(b)}
@@ -45,7 +46,7 @@ func Binary(operator string, left, right any) (any, error) {
 	if _, ok := r.(*angle.Angle); ok && operator == "/" && lw > 0 {
 		return nil, fmt.Errorf("cannot divide an integer by an angle")
 	}
-	// Keep angle arithmetic in the encoded domain, including comparisons.
+
 	if a, ok := l.(*angle.Angle); ok {
 		if b, ok := r.(*angle.Angle); ok {
 			width := max(a.Bits, b.Bits)
@@ -60,11 +61,13 @@ func Binary(operator string, left, right any) (any, error) {
 				if y == 0 {
 					return nil, fmt.Errorf("division by zero")
 				}
+
 				return CastOperand(x/y, "uint", int(width))
 			case "<", "<=", ">", ">=", "==", "!=":
 				return binary(operator, x, y)
 			}
 		}
+
 		if operator == "/" && rw > 0 {
 			divisor, unsigned := r.(uint)
 			if !unsigned {
@@ -72,11 +75,14 @@ func Binary(operator string, left, right any) (any, error) {
 				if n < 0 {
 					return nil, fmt.Errorf("negative angle divisor")
 				}
+
 				divisor = uint(n)
 			}
+
 			if divisor == 0 {
 				return nil, fmt.Errorf("division by zero")
 			}
+
 			return encodedAngle(a.Bits, a.K/divisor), nil
 		}
 	}
@@ -99,8 +105,6 @@ func Binary(operator string, left, right any) (any, error) {
 			return encodedAngle(phase.Bits, k.(uint)), nil
 		}
 	} else if lw > 0 && rw > 0 {
-		// A wider signed type represents every value of the unsigned
-		// operand. Otherwise convert both to the unsigned width.
 		if u, ok := l.(uint); ok {
 			if _, unsigned := r.(uint); !unsigned {
 				l, r = mixedIntegers(u, lw, r, rw)
@@ -214,8 +218,6 @@ func binary(operator string, left, right any) (any, error) {
 					return nil, fmt.Errorf("bit comparison requires equal widths")
 				}
 
-				// Registers store the most significant bit first. Compare
-				// directly so vectors wider than a machine word work too.
 				order := slices.CompareFunc(a, b, func(x, y bool) int {
 					if x == y {
 						return 0
@@ -244,7 +246,6 @@ func binary(operator string, left, right any) (any, error) {
 			return nil, err
 		}
 
-		// Equality can introduce an unsigned value from a bit vector.
 		if _, ok := left.(uint); ok {
 			right = promoteUnsigned(right)
 		}
@@ -348,6 +349,7 @@ func promoteUnsigned(v any) any {
 			return uint(n)
 		}
 	}
+
 	return v
 }
 

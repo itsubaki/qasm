@@ -241,17 +241,22 @@ func (r *resolver) checkSignature(fn *ir.FunctionDefinition) error {
 		if params[name] || name == fn.Name {
 			return false, true
 		}
+
 		return r.lookupConstant(name)
 	}
+
 	for _, p := range fn.Params {
 		if err := lookup.CheckWidth(p.Type, r.arraySize); err != nil {
 			return err
 		}
+
 		params[p.Name] = true
 	}
+
 	if fn.ReturnType != nil {
 		return lookup.CheckWidth(*fn.ReturnType, r.arraySize)
 	}
+
 	return nil
 }
 
@@ -260,12 +265,15 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 	if op.Constant && (!lookup.Expr(op.Value) || !lookup.Type(op.Type)) {
 		return fmt.Errorf("const %q requires a constant expression", op.Name)
 	}
+
 	if op.Type.Kind == "qubit" && !lookup.Expr(op.Type.Size) {
 		return fmt.Errorf("qubit size requires a constant expression")
 	}
+
 	if err := lookup.CheckWidth(op.Type, nil); err != nil {
 		return err
 	}
+
 	measure, measuring := op.Value.(*ir.MeasureExpr)
 	if measuring && op.Type.Kind == "array" && len(op.Type.Dimensions) == 1 &&
 		op.Type.Element.Kind == "bit" && op.Type.Element.Size == nil {
@@ -275,23 +283,31 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 		if err != nil {
 			return err
 		}
+
 		reg, err := r.quantum(measure.Operand)
 		if err != nil {
 			return err
 		}
+
 		delete(r.registers, op.Name)
-		r.values[op.Name] = &variable{value: a}
-		bits, err := r.measureTarget(&ir.Identifier{Name: op.Name})
+		r.values[op.Name] = &variable{
+			value: a,
+		}
+
+		bits, err := r.measureTarget(&ir.Identifier{
+			Name: op.Name,
+		})
 		if err != nil {
 			return err
 		}
+
 		return r.measureInto(reg, bits)
 	}
+
 	if measuring && op.Type.Kind != "bit" {
 		return fmt.Errorf("measurement target must be a bit register")
 	}
 
-	// Evaluate the size and initializer before shadowing an outer name.
 	typ := op.Type
 	size := int64(1)
 	if (typ.Kind == "qubit" || typ.Kind == "bit") && typ.Size != nil {
@@ -338,8 +354,12 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 	if typ.Kind != "qubit" && typ.Kind != "bit" {
 		delete(r.registers, op.Name)
 		if !op.Constant {
-			initial = &variable{value: initial, readOnly: op.Input}
+			initial = &variable{
+				value:    initial,
+				readOnly: op.Input,
+			}
 		}
+
 		r.values[op.Name] = initial
 		return nil
 	}
@@ -349,13 +369,18 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 		if op.Constant {
 			r.values[op.Name] = initial
 		} else {
-			// Measurements can change the value, but never the register shape.
 			width := value.Unsized
 			if typ.Size != nil {
 				width = int(size)
 			}
 
-			r.values[op.Name] = &variable{value: runtimeValue{kind: "bit", width: width}, readOnly: op.Input}
+			r.values[op.Name] = &variable{
+				value: runtimeValue{
+					kind:  "bit",
+					width: width,
+				},
+				readOnly: op.Input,
+			}
 		}
 	}
 
@@ -506,6 +531,7 @@ func (r *resolver) indices(expr ir.Expr, size int, unsigned bool) ([]int64, bool
 			i += int64(size)
 			indices[j] = i
 		}
+
 		if i < 0 || i >= int64(size) {
 			return nil, false, fmt.Errorf("register index %d out of range for size %d", i, size)
 		}
@@ -614,9 +640,10 @@ func isPhasePrimitive(def *ir.GateDefinition) bool {
 // Check the definition as well as the name: a user-defined gate may use
 // the same name without having the standard gate's control semantics.
 func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
-	plain := gateInfo{arity: len(def.Qubits)}
+	plain := gateInfo{
+		arity: len(def.Qubits),
+	}
 
-	// The standard swap alternates the direction of three CX calls.
 	if def.Name == "swap" && plain.arity == 2 && len(def.Params) == 0 && len(def.Body) == 3 {
 		for i, op := range def.Body {
 			call, ok := op.(*ir.GateCall)
@@ -632,7 +659,10 @@ func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
 			}
 		}
 
-		return gateInfo{arity: 2, swap: true}
+		return gateInfo{
+			arity: 2,
+			swap:  true,
+		}
 	}
 
 	info := standardGate(def.Name)
@@ -642,7 +672,6 @@ func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
 
 	body, params := def.Body, def.Params
 	if info.target == "CU" && len(body) == 2 {
-		// cu(a,b,d,g) applies a phase to the control before ctrl @ U(a,b,d).
 		if len(params) != 4 || r.keepCase["P"] {
 			return plain
 		}
@@ -699,6 +728,7 @@ func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
 		if len(def.Body) != 2 {
 			return plain
 		}
+
 		target = "U"
 	}
 
@@ -719,7 +749,6 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 		return fmt.Errorf("gate durations are unsupported in SVG")
 	}
 
-	// Evaluate arguments once before broadcasting, in executor order.
 	for _, param := range op.Params {
 		if _, err := r.numericArgument(param); err != nil {
 			return err
@@ -738,6 +767,7 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 			if !constant.Lookup(r.lookupConstant).Expr(modifier.Argument) {
 				return fmt.Errorf("control count requires a constant expression")
 			}
+
 			count, err := r.integer(modifier.Argument)
 			if err != nil {
 				return err
@@ -758,6 +788,7 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 			if runtimeOperand(power).kind == "bit" {
 				return fmt.Errorf("bit register is not a numeric argument")
 			}
+
 			mod.Power, err = value.Number(power)
 			if err != nil {
 				return err
@@ -796,6 +827,7 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 	if len(op.Params) != info.parameters {
 		return fmt.Errorf("%s expects %d parameters, got %d", op.Name, info.parameters, len(op.Params))
 	}
+
 	if len(operands) != info.arity+controlCount {
 		return fmt.Errorf("%s expects %d operands, got %d", op.Name, info.arity+controlCount, len(operands))
 	}
@@ -810,7 +842,11 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 	}
 
 	for i := range size {
-		gate := &ir.Gate{Name: name, Modifiers: modifiers}
+		gate := &ir.Gate{
+			Name:      name,
+			Modifiers: modifiers,
+		}
+
 		for _, operand := range operands {
 			var index int
 			if operand.array {
@@ -1034,8 +1070,6 @@ func (r *resolver) measureInto(reg, bits register) error {
 func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	function, ok := r.functions[expr.Name]
 	if !ok {
-		// Evaluate every argument even when an earlier result is unknown:
-		// subsequent arguments can contain quantum calls.
 		args := make([]any, len(expr.Args))
 		static := true
 		for i, arg := range expr.Args {
@@ -1043,6 +1077,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 			if err != nil {
 				return nil, err
 			}
+
 			args[i] = v
 			static = static && isStatic(v)
 		}
@@ -1069,6 +1104,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 		value any
 		ref   *arrayRef
 	}
+
 	args := make([]argument, len(expr.Args))
 	var refs []arrayRef
 	for i, arg := range expr.Args {
@@ -1081,18 +1117,19 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 			if err != nil {
 				return nil, fmt.Errorf("array parameter %q: %w", param.Name, err)
 			}
+
 			args[i].ref = &ref
 			if !param.Type.ReadOnly {
 				if ref.overlaps(refs) {
 					return nil, fmt.Errorf("overlapping mutable array argument %q", param.Name)
 				}
+
 				refs = append(refs, ref)
 			}
 		case "qubit":
 			args[i].value, err = r.quantum(arg)
 		default:
 			args[i].value, err = r.eval(arg)
-			// A later argument may mutate the source bit array.
 			args[i].value = readBits(args[i].value)
 		}
 		if err != nil {
@@ -1100,14 +1137,11 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 		}
 	}
 
-	// Signature dimensions can call the same function recursively.
 	if r.calls >= 256 {
 		return nil, fmt.Errorf("function recursion limit exceeded")
 	}
 	r.calls++
 
-	// Swap only the bindings. Nested calls in the signature must append
-	// operations to the same diagram, before the call itself.
 	values, registers := r.values, r.registers
 	defer func() {
 		r.calls--
@@ -1118,6 +1152,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 
 	var qubits []ir.Qubit
 	var params []ir.Expr
+
 	seen := make(map[ir.Qubit]bool)
 	for i, param := range function.Params {
 		if param.Type.Kind != "qubit" {
@@ -1146,7 +1181,11 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 
 			params = append(params, expr.Args[i])
 			delete(r.registers, param.Name)
-			r.values[param.Name] = &variable{value: v, readOnly: param.Type.ReadOnly}
+			r.values[param.Name] = &variable{
+				value:    v,
+				readOnly: param.Type.ReadOnly,
+			}
+
 			continue
 		}
 
@@ -1184,6 +1223,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		result = typ
 	} else if asValue {
 		return nil, fmt.Errorf("void function %q used as a value", expr.Name)
@@ -1195,7 +1235,10 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 		if src, ok := ref.base.value.(runtimeValue); ok && src.array != nil {
 			src.array.invalidate(ref.axes)
 		} else if bits, ok := ref.base.value.([]bool); ok {
-			ref.base.value = runtimeValue{kind: "bit", width: len(bits)}
+			ref.base.value = runtimeValue{
+				kind:  "bit",
+				width: len(bits),
+			}
 		}
 	}
 
@@ -1271,9 +1314,11 @@ func (dst runtimeValue) convert(number any) (any, error) {
 	if err := dst.validateWidth(); err != nil {
 		return nil, err
 	}
+
 	if dst.kind == "float" && src.kind == "bit" {
 		return nil, fmt.Errorf("cannot convert bit to float")
 	}
+
 	if dst.dynamicWidth {
 		return dst, nil
 	}
@@ -1286,18 +1331,23 @@ func (dst runtimeValue) convert(number any) (any, error) {
 	if dst.kind == "angle" && width == value.Unsized {
 		width = value.DefaultAngleWidth
 	}
+
 	if isScalarBit(number) {
 		if dst.isBitVector() && width != 1 {
 			return nil, fmt.Errorf("scalar bit to register requires width 1")
 		}
+
 		src.width = 1
 	}
+
 	if dst.kind == "bit" && src.kind == "" && src.width != value.Unsized && width != value.Unsized && src.width != width {
 		return nil, fmt.Errorf("integer to bit width mismatch: got=%d, want=%d", src.width, width)
 	}
+
 	if isScalarBit(dst) && src.canBeInteger() && src.width > 1 {
 		return nil, fmt.Errorf("integer to bit width mismatch: got=%d, want=1", src.width)
 	}
+
 	switch {
 	case dst.kind == "bit" && width == value.Unsized && src.kind == "angle":
 		return nil, fmt.Errorf("angle to bit requires an explicit width")
@@ -1308,7 +1358,6 @@ func (dst runtimeValue) convert(number any) (any, error) {
 	case dst.isBitVector() && src.kind == "bool" && width != 1:
 		return nil, fmt.Errorf("bool to bit requires width 1")
 	case src.width != value.Unsized && width != value.Unsized && src.width != width:
-		// Floating-point precision is independent of the source bit count.
 		if dst.kind == "bit" || src.kind == "bit" && dst.kind != "float" {
 			return nil, fmt.Errorf("%s to %s width mismatch: got=%d, want=%d", src.kind, dst.kind, src.width, width)
 		}
@@ -1333,8 +1382,11 @@ func (v runtimeValue) validateWidth() error {
 		return nil
 	}
 
-	_, err := value.Cast(nil, v.kind, v.width)
-	return err
+	if _, err := value.Cast(nil, v.kind, v.width); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 func (v runtimeValue) canBeInteger() bool {
@@ -1364,6 +1416,7 @@ func (r *resolver) numericArgument(expr ir.Expr) (any, error) {
 	if runtimeOperand(v).kind == "bit" {
 		return nil, fmt.Errorf("bit register is not a numeric argument")
 	}
+
 	if isStatic(v) {
 		if _, err := value.Number(v); err != nil {
 			return nil, err
@@ -1393,6 +1446,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 		if variable, mutable := v.(*variable); mutable {
 			return variable.value, nil
 		}
+
 		if !ok && len(r.registers[expr.Name].qubits) > 0 {
 			return nil, fmt.Errorf("expected a number, got qubit %q", expr.Name)
 		}
@@ -1404,13 +1458,16 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 		if err := constant.Lookup(r.lookupConstant).CheckWidth(expr.Type, nil); err != nil {
 			return nil, err
 		}
+
 		if expr.Type.Kind == "array" {
 			return r.arrayValue(expr.Type, expr.Value, false, true)
 		}
+
 		v, err := r.eval(expr.Value)
 		if err != nil {
 			return nil, err
 		}
+
 		return r.cast(v, expr.Type)
 	case *ir.UnaryExpr:
 		v, err := r.eval(expr.Value)
@@ -1467,13 +1524,13 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 				return nil, err
 			}
 
-			// Later initializers can invalidate the source array.
 			if src, ok := v.(runtimeValue); ok && src.array != nil {
 				row := *src.array
 				row.arrayWrites = &arrayWrites{writes: slices.Clone(src.array.writes)}
 				src.array = &row
 				v = src
 			}
+
 			items[i] = v
 		}
 
@@ -1490,6 +1547,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 		v, _, err := r.evalIndex(expr, nil)
 		return v, err
 	}
+
 	return nil, nil
 }
 
@@ -1504,51 +1562,69 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 	} else {
 		v, err = r.eval(expr.Value)
 	}
+
 	if err != nil {
 		return nil, false, err
 	}
+
 	src, dynamic := v.(runtimeValue)
 	if dynamic && src.array != nil {
 		if ref != nil && src.kind == "bit" && ref.source.array == nil {
 			ref.source = src
 		}
+
 		out, err := r.indexArray(src, expr.Indices, ref)
 		return out, false, err
 	}
+
 	if len(expr.Indices) != 1 {
 		return nil, false, fmt.Errorf("expected one register index")
 	}
+
 	src = runtimeOperand(v)
 	first := src.isWord()
 	if !first && !src.isBitVector() {
 		return nil, false, fmt.Errorf("cannot index %s", expressionText(expr.Value))
 	}
+
 	word = word || first
 	if src.dynamicWidth {
-		return runtimeValue{kind: "bit", width: value.Unsized, dynamicWidth: true}, word, r.evalAll(expr.Indices)
+		return runtimeValue{
+			kind:         "bit",
+			width:        value.Unsized,
+			dynamicWidth: true,
+		}, word, r.evalAll(expr.Indices)
 	}
+
 	indices, multiple, err := r.indices(expr.Indices[0], src.width, word)
 	if err != nil {
 		return nil, false, err
 	}
+
 	if ref != nil && !word {
 		if ref.bits != nil {
 			next := make([]int64, len(indices))
 			for i, n := range indices {
 				next[i] = ref.bits[n]
 			}
+
 			ref.bits = next
 		} else {
 			ref.bits = indices
 		}
 	}
+
 	multiple = multiple || first
 	if dynamic {
 		width := value.Unsized
 		if multiple {
 			width = len(indices)
 		}
-		return runtimeValue{kind: "bit", width: width}, word, nil
+
+		return runtimeValue{
+			kind:  "bit",
+			width: width,
+		}, word, nil
 	}
 	if first {
 		v, err = value.Cast(v, "bit", src.width)
@@ -1556,14 +1632,17 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 			return nil, false, err
 		}
 	}
+
 	bits := v.([]bool)
 	if !multiple {
 		return value.Bit(bits[indices[0]]), word, nil
 	}
+
 	result := make([]bool, len(indices))
 	for i, index := range indices {
 		result[i] = bits[index]
 	}
+
 	return result, word, nil
 }
 
@@ -1628,9 +1707,11 @@ func typeText(t ir.Type) string {
 	if t.Kind == "array" && t.Element != nil {
 		return "array[" + typeText(*t.Element) + "," + expressionList(t.Dimensions) + "]"
 	}
+
 	if t.Size != nil {
 		return t.Kind + "[" + expressionText(t.Size) + "]"
 	}
+
 	return t.Kind
 }
 

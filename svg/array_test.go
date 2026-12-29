@@ -17,6 +17,11 @@ func TestNewLayout_array(t *testing.T) {
 		call   string
 		qubits [][]ir.Qubit
 	}{
+		{name: "unmeasuredBit", decl: `qubit[2] q; array[bit[2],2] v={"01","10"};`, call: `v[0][0]=measure q[0]; x q[int(v[0][1])];`, qubits: [][]ir.Qubit{{0}, {1}}},
+		{name: "unmeasuredWordBit", decl: `qubit[2] q; array[uint[2],2] v={1,0};`, call: `v[0][0]=measure q[0]; x q[int(v[0][-1])];`, qubits: [][]ir.Qubit{{0}, {1}}},
+		{name: "unmodifiedBit", decl: `def f(mutable array[bit,1] a,qubit c){a[0]=true;} qubit[2] q; array[bit[2],2] v={"01","10"};`, call: `f(v[0][0:0],q[0]); x q[int(v[0][1])];`, qubits: [][]ir.Qubit{{0}, {1}}},
+		{name: "chainedBitSlice", decl: `qubit[2] q; array[bit[3],2] v={"010","101"};`, call: `v[0][2:-1:0][0]=measure q[0]; x q[int(v[0][0:1][1])];`, qubits: [][]ir.Qubit{{0}, {1}}},
+		{name: "unpackedUnmeasuredBit", decl: `qubit[2] q; array[bit[2],2] v={"01","10"};`, call: `v[0][0]=measure q[0]; array[bit,2,2] b=array[bit,2,2](v); x q[int(b[0,1])];`, qubits: [][]ir.Qubit{{0}, {1}}},
 		{
 			name:   "castWordSlice",
 			decl:   `qubit[2] q; array[uint[2],2] a={1,0};`,
@@ -410,6 +415,21 @@ func TestNewLayout_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "measuredBitInWord",
+			text: `qubit[2] q; array[uint[2],2] v={1,0}; v[0][0]=measure q[0]; x q[int(v[0][0])];`,
+			want: "static number",
+		},
+		{
+			name: "modifiedBitInSlice",
+			text: `def f(mutable array[bit,1] a,qubit c){a[0]=true;} qubit[2] q; array[bit[2],2] v={"01","10"}; f(v[0][0:0],q[0]); x q[int(v[0][0])];`,
+			want: "static number",
+		},
+		{
+			name: "twoBitWrites",
+			text: `qubit[2] q; array[bit[3],2] v; v[0][0]=measure q[0]; v[0][2]=measure q[1]; x q[int(v[0][0])];`,
+			want: "static number",
+		},
 		{
 			name: "bitRowMutatedByCastDimension",
 			text: `def f(mutable array[bit[2],2] a,qubit c)->int{a[0]="01";return 2;} qubit[2] q; array[bit[2],2] a; array[bit,2] b=array[bit,f(a,q[1])](a[0]); x q[int(b)];`,

@@ -144,7 +144,10 @@ func CastOperand(val any, kind string, width int) (any, error) {
 	case kind == "bit" && width == Unsized:
 		return Bit(v.(bool)), nil
 	case (kind == "int" || kind == "uint") && width != Unsized:
-		return sizedInteger{value: v, width: width}, nil
+		return sizedInteger{
+			value: v,
+			width: width,
+		}, nil
 	default:
 		return v, nil
 	}
@@ -182,6 +185,7 @@ func Unwrap(v any) any {
 	if bit, ok := v.(Bit); ok {
 		return bool(bit)
 	}
+
 	if n, ok := v.(sizedInteger); ok {
 		return n.value
 	}
@@ -202,9 +206,11 @@ func Cast(val any, kind string, width int) (any, error) {
 		if (kind == "int" || kind == "uint") && width != Unsized && width != 1 {
 			return nil, fmt.Errorf("bit to integer width mismatch: got=1, want=%d", width)
 		}
+
 		if kind == "float" {
 			return nil, fmt.Errorf("cannot convert bit to float")
 		}
+
 		if kind == "angle" {
 			val = []bool{bool(v)}
 		}
@@ -212,6 +218,7 @@ func Cast(val any, kind string, width int) (any, error) {
 		if kind == "bit" && width == Unsized && v.width != 1 {
 			return nil, fmt.Errorf("integer to bit width mismatch: got=%d, want=1", v.width)
 		}
+
 		if kind == "bit" && width != Unsized && v.width != width {
 			return nil, fmt.Errorf("integer to bit width mismatch: got=%d, want=%d", v.width, width)
 		}
@@ -291,6 +298,7 @@ func castBit(val any, width int) (any, error) {
 		if width != 1 {
 			return nil, fmt.Errorf("bool to bit requires width 1")
 		}
+
 		return []bool{b}, nil
 	}
 
@@ -342,8 +350,6 @@ func castAngle(val any, width int) (any, error) {
 			return nil, err
 		}
 
-		// Preserve all encoded bits, including those beyond float64's
-		// precision, through assignments and subroutine arguments.
 		return encodedAngle(uint(width), encoded), nil
 	}
 
@@ -352,10 +358,11 @@ func castAngle(val any, width int) (any, error) {
 		if bits == phase.Bits {
 			return phase, nil
 		}
+
 		if bits > phase.Bits {
 			return encodedAngle(bits, phase.K<<(bits-phase.Bits)), nil
 		}
-		// Round to nearest, breaking ties toward an even encoding.
+
 		shift := phase.Bits - bits
 		k := phase.K >> shift
 		rest := phase.K - (k << shift)
@@ -363,6 +370,7 @@ func castAngle(val any, width int) (any, error) {
 		if rest > half || rest == half && k&1 != 0 {
 			k++
 		}
+
 		return encodedAngle(bits, k), nil
 	}
 
