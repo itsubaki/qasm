@@ -2562,6 +2562,51 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "mutableInputArray",
+			text: `def f(mutable array[int,2] a){} input array[int,2] v; if(false){f(v);}`,
+			want: "readonly",
+		},
+		{
+			name: "mutableInputRegister",
+			text: `def f(mutable array[bit,2] a){} input bit[2] v; if(false){f(v[0:1]);}`,
+			want: "readonly",
+		},
+		{
+			name: "mutableAfterTermination",
+			text: `def stop()->int{end;} def f(int n,mutable array[int,2] a){} input array[int,2] v; f(stop(),v);`,
+			want: "readonly",
+		},
+		{
+			name: "mutableScalarName",
+			text: `def f(mutable array[int,2] a){} int v; if(false){f(v);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableScalarCell",
+			text: `def f(mutable array[int,2] a){} array[int,2] v; if(false){f(v[0]);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableSlicedCell",
+			text: `def f(mutable array[int,2] a){} array[int,2] v; if(false){f(v[0:1][0]);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableWordSlice",
+			text: `def f(mutable array[bit,2] a){} uint[2] v=1; if(false){f(v[0:1]);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableWordRowSlice",
+			text: `def f(mutable array[bit,2] a){} array[int[2],2] v; if(false){f(v[0][0:1]);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableScalarBit",
+			text: `def f(mutable array[bit,1] a){} bit[2] v; if(false){f(v[0]);}`,
+			want: "requires an array reference",
+		},
+		{
 			name: "mutableSkippedBranch",
 			text: `def f(mutable array[int,2] a){a[0]=1;} array[int,2] a; if(false){f(array[int,2](a));}`,
 			want: "requires an array reference",

@@ -100,6 +100,53 @@ func TestSession_Execute(t *testing.T) {
 	}
 }
 
+func TestSession_Execute_readonlyInputs(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup string
+		input any
+	}{
+		{
+			name:  "bitRegister",
+			setup: `def f(mutable array[bit,2] a){} input bit[2] a;`,
+			input: []bool{false, true},
+		},
+		{
+			name:  "integerArray",
+			setup: `def f(mutable array[int,2] a){} input array[int,2] a;`,
+			input: []any{int64(1), int64(2)},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var cp compiler.Session
+			session := executor.NewSession(executor.WithInputs(map[string]any{
+				"a": c.input,
+			}))
+
+			setup, err := cp.Compile(c.setup)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := session.Execute(setup); err != nil {
+				t.Fatalf("Execute(%q): %v", c.setup, err)
+			}
+
+			const text = `if(false){f(a);}`
+			fragment, err := cp.Compile(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := session.Execute(fragment); err == nil || !strings.Contains(err.Error(), "readonly") {
+				t.Errorf("Execute(%q) error = %v, want readonly error", text, err)
+			}
+		})
+	}
+}
+
 func TestSession_Execute_snapshot(t *testing.T) {
 	firstText := `include "stdgates.inc"; int n=1; qubit[2] q; h q[0];`
 	secondText := `cx q[0],q[1]; bit[2] b = measure q; n=2;`

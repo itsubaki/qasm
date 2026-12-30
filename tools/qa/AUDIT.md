@@ -227,6 +227,14 @@ A write through `f(array[int,2](a))` changed only a temporary copy. Both executi
 | B60 | An input could override the initializer of a compile-time constant. | `constantInputOverride` supplies 5 for a constant initialized to 1. |
 | B61 | An earlier argument could execute `end` before a mutable cast was rejected. | `TestExecute_staticErrors` checks skipped branches, uncalled functions, short circuits, cast dimensions, readonly forwarding and early termination. |
 
+### B62–B64 — Mutable array references in static checks (fixed)
+
+| ID | Failure | Regression coverage |
+|---|---|---|
+| B62 | Input arrays and bit registers lost their readonly status before execution and between session fragments. | `TestWithInputs_invalid`, `TestSession_Execute_readonlyInputs` and `TestExecute_staticErrors` cover skipped branches, slices and an earlier argument that executes `end`. |
+| B63 | A scalar variable or fully indexed cell passed the mutable reference check. | `mutableScalarName`, `mutableScalarCell`, `mutableScalarBit` and `mutableSlicedCell` exercise scalar selections. |
+| B64 | Slicing a numeric word produced a temporary register accepted as a mutable reference. | `mutableWordSlice` and `mutableWordRowSlice` check detached slices. `TestConformance` verifies writes through bit register slices, register elements and array rows. |
+
 ## Run history
 
 ### Initial iteration from de31a2b

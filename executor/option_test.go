@@ -302,6 +302,31 @@ func TestWithInputs_invalid(t *testing.T) {
 		want   string
 	}{
 		{
+			name: "readonlyInputAfterEndArgument",
+			text: `
+				def stop()->int { end; }
+				def f(int n, mutable array[int,2] a) { a[0]=n; }
+				input array[int,2] v;
+				f(stop(),v);
+			`,
+			inputs: map[string]any{
+				"v": []any{int64(1), int64(2)},
+			},
+			want: "readonly",
+		},
+		{
+			name: "readonlyInputSlice",
+			text: `
+				def f(mutable array[bit,2] a) { a[0]=1; }
+				input bit[2] v;
+				if(false){f(v[0:1]);}
+			`,
+			inputs: map[string]any{
+				"v": []bool{false, true},
+			},
+			want: "readonly",
+		},
+		{
 			name: "nilCell",
 			text: `input array[int,2] a;`,
 			inputs: map[string]any{

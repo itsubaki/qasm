@@ -81,6 +81,10 @@ func checkProgram(t *testing.T, src string, want uint) {
 }
 
 func TestConformance(t *testing.T) {
+	checkProgram(t, `def setFirst(mutable array[bit,2] a){a[0]=1;} bit[3] v="000"; setFirst(v[1:2]); uint answer=uint(v);`, 2)
+	checkProgram(t, `def setFirst(mutable array[bit,2] a){a[0]=1;} array[bit[2],1] v={"00"}; setFirst(v[0]); uint answer=uint(v[0]);`, 2)
+	checkProgram(t, `def setFirst(mutable array[int,2] a){a[0]=7;} array[int,2,2] v; setFirst(v[1]); uint answer=uint(v[1,0]);`, 7)
+
 	checkProgram(t, `def setFirst(mutable array[int,2] a){a[0]=7;} array[int,3] a={1,2,3}; setFirst(a[1:2]); uint answer=uint(a[1]);`, 7)
 	checkProgram(t, `def first(readonly array[int,2] a)->int{return a[0];} array[int,2] a={3,4}; uint answer=uint(first(array[int,2](a)));`, 3)
 
@@ -301,6 +305,51 @@ func TestExecute_staticErrors(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "mutableInputArray",
+			text: `def f(mutable array[int,2] a){} input array[int,2] v; if(false){f(v);}`,
+			want: "readonly",
+		},
+		{
+			name: "mutableInputRegister",
+			text: `def f(mutable array[bit,2] a){} input bit[2] v; if(false){f(v[0:1]);}`,
+			want: "readonly",
+		},
+		{
+			name: "mutableAfterTermination",
+			text: `def stop()->int{end;} def f(int n,mutable array[int,2] a){} input array[int,2] v; f(stop(),v);`,
+			want: "readonly",
+		},
+		{
+			name: "mutableScalarName",
+			text: `def f(mutable array[int,2] a){} int v; if(false){f(v);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableScalarCell",
+			text: `def f(mutable array[int,2] a){} array[int,2] v; if(false){f(v[0]);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableSlicedCell",
+			text: `def f(mutable array[int,2] a){} array[int,2] v; if(false){f(v[0:1][0]);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableWordSlice",
+			text: `def f(mutable array[bit,2] a){} uint[2] v=1; if(false){f(v[0:1]);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableWordRowSlice",
+			text: `def f(mutable array[bit,2] a){} array[int[2],2] v; if(false){f(v[0][0:1]);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableScalarBit",
+			text: `def f(mutable array[bit,1] a){} bit[2] v; if(false){f(v[0]);}`,
+			want: "requires an array reference",
+		},
 		{
 			name: "mutableInCastDimension",
 			text: `def f(mutable array[int,2] a)->int{return 2;} array[int,2] a; if(false){int n=array[int,f(array[int,2](a))](a)[0];}`,

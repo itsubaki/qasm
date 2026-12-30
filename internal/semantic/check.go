@@ -134,12 +134,28 @@ func (e checker) checkMutableArgs(call *ir.CallExpr) error {
 			return fmt.Errorf("array parameter %q %w", param.Name, err)
 		}
 
-		if arg, ok := e.Lookup(base.Name); ok && (arg.Constant || arg.Type.ReadOnly) {
+		arg, ok := e.Lookup(base.Name)
+		if !ok {
+			continue
+		}
+
+		if arg.Constant || arg.Type.ReadOnly {
 			return fmt.Errorf("cannot pass a readonly array to mutable parameter %q", param.Name)
+		}
+
+		if !e.arrayReference(call.Args[i]) {
+			return fmt.Errorf("array parameter %q requires an array reference", param.Name)
 		}
 	}
 
 	return nil
+}
+
+// A bit register shares its cells with an array view. Indexing a numeric
+// word instead produces a temporary copy, even when the result is a slice.
+func (e checker) arrayReference(expr ir.Expr) bool {
+	typ := e.declaredType(expr)
+	return typ.Kind == "" || typ.Kind == "array" || typ.Kind == "bit" && typ.Size != nil
 }
 
 // Check static constraints even in skipped branches and uncalled functions.
@@ -170,7 +186,9 @@ func (e checker) checkOp(op ir.Op) error {
 			return e.Declare(op)
 		}
 
-		e.Bind(op.Name, Symbol{Type: op.Type})
+		typ := op.Type
+		typ.ReadOnly = typ.ReadOnly || op.Input
+		e.Bind(op.Name, Symbol{Type: typ})
 	case *ir.Alias:
 		if err := e.checkExpressions(op.Value); err != nil {
 			return err
@@ -443,7 +461,10 @@ func (e checker) declaredType(expr ir.Expr) ir.Type {
 		var removed int64
 		for {
 			for _, idx := range x.Indices {
-				if _, ranged := idx.(*ir.RangeExpr); !ranged {
+				switch idx.(type) {
+				case *ir.RangeExpr, *ir.SetExpr:
+					continue
+				default:
 					removed++
 				}
 			}
@@ -458,6 +479,10 @@ func (e checker) declaredType(expr ir.Expr) ir.Type {
 
 		t := e.declaredType(x.Value)
 		if t.Kind != "array" {
+			if t.Kind == "bit" && removed == 0 {
+				return t
+			}
+
 			return ir.Type{Kind: "bit"}
 		}
 

@@ -23,6 +23,10 @@ func (s staticScope) Lookup(name string) (semantic.Symbol, bool) {
 		Constant: b.compileTime,
 	}
 
+	// Inputs remain readonly in later session fragments, even though
+	// their values are not compile-time constants.
+	sym.Type.ReadOnly = sym.Type.ReadOnly || b.constant
+
 	if d, ok := b.value.(*definition); ok {
 		sym.Function = d.function
 		sym.Gate = d.gate
