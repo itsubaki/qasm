@@ -28,10 +28,14 @@ type Scope interface {
 	Eval(ir.Expr) (any, error)
 }
 
-type checker struct{ Scope }
+type checker struct {
+	Scope
+	returnsValue bool
+}
 
 func (e checker) enclosed() checker {
-	return checker{e.Child()}
+	e.Scope = e.Child()
+	return e
 }
 
 func (e checker) lookupConstant(name string) (bool, bool) {
@@ -44,7 +48,7 @@ func (e checker) constantExpr(expr ir.Expr) bool {
 }
 
 func Check(scope Scope, ops []ir.Op) error {
-	return checker{scope.Child()}.checkBlock(ops)
+	return checker{Scope: scope.Child()}.checkBlock(ops)
 }
 
 func (e checker) size(x ir.Expr) (int, error) {
@@ -105,10 +109,27 @@ func (e checker) checkOp(op ir.Op) error {
 
 		e.Bind(op.Name, Symbol{Type: ir.Type{Kind: "qubit"}})
 	case *ir.Assignment:
+		if _, measuring := op.Value.(*ir.MeasureExpr); measuring {
+			switch op.Operator {
+			case "=", "&=", "|=", "^=":
+			default:
+				return fmt.Errorf("unsupported measurement assignment %s", op.Operator)
+			}
+		}
+
 		return e.checkCasts(op.Target, op.Value)
 	case *ir.ExpressionStatement:
 		return e.checkCasts(op.Expression)
 	case *ir.Return:
+		// A return expression may terminate execution before producing a value.
+		if !e.returnsValue && op.Value != nil {
+			return fmt.Errorf("void function returned a value")
+		}
+
+		if e.returnsValue && op.Value == nil {
+			return fmt.Errorf("missing return value")
+		}
+
 		return e.checkCasts(op.Value)
 	case *ir.Reset:
 		return e.checkCasts(op.Operand)
@@ -193,6 +214,8 @@ func (e checker) checkOp(op ir.Op) error {
 	case *ir.FunctionDefinition:
 		e.Bind(op.Name, Symbol{Function: op})
 		child := e.enclosed()
+		child.returnsValue = op.ReturnType != nil
+
 		for _, param := range op.Params {
 			if err := child.checkWidth(param.Type); err != nil {
 				return err
@@ -422,7 +445,7 @@ func (e checker) declaredType(expr ir.Expr) ir.Type {
 
 // The nil key denotes default. A matching case can itself have an empty body.
 func SwitchCases(scope Scope, op *ir.Switch) (map[any][]ir.Op, error) {
-	e := checker{scope}
+	e := checker{Scope: scope}
 	cases := make(map[any][]ir.Op)
 	hasLabel := false
 	for _, item := range op.Cases {

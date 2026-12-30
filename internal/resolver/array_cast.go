@@ -32,6 +32,13 @@ func (a *arrayValue) initialize(l limits, element runtimeValue, v any, explicit 
 			v = src
 		}
 
+		// Validate the effective element types even if no rows are present.
+		if explicit {
+			if err := value.CheckCast(src.typ, element.typ); err != nil {
+				return err
+			}
+		}
+
 		conversion := src.typ.BitConversion(element.typ)
 
 		// Copies resolve deferred rows. Truth conversions also need the

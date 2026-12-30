@@ -292,6 +292,24 @@ func TestSession_Execute_rollbackOnError(t *testing.T) {
 		want want
 	}{
 		{
+			name: "voidReturnWithEnd",
+			text: `def stop(qubit a)->int{x a; end;} def run(qubit a){return stop(a);} run(q);`,
+			want: want{
+				Variables: map[string]any{
+					"a": []any{int64(1), int64(2)},
+					"n": int64(1),
+				},
+				Clbits:     map[string][]bool{"b": {true, false}},
+				Amplitudes: []complex128{1, 0},
+				RecoveredVariables: map[string]any{
+					"a": []any{int64(2), int64(2)},
+					"n": int64(2),
+				},
+				RecoveredClbits:     map[string][]bool{"b": {false, false}},
+				RecoveredAmplitudes: []complex128{1, 0, 0, 0},
+			},
+		},
+		{
 			name: "voidCallWithEnd",
 			text: `def stop(qubit a){x a; end;} n = stop(q);`,
 			want: want{

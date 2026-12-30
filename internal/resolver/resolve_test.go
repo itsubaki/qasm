@@ -104,6 +104,11 @@ func TestResolve_invalidAssignment(t *testing.T) {
 		want     string
 	}{
 		{
+			name: "compoundMeasurementInvalidatesBit",
+			text: `qubit q; bit b=1; b^=measure q; if(b){reset q;}`,
+			want: "not statically known",
+		},
+		{
 			name:     "constantMeasurement",
 			constant: true,
 			text:     `bit b=0; qubit q; b=measure q;`,

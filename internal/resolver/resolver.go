@@ -227,10 +227,8 @@ func (r *resolver) operation(op ir.Op) error {
 		return nil
 	case *ir.Assignment:
 		if measure, ok := op.Value.(*ir.MeasureExpr); ok {
-			if op.Operator != "=" {
-				return fmt.Errorf("measurement requires plain assignment")
-			}
-
+			// Compound assignments use the same wires. Conservatively
+			// invalidate the selected bits after the measurement.
 			return r.measure(measure, op.Target)
 		}
 

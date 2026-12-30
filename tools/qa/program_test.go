@@ -231,6 +231,41 @@ func TestExecute_staticErrors(t *testing.T) {
 		want string
 	}{
 		{
+			name: "voidReturnWithEnd",
+			text: `def stop()->int{end;} def run(){if(true){return stop();}} run();`,
+			want: "void function returned a value",
+		},
+		{
+			name: "emptyReturnInTypedFunction",
+			text: `def f()->int{if(false){return;} return 1;}`,
+			want: "missing return value",
+		},
+		{
+			name: "emptyPackedIntegerWidth",
+			text: `array[bit,0,2] a; array[uint[3],0] b=array[uint[3],0](a);`,
+			want: "bit to integer width mismatch",
+		},
+		{
+			name: "emptyPackedRegisterWidth",
+			text: `array[bit,0,2] a; array[bit[3],0] b=array[bit[3],0](a);`,
+			want: "bit array size mismatch",
+		},
+		{
+			name: "emptyRegisterWidth",
+			text: `array[bit[2],0] a; array[bit[3],0] b=array[bit[3],0](a);`,
+			want: "bit array size mismatch",
+		},
+		{
+			name: "emptyUnpackedWidth",
+			text: `array[bit[2],0] a; array[bit,0,3] b=array[bit,0,3](a);`,
+			want: "array size mismatch",
+		},
+		{
+			name: "invalidMeasurementOperator",
+			text: `qubit q; bit b; b+=measure q;`,
+			want: "unsupported measurement assignment",
+		},
+		{
 			name: "voidCallWithEnd",
 			text: `def stop(){end;} int n=stop();`,
 			want: "void function",
@@ -1195,6 +1230,27 @@ func TestNewLayout_measurementOrder(t *testing.T) {
 		clbit ir.Clbit
 		want  []bool
 	}{
+		{
+			name:  "andMeasurement",
+			text:  `qubit[2] q; bit[2] b="11"; b[1]&=measure q[0];`,
+			qubit: 0,
+			clbit: 1,
+			want:  []bool{true, false},
+		},
+		{
+			name:  "orMeasurement",
+			text:  `qubit[2] q; bit[2] b="11"; b[1]|=measure q[0];`,
+			qubit: 0,
+			clbit: 1,
+			want:  []bool{true, true},
+		},
+		{
+			name:  "xorMeasurement",
+			text:  `qubit[2] q; bit[2] b="11"; b[1]^=measure q[0];`,
+			qubit: 0,
+			clbit: 1,
+			want:  []bool{true, true},
+		},
 		{
 			name: "bothIndices",
 			text: `include "stdgates.inc";

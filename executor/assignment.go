@@ -159,14 +159,6 @@ func (e *executor) assignmentTarget(expr ir.Expr, operator string, measuring boo
 		left = read(target.value)
 	}
 
-	if measuring {
-		switch operator {
-		case "=", "&=", "|=", "^=":
-		default:
-			return nil, fmt.Errorf("unsupported measurement assignment %s", operator)
-		}
-	}
-
 	return &assignmentTarget{
 		target:   target,
 		view:     dst,

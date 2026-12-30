@@ -203,6 +203,18 @@ The follow-up cases `singleSubscriptEvaluation` and `skippedCastEnd` guard evalu
 
 Two scope and alias rules are now explicit. Input and output declarations require global scope (`TestConformance`). A quantum alias cannot contain the same wire twice, including through an index set (`duplicateAliasIndices`). A standalone nop still permits repeated wires.
 
+### B53–B57 — Return expressions, array inputs and scope (fixed)
+
+| ID | Failure | Regression coverage |
+|---|---|---|
+| B53 | A void function could return an expression that reached `end` and committed state. | `voidReturnWithEnd` checks static rejection and session rollback. |
+| B54 | Empty arrays skipped width checks when packing or casting bit vectors. | `TestExecute_staticErrors` checks both consumers with empty rows and registers. |
+| B55 | A nil input cell or row silently initialized to zero. | `TestWithInputs_invalid` covers cells, nested cells and rows. |
+| B56 | Hand-built IR could declare global-only names inside a block. | `TestValidate_invalid` covers input, output, arrays, qubits, gates and functions. |
+| B57 | A function could access a resolved outer wire by number. | `functionCapturesResolvedQubit` checks that functions must use their parameters. |
+
+`TestNewLayout_measurementOrder` checks that bitwise compound measurements use the same source and destination wires as plain measurements. The executor checks the resulting bits. Static resolution conservatively invalidates the written bits.
+
 ## Run history
 
 ### Initial iteration from de31a2b

@@ -297,16 +297,48 @@ func TestWithMaxFractionalPowerQubits(t *testing.T) {
 func TestWithInputs_invalid(t *testing.T) {
 	cases := []struct {
 		name   string
+		text   string
 		inputs map[string]any
 		want   string
 	}{
 		{
+			name: "nilCell",
+			text: `input array[int,2] a;`,
+			inputs: map[string]any{
+				"a": []any{nil, int64(2)},
+			},
+			want: "nil array element",
+		},
+		{
+			name: "nilRow",
+			text: `input array[int,2,2] a;`,
+			inputs: map[string]any{
+				"a": []any{
+					nil,
+					[]any{int64(3), int64(4)},
+				},
+			},
+			want: "nil array element",
+		},
+		{
+			name: "nilNestedCell",
+			text: `input array[int,1,2] a;`,
+			inputs: map[string]any{
+				"a": []any{
+					[]any{int64(3), nil},
+				},
+			},
+			want: "nil array element",
+		},
+		{
 			name:   "missingAngle",
+			text:   `input angle[4] a;`,
 			inputs: map[string]any{},
 			want:   "missing input",
 		},
 		{
 			name: "nilValue",
+			text: `input angle[4] a;`,
 			inputs: map[string]any{
 				"a": nil,
 			},
@@ -314,6 +346,7 @@ func TestWithInputs_invalid(t *testing.T) {
 		},
 		{
 			name: "nilAngle",
+			text: `input angle[4] a;`,
 			inputs: map[string]any{
 				"a": (*angle.Angle)(nil),
 			},
@@ -322,10 +355,11 @@ func TestWithInputs_invalid(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		circuit, err := compiler.Compile(`input angle[4] a;`)
+		circuit, err := compiler.Compile(c.text)
 		if err != nil {
 			t.Fatalf("%s: compile: %v", c.name, err)
 		}
+
 		_, err = executor.Execute(circuit, executor.WithInputs(c.inputs))
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: Execute error=%v, want containing %q", c.name, err, c.want)

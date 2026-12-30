@@ -87,6 +87,13 @@ func (e *executor) convert(val any, typ ir.Type, explicit bool) (any, error) {
 		switch val := val.(type) {
 		case nil:
 		case []any:
+			// Only an omitted initializer may request zero-filled storage.
+			for i, item := range val {
+				if item == nil {
+					return nil, fmt.Errorf("nil array element at index %d", i)
+				}
+			}
+
 			values = val
 		case []bool:
 			if !isBitArray(typ) {
@@ -98,7 +105,7 @@ func (e *executor) convert(val any, typ ir.Type, explicit bool) (any, error) {
 			}
 		case *array:
 			if explicit {
-				if err := checkCastShape(typ, val.typ); err != nil {
+				if err := e.checkCastShape(typ, val.typ); err != nil {
 					return nil, err
 				}
 			} else if err := checkArrayType(typ, val.typ); err != nil {
@@ -184,32 +191,31 @@ func (e *executor) convert(val any, typ ir.Type, explicit bool) (any, error) {
 		return reg, nil
 	}
 
-	width := value.Unsized
-	if typ.Size != nil {
-		size, err := e.size(typ.Size)
-		if err != nil {
-			return nil, err
-		}
-
-		width = size
+	scalar, err := e.scalarType(typ)
+	if err != nil {
+		return nil, err
 	}
 
-	return value.CastOperand(val, typ.Kind, width)
+	return value.CastOperand(val, scalar.Kind, scalar.Width)
 }
 
 // Compare resolved dimensions before visiting any cells. A cast can pack
 // a row of scalar bits into one value or unpack a bit register into a row.
-func checkCastShape(dst, src ir.Type) error {
+func (e *executor) checkCastShape(dst, src ir.Type) error {
+	source, target := *src.Element, *dst.Element
 	from, to := src.Dimensions, dst.Dimensions
-	if src.Element.Kind == "bit" {
+
+	if source.Kind == "bit" {
 		switch {
-		case src.Element.Size == nil && len(from) == len(to)+1:
+		case source.Size == nil && len(from) == len(to)+1:
+			source.Size = from[len(to)]
 			from = from[:len(to)]
-		case src.Element.Size != nil && dst.Element.Kind == "bit" && dst.Element.Size == nil && len(to) == len(from)+1:
-			if !reflect.DeepEqual(src.Element.Size, to[len(from)]) {
+		case source.Size != nil && target.Kind == "bit" && target.Size == nil && len(to) == len(from)+1:
+			if !reflect.DeepEqual(source.Size, to[len(from)]) {
 				return fmt.Errorf("array size mismatch")
 			}
 
+			source.Size = nil
 			to = to[:len(from)]
 		}
 	}
@@ -222,7 +228,34 @@ func checkCastShape(dst, src ir.Type) error {
 		return fmt.Errorf("array size mismatch")
 	}
 
-	return nil
+	input, err := e.scalarType(source)
+	if err != nil {
+		return err
+	}
+
+	output, err := e.scalarType(target)
+	if err != nil {
+		return err
+	}
+
+	return value.CheckCast(input, output)
+}
+
+func (e *executor) scalarType(typ ir.Type) (value.Type, error) {
+	width := value.Unsized
+	if typ.Size != nil {
+		n, err := e.size(typ.Size)
+		if err != nil {
+			return value.Type{}, err
+		}
+
+		width = n
+	}
+
+	return value.Type{
+		Kind:  typ.Kind,
+		Width: width,
+	}, nil
 }
 
 func checkArrayType(dst, src ir.Type) error {

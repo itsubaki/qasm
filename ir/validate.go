@@ -194,6 +194,7 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool, flow flo
 }
 
 type flowContext struct {
+	local      bool
 	resolved   bool
 	inGate     bool
 	inFunction bool
@@ -245,6 +246,7 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowCo
 	}
 
 	body := func(ops []Op) {
+		flow.local = true
 		for _, op := range ops {
 			children = append(children, op)
 		}
@@ -351,6 +353,10 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowCo
 
 		expressions(node.Dimensions)
 	case *Declaration:
+		if flow.local && (node.Input || node.Output || node.Type.Kind == "qubit" || node.Type.Kind == "array") {
+			return fmt.Errorf("declaration %q requires global scope", node.Name)
+		}
+
 		if node.Name == "" || node.Input && node.Output || node.Constant && node.Value == nil {
 			return fmt.Errorf("invalid declaration %q", node.Name)
 		}
@@ -390,6 +396,10 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowCo
 			children = append(children, node.Duration)
 		}
 	case *GateDefinition:
+		if flow.local {
+			return fmt.Errorf("definition %q requires global scope", node.Name)
+		}
+
 		if node.Name == "" || len(node.Qubits) == 0 {
 			return fmt.Errorf("invalid gate definition %q", node.Name)
 		}
@@ -411,7 +421,14 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowCo
 		numQubits = len(node.Qubits)
 		body(node.Body)
 	case *FunctionDefinition:
+		if flow.local {
+			return fmt.Errorf("definition %q requires global scope", node.Name)
+		}
+
+		// Functions access wires through named parameters only.
+		numQubits, numClbits = 0, 0
 		flow = flowContext{inFunction: true}
+
 		if node.Name == "" {
 			return fmt.Errorf("function has no name")
 		}

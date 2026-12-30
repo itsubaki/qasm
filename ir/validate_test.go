@@ -221,6 +221,139 @@ func TestValidate_invalid(t *testing.T) {
 		want    string
 	}{
 		{
+			name: "blockLocalArray",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Block{
+						Body: []ir.Op{
+							&ir.Declaration{
+								Name: "a",
+								Type: ir.Type{
+									Kind: "array",
+									Element: &ir.Type{
+										Kind: "int",
+									},
+									Dimensions: []ir.Expr{
+										&ir.Literal{Value: int64(2)},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "requires global scope",
+		},
+		{
+			name: "blockLocalGate",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Block{
+						Body: []ir.Op{
+							&ir.GateDefinition{
+								Name:   "g",
+								Qubits: []string{"a"},
+							},
+						},
+					},
+				},
+			},
+			want: "requires global scope",
+		},
+		{
+			name: "breakInFunction",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{
+							&ir.Break{},
+						},
+					},
+				},
+			},
+			want: "break outside loop",
+		},
+		{
+			name: "functionCapturesResolvedQubit",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{Name: "q"},
+				},
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{
+							&ir.Gate{
+								Name:   "x",
+								Qubits: []ir.Qubit{0},
+							},
+						},
+					},
+				},
+			},
+			want: "qubit 0 out of range",
+		},
+		{
+			name: "localOutput",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{
+							&ir.Declaration{
+								Name:   "n",
+								Output: true,
+								Type: ir.Type{
+									Kind: "int",
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "requires global scope",
+		},
+		{
+			name: "localInput",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.If{
+						Condition: &ir.Literal{Value: false},
+						Then: []ir.Op{
+							&ir.Declaration{
+								Name:  "n",
+								Input: true,
+								Type: ir.Type{
+									Kind: "int",
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "requires global scope",
+		},
+		{
+			name: "functionLocalQubit",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{
+							&ir.Declaration{
+								Name: "q",
+								Type: ir.Type{
+									Kind: "qubit",
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "requires global scope",
+		},
+		{
 			name: "symbolicNopInResolvedGate",
 			circuit: &ir.Circuit{
 				Qubits: []ir.Wire{
@@ -355,7 +488,7 @@ func TestValidate_invalid(t *testing.T) {
 					},
 				},
 			},
-			want: "break outside loop",
+			want: "requires global scope",
 		},
 		{
 			name: "continueInCalledFunction",
