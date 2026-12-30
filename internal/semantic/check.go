@@ -396,7 +396,7 @@ func (e checker) checkOp(op ir.Op) error {
 }
 
 func (e checker) checkSubject(expr ir.Expr) error {
-	typ, err := e.subjectType(expr)
+	typ, err := e.expressionType(expr)
 	if err != nil {
 		return fmt.Errorf("switch requires an integer: %w", err)
 	}
@@ -408,32 +408,45 @@ func (e checker) checkSubject(expr ir.Expr) error {
 	return nil
 }
 
-// Preserve all result types through nested expressions. A result that can
-// still be integral is checked by SwitchKey when execution reaches it.
-func (e checker) subjectType(expr ir.Expr) (value.Type, error) {
+// Infer the result of an expression for both switch subjects and subscripts.
+// Preserve a possible integer result when the exponent is unknown.
+func (e checker) expressionType(expr ir.Expr) (value.Type, error) {
 	switch x := expr.(type) {
+	case *ir.Literal:
+		if x.Kind == "bitstring" {
+			bits, err := value.Literal(x.Kind, x.Value)
+			if err != nil {
+				return value.Type{}, err
+			}
+
+			kind, width := value.OperandType(bits)
+			return value.Type{
+				Kind:  kind,
+				Width: width,
+			}, nil
+		}
 	case *ir.CallExpr:
 		if _, defined := e.Lookup(x.Name); !defined && x.Name == "mod" && len(x.Args) == 2 {
-			return e.subjectType(&ir.BinaryExpr{
+			return e.expressionType(&ir.BinaryExpr{
 				Operator: "mod",
 				Left:     x.Args[0],
 				Right:    x.Args[1],
 			})
 		}
 	case *ir.UnaryExpr:
-		t, err := e.subjectType(x.Value)
+		t, err := e.expressionType(x.Value)
 		if err != nil || t.Kind == "" {
 			return t, err
 		}
 
 		return value.UnaryType(x.Operator, t)
 	case *ir.BinaryExpr:
-		left, err := e.subjectType(x.Left)
+		left, err := e.expressionType(x.Left)
 		if err != nil {
 			return value.Type{}, err
 		}
 
-		right, err := e.subjectType(x.Right)
+		right, err := e.expressionType(x.Right)
 		if err != nil {
 			return value.Type{}, err
 		}
@@ -519,6 +532,20 @@ func (e checker) indexedType(expr *ir.IndexExpr) (ir.Type, error) {
 		return ir.Type{}, err
 	}
 
+	// Operators and builtins can preserve the width of their operands.
+	// An unknown width is enough to distinguish a register from a scalar.
+	var sized bool
+	switch expr.Value.(type) {
+	case *ir.UnaryExpr, *ir.BinaryExpr, *ir.CallExpr:
+		result, err := e.expressionType(expr.Value)
+		if err != nil {
+			return ir.Type{}, err
+		}
+
+		typ.Kind = result.Kind
+		sized = result.DynamicWidth || result.Width != value.Unsized
+	}
+
 	rank := len(typ.Dimensions)
 	if typ.Kind == "array" && typ.Rank != nil {
 		if !e.constantExpr(typ.Rank) {
@@ -536,7 +563,7 @@ func (e checker) indexedType(expr *ir.IndexExpr) (ir.Type, error) {
 	var word bool
 	for _, sub := range slices.Backward(chain) {
 		if typ.Kind != "array" {
-			if typ.Kind == "bit" && typ.Size == nil {
+			if typ.Kind == "bit" && typ.Size == nil && !sized {
 				return ir.Type{}, fmt.Errorf("cannot index scalar bit")
 			}
 
@@ -548,23 +575,15 @@ func (e checker) indexedType(expr *ir.IndexExpr) (ir.Type, error) {
 			case "float", "bool", "complex", "duration", "stretch":
 				return ir.Type{}, fmt.Errorf("cannot index %s", exprtext.Text(sub.Value))
 			case "int", "uint", "angle":
-				if typ.Size == nil {
-					if typ.Kind != "angle" {
-						return ir.Type{}, fmt.Errorf("cannot index %s", exprtext.Text(sub.Value))
-					}
-
-					typ.Size = &ir.Literal{
-						Value: int64(value.DefaultAngleWidth),
-					}
+				if typ.Size == nil && !sized && typ.Kind != "angle" {
+					return ir.Type{}, fmt.Errorf("cannot index %s", exprtext.Text(sub.Value))
 				}
 
 				// The first selection on a word always creates a temporary
 				// register, even for one bit. Later selections use bit rules.
 				word = true
-				typ = ir.Type{
-					Kind: "bit",
-					Size: typ.Size,
-				}
+				sized = true
+				typ = ir.Type{Kind: "bit"}
 				continue
 			}
 
@@ -572,6 +591,7 @@ func (e checker) indexedType(expr *ir.IndexExpr) (ir.Type, error) {
 			case *ir.RangeExpr, *ir.SetExpr:
 				continue
 			default:
+				sized = false
 				typ = ir.Type{Kind: "bit"}
 			}
 

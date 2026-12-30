@@ -2562,6 +2562,31 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "indexFloatSum",
+			text: `float num=2.0; if(false){int n=int((num+num)[0]);}`,
+			want: "cannot index",
+		},
+		{
+			name: "indexUnaryBool",
+			text: `if(false){int n=int((!false)[0]);}`,
+			want: "cannot index",
+		},
+		{
+			name: "indexFloatingMod",
+			text: `float num=2.0; if(false){int n=int(mod(num,1)[0]);}`,
+			want: "cannot index",
+		},
+		{
+			name: "indexComparison",
+			text: `int num=1; if(false){int n=int((num==1)[0]);}`,
+			want: "cannot index",
+		},
+		{
+			name: "indexNestedFloat",
+			text: `def f(float num)->int{return int((-(num+1.0))[0]);}`,
+			want: "cannot index",
+		},
+		{
 			name: "wordThirdIndex",
 			text: `uint[2] v=3; if(false){int n=int(v[0][0][0]);}`,
 			want: "cannot index scalar bit",
@@ -4365,6 +4390,31 @@ func TestExecute_variables(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "maskedRegisterIndex",
+			text: `bit[2] b="11"; int n=int((b & "01")[1]);`,
+			want: "map[n:1]",
+		},
+		{
+			name: "unsignedModIndex",
+			text: `uint[2] v=3; int n=int(mod(v,uint[2](2))[1]);`,
+			want: "map[n:1 v:3]",
+		},
+		{
+			name: "signedModIndex",
+			text: `int[3] a=3; int[3] b=2; int n=int(mod(a,b)[2]);`,
+			want: "map[a:3 b:2 n:1]",
+		},
+		{
+			name: "bitwiseIndex",
+			text: `uint[2] v=3; int n=int((v & v)[0]);`,
+			want: "map[n:1 v:3]",
+		},
+		{
+			name: "unaryRegisterIndex",
+			text: `bit[2] b="01"; int n=int((~b)[0]);`,
+			want: "map[n:1]",
+		},
 		{
 			name: "readonlyBitView",
 			text: `def first(readonly array[bit,2] a)->int{return int(a[0]);} bit[2] b="01"; int n=first(b[{1,0}]);`,

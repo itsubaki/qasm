@@ -151,6 +151,31 @@ func TestResolve_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "indexFloatSum",
+			text: `float num=2.0; if(false){int n=int((num+num)[0]);}`,
+			want: "cannot index",
+		},
+		{
+			name: "indexUnaryBool",
+			text: `if(false){int n=int((!false)[0]);}`,
+			want: "cannot index",
+		},
+		{
+			name: "indexFloatingMod",
+			text: `float num=2.0; if(false){int n=int(mod(num,1)[0]);}`,
+			want: "cannot index",
+		},
+		{
+			name: "indexComparison",
+			text: `int num=1; if(false){int n=int((num==1)[0]);}`,
+			want: "cannot index",
+		},
+		{
+			name: "indexNestedFloat",
+			text: `def f(float num)->int{return int((-(num+1.0))[0]);}`,
+			want: "cannot index",
+		},
+		{
 			name: "wordThirdIndex",
 			text: `uint[2] v=3; if(false){int n=int(v[0][0][0]);}`,
 			want: "cannot index scalar bit",
