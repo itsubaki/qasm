@@ -45,6 +45,21 @@ func TestResolve(t *testing.T) {
 		want []string
 	}{
 		{
+			name: "maskedModBit",
+			text: `uint[4] v=5; uint[4] w=2; if((mod(v,w) & uint[4](3))[3]){x q;}`,
+			want: []string{"x"},
+		},
+		{
+			name: "nestedAngleShift",
+			text: `angle v=pi/2; if(((v/v)<<uint[3](1))[62]){x q;}`,
+			want: []string{"x"},
+		},
+		{
+			name: "slicedBitMask",
+			text: `bit[4] v="1010"; if(((~v) & "0101")[1:3][0]){x q;}`,
+			want: []string{"x"},
+		},
+		{
 			name: "intIntLeftShiftIndex",
 			text: `int a=4; int[4] b=1; if((a<<b)[60]){x q;}`,
 			want: []string{"x"},

@@ -3,11 +3,9 @@ package semantic
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/internal/eval"
-	"github.com/itsubaki/qasm/internal/exprtext"
 	"github.com/itsubaki/qasm/internal/gatecheck"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
@@ -68,7 +66,7 @@ func (e checker) size(x ir.Expr) (int, error) {
 }
 
 func (e checker) checkWidth(typ ir.Type) error {
-	if err := e.checkTypeCalls(typ); err != nil {
+	if err := e.checkTypeReferences(typ); err != nil {
 		return err
 	}
 
@@ -83,7 +81,7 @@ func (e checker) checkExpressions(exprs ...ir.Expr) error {
 	return constant.Lookup(e.lookupConstant).CheckCasts(e.size, exprs...)
 }
 
-func (e checker) checkTypeCalls(typ ir.Type) error {
+func (e checker) checkTypeReferences(typ ir.Type) error {
 	if err := e.checkReferences(typ.Size, typ.Rank); err != nil {
 		return err
 	}
@@ -93,7 +91,7 @@ func (e checker) checkTypeCalls(typ ir.Type) error {
 	}
 
 	if typ.Element != nil {
-		return e.checkTypeCalls(*typ.Element)
+		return e.checkTypeReferences(*typ.Element)
 	}
 
 	return nil
@@ -110,7 +108,7 @@ func (e checker) checkReferences(exprs ...ir.Expr) error {
 
 		switch x := expr.(type) {
 		case *ir.CastExpr:
-			err = e.checkTypeCalls(x.Type)
+			err = e.checkTypeReferences(x.Type)
 		case *ir.CallExpr:
 			err = e.checkArrayArgs(x)
 		case *ir.IndexExpr:
@@ -152,23 +150,17 @@ func (e checker) checkArrayArgs(call *ir.CallExpr) error {
 			}
 		}
 
-		typ, err := e.declaredType(arg)
+		typ, err := e.expressionType(arg)
 		if err != nil {
 			return fmt.Errorf("array parameter %q: %w", param.Name, err)
 		}
 
-		if !arrayReference(typ) {
+		if !typ.arrayReference() {
 			return fmt.Errorf("array parameter %q requires an array reference", param.Name)
 		}
 	}
 
 	return nil
-}
-
-// A bit register shares its cells with an array view. Indexing a numeric
-// word instead produces a temporary copy, even when the result is a slice.
-func arrayReference(typ ir.Type) bool {
-	return typ.Kind == "" || typ.Kind == "array" || typ.Kind == "bit" && typ.Size != nil
 }
 
 // Check static constraints even in skipped branches and uncalled functions.
@@ -406,236 +398,6 @@ func (e checker) checkSubject(expr ir.Expr) error {
 	}
 
 	return nil
-}
-
-// Infer the result of an expression for both switch subjects and subscripts.
-// Preserve a possible integer result when the exponent is unknown.
-func (e checker) expressionType(expr ir.Expr) (value.Type, error) {
-	switch x := expr.(type) {
-	case *ir.Literal:
-		if x.Kind == "bitstring" {
-			bits, err := value.Literal(x.Kind, x.Value)
-			if err != nil {
-				return value.Type{}, err
-			}
-
-			kind, width := value.OperandType(bits)
-			return value.Type{
-				Kind:  kind,
-				Width: width,
-			}, nil
-		}
-	case *ir.CallExpr:
-		if _, defined := e.Lookup(x.Name); !defined && x.Name == "mod" && len(x.Args) == 2 {
-			return e.expressionType(&ir.BinaryExpr{
-				Operator: "mod",
-				Left:     x.Args[0],
-				Right:    x.Args[1],
-			})
-		}
-	case *ir.UnaryExpr:
-		t, err := e.expressionType(x.Value)
-		if err != nil || t.Kind == "" {
-			return t, err
-		}
-
-		return value.UnaryType(x.Operator, t)
-	case *ir.BinaryExpr:
-		left, err := e.expressionType(x.Left)
-		if err != nil {
-			return value.Type{}, err
-		}
-
-		right, err := e.expressionType(x.Right)
-		if err != nil {
-			return value.Type{}, err
-		}
-
-		if left.Kind == "" || right.Kind == "" {
-			return value.Type{}, nil
-		}
-
-		rhs := value.Operand{Type: right}
-		if x.Operator == "**" && e.constantExpr(x.Right) {
-			rhs.Constant, _ = e.Eval(x.Right)
-		}
-
-		return value.BinaryType(x.Operator, value.Operand{Type: left}, rhs)
-	}
-
-	t, err := e.declaredType(expr)
-	if err != nil {
-		return value.Type{}, err
-	}
-
-	// An omitted angle width still contributes its default precision
-	// to an integer quotient.
-	if t.Kind == "angle" && t.Size == nil {
-		return value.Type{
-			Kind:  "angle",
-			Width: value.DefaultAngleWidth,
-		}, nil
-	}
-
-	return value.Type{
-		Kind:         t.Kind,
-		Width:        value.Unsized,
-		DynamicWidth: t.Size != nil,
-	}, nil
-}
-
-func (e checker) declaredType(expr ir.Expr) (ir.Type, error) {
-	switch x := expr.(type) {
-	case *ir.Literal:
-		if x.Kind != "" {
-			return ir.Type{Kind: x.Kind}, nil
-		}
-
-		kind, _ := value.OperandType(x.Value)
-		return ir.Type{Kind: kind}, nil
-	case *ir.Identifier:
-		if sym, ok := e.Lookup(x.Name); ok {
-			return sym.Type, nil
-		}
-	case *ir.CastExpr:
-		return x.Type, nil
-	case *ir.IndexExpr:
-		return e.indexedType(x)
-	case *ir.CallExpr:
-		if sym, ok := e.Lookup(x.Name); ok {
-			if sym.Function != nil {
-				if sym.Function.ReturnType == nil {
-					return ir.Type{Kind: "void"}, nil
-				}
-
-				return *sym.Function.ReturnType, nil
-			}
-		} else {
-			return ir.Type{Kind: "float"}, nil
-		}
-	case *ir.MeasureExpr:
-		return ir.Type{Kind: "bit"}, nil
-	case *ir.ArrayExpr, *ir.SetExpr:
-		return ir.Type{Kind: "array"}, nil
-	}
-
-	return ir.Type{}, nil
-}
-
-// Apply each bracket to the view left by the preceding bracket. Ranges
-// preserve axes, but each axis can be selected only once per bracket.
-func (e checker) indexedType(expr *ir.IndexExpr) (ir.Type, error) {
-	var chain []*ir.IndexExpr
-	for {
-		chain = append(chain, expr)
-		parent, ok := expr.Value.(*ir.IndexExpr)
-		if !ok {
-			break
-		}
-
-		expr = parent
-	}
-
-	typ, err := e.declaredType(expr.Value)
-	if err != nil {
-		return ir.Type{}, err
-	}
-
-	// Operators and builtins can preserve the width of their operands.
-	// An unknown width is enough to distinguish a register from a scalar.
-	var sized bool
-	switch expr.Value.(type) {
-	case *ir.UnaryExpr, *ir.BinaryExpr, *ir.CallExpr:
-		result, err := e.expressionType(expr.Value)
-		if err != nil {
-			return ir.Type{}, err
-		}
-
-		typ.Kind = result.Kind
-		sized = result.DynamicWidth || result.Width != value.Unsized
-	}
-
-	rank := len(typ.Dimensions)
-	if typ.Kind == "array" && typ.Rank != nil {
-		if !e.constantExpr(typ.Rank) {
-			return ir.Type{}, nil
-		}
-
-		n, err := e.size(typ.Rank)
-		if err != nil {
-			return ir.Type{}, nil
-		}
-
-		rank = n
-	}
-
-	var word bool
-	for _, sub := range slices.Backward(chain) {
-		if typ.Kind != "array" {
-			if typ.Kind == "bit" && typ.Size == nil && !sized {
-				return ir.Type{}, fmt.Errorf("cannot index scalar bit")
-			}
-
-			if len(sub.Indices) != 1 {
-				return ir.Type{}, fmt.Errorf("expected one register index, got %d", len(sub.Indices))
-			}
-
-			switch typ.Kind {
-			case "float", "bool", "complex", "duration", "stretch":
-				return ir.Type{}, fmt.Errorf("cannot index %s", exprtext.Text(sub.Value))
-			case "int", "uint", "angle":
-				if typ.Size == nil && !sized && typ.Kind != "angle" {
-					return ir.Type{}, fmt.Errorf("cannot index %s", exprtext.Text(sub.Value))
-				}
-
-				// The first selection on a word always creates a temporary
-				// register, even for one bit. Later selections use bit rules.
-				word = true
-				sized = true
-				typ = ir.Type{Kind: "bit"}
-				continue
-			}
-
-			switch sub.Indices[0].(type) {
-			case *ir.RangeExpr, *ir.SetExpr:
-				continue
-			default:
-				sized = false
-				typ = ir.Type{Kind: "bit"}
-			}
-
-			continue
-		}
-
-		if typ.Element == nil {
-			return ir.Type{}, nil
-		}
-
-		if len(sub.Indices) > rank {
-			return ir.Type{}, fmt.Errorf("too many array indices: got=%d, rank=%d", len(sub.Indices), rank)
-		}
-
-		for _, idx := range sub.Indices {
-			switch idx.(type) {
-			case *ir.SetExpr:
-				return ir.Type{}, fmt.Errorf("arrays do not support set indexing")
-			case *ir.RangeExpr:
-				continue
-			default:
-				rank--
-			}
-		}
-
-		if rank == 0 {
-			typ = *typ.Element
-		}
-	}
-
-	if word {
-		return ir.Type{Kind: "bit"}, nil
-	}
-
-	return typ, nil
 }
 
 // The nil key denotes default. A matching case can itself have an empty body.

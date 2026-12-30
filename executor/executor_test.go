@@ -2562,6 +2562,21 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "temporaryWordAfterTwoSlices",
+			text: `def f(mutable array[bit,2] a){} uint[4] v=3; if(false){f(v[0:3][1:2]);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "temporarySelectionInBitwiseExpression",
+			text: `uint[4] v=3; if(false){int n=int((v[0] & bit(1))[0]);}`,
+			want: "cannot index scalar bit",
+		},
+		{
+			name: "scalarAfterWordView",
+			text: `uint[4] v=3; if(false){int n=int((~v)[0][0:0][0][0]);}`,
+			want: "cannot index scalar bit",
+		},
+		{
 			name: "indexFloatSum",
 			text: `float num=2.0; if(false){int n=int((num+num)[0]);}`,
 			want: "cannot index",
@@ -4390,6 +4405,16 @@ func TestExecute_variables(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "maskedModBit",
+			text: `uint[4] v=5; uint[4] w=2; int n=int((mod(v,w) & uint[4](3))[3]);`,
+			want: "map[n:1 v:5 w:2]",
+		},
+		{
+			name: "slicedBitMask",
+			text: `bit[4] v="1010"; int n=int(((~v) & "0101")[1:3][0]);`,
+			want: "map[n:1]",
+		},
 		{
 			name: "intIntLeftShiftIndex",
 			text: `int a=4; int[4] b=1; int n=int((a<<b)[60]);`,

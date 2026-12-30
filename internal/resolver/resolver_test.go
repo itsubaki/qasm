@@ -151,6 +151,21 @@ func TestResolve_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "temporaryWordAfterTwoSlices",
+			text: `def f(mutable array[bit,2] a){} uint[4] v=3; if(false){f(v[0:3][1:2]);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "temporarySelectionInBitwiseExpression",
+			text: `uint[4] v=3; if(false){int n=int((v[0] & bit(1))[0]);}`,
+			want: "cannot index scalar bit",
+		},
+		{
+			name: "scalarAfterWordView",
+			text: `uint[4] v=3; if(false){int n=int((~v)[0][0:0][0][0]);}`,
+			want: "cannot index scalar bit",
+		},
+		{
 			name: "indexFloatSum",
 			text: `float num=2.0; if(false){int n=int((num+num)[0]);}`,
 			want: "cannot index",
