@@ -1,4 +1,4 @@
-package resolve
+package resolver
 
 import (
 	"fmt"
@@ -130,8 +130,8 @@ func (r *resolver) measureTarget(target ir.Expr) (measurementTarget, error) {
 		return measurementTarget{}, err
 	}
 
-	if src.isBitArray() && src.array.shape[0] > maxExpansion {
-		return measurementTarget{}, errExpansion
+	if src.isBitArray() && src.array.shape[0] > r.maxExpansion {
+		return measurementTarget{}, r.expansionError()
 	}
 
 	return measurementTarget{

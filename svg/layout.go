@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/itsubaki/qasm/internal/resolve"
+	"github.com/itsubaki/qasm/internal/resolver"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -16,7 +16,7 @@ type Layout struct {
 	numQubits    int
 	names        map[string]bool
 	keepCase     map[string]bool
-	display      map[*ir.Gate]resolve.GateDisplay
+	display      map[*ir.Gate]resolver.GateDisplay
 }
 
 func (l *Layout) wireIDs(op ir.Op) []int {
@@ -82,7 +82,7 @@ func (l *Layout) gateLabel(g *ir.Gate) string {
 		}
 	}
 
-	name = resolve.GateName(g, name)
+	name = resolver.GateName(g, name)
 	if params := display.Params; params != "" {
 		return name + "(" + params + ")"
 	}
@@ -139,8 +139,8 @@ func (l *Layer) Conflicts(cur ir.Op) bool {
 // Register sizes, indices, and control counts must be statically known.
 // Static branches and bounded for loops are expanded. Subroutine
 // calls are drawn as boxes without evaluating their bodies.
-func NewLayout(circuit *ir.Circuit) (*Layout, error) {
-	r, err := resolve.Resolve(circuit)
+func NewLayout(circuit *ir.Circuit, options ...Option) (*Layout, error) {
+	r, err := resolver.Resolve(circuit, options...)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,7 @@ func NewLayout(circuit *ir.Circuit) (*Layout, error) {
 			}
 
 			separated = len(op.Qubits) > 1
-		case *resolve.Subroutine, *ir.Barrier:
+		case *resolver.Subroutine, *ir.Barrier:
 			separated = true
 		case *ir.Measurement:
 			separated = len(op.Clbits) > 0

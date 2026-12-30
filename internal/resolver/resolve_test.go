@@ -1,4 +1,4 @@
-package resolve_test
+package resolver_test
 
 import (
 	"fmt"
@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/itsubaki/qasm/compiler"
-	"github.com/itsubaki/qasm/internal/resolve"
+	"github.com/itsubaki/qasm/internal/resolver"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -23,7 +23,7 @@ func ExampleResolve() {
 		panic(err)
 	}
 
-	result, err := resolve.Resolve(circuit)
+	result, err := resolver.Resolve(circuit)
 	if err != nil {
 		panic(err)
 	}
@@ -73,7 +73,7 @@ func TestResolve(t *testing.T) {
 				t.Fatalf("Compile(%q): %v", c.text, err)
 			}
 
-			result, err := resolve.Resolve(circuit)
+			result, err := resolver.Resolve(circuit)
 			if err != nil {
 				t.Fatalf("Resolve(%q): %v", c.text, err)
 			}
@@ -142,7 +142,7 @@ func TestResolve_invalidAssignment(t *testing.T) {
 				decl.Input = c.input
 			}
 
-			got, err := resolve.Resolve(circuit)
+			got, err := resolver.Resolve(circuit)
 			if got != nil {
 				t.Errorf("Resolve(%q) = %v, want nil", c.text, got)
 			}

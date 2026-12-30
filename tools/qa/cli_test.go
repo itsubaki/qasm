@@ -53,6 +53,17 @@ func TestCLI(t *testing.T) {
 	run("int x=;", 1, "-validate")
 	run(bell, 1, "-max-qubits", "1")
 
+	const loop = `qubit q; for int i in [1:3] { reset q; }`
+	if out := run(loop, 1, "-svg", "-svg-max-expansion", "2"); !strings.Contains(out, "expansion exceeds 2") {
+		t.Errorf("qasm -svg-max-expansion 2: got %q, want expansion limit error", out)
+	}
+
+	if out := run(loop, 0, "-svg", "-svg-max-expansion", "3"); strings.Count(out, "|0⟩") != 3 {
+		t.Errorf("qasm -svg-max-expansion 3: got %q, want three resets", out)
+	}
+
+	run(`qubit q; array[int,3] a={0,1,2}; for int i in a { reset q; break; }`, 0, "-svg", "-svg-max-expansion", "1")
+
 	states := run(bell, 0, "-f", "testdata/bell.qasm")
 	if states != run(bell, 0) || !strings.Contains(states, "[00]") || !strings.Contains(states, "[11]") || strings.Count(states, "0.5000") != 2 {
 		t.Fatalf("unexpected Bell output: %s", states)

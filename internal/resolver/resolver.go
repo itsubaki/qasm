@@ -1,4 +1,4 @@
-package resolve
+package resolver
 
 import (
 	"fmt"
@@ -45,25 +45,25 @@ type variable struct {
 }
 
 type resolver struct {
-	out        Result
-	registers  map[string]register
-	values     bindings
-	functions  map[string]functionInfo
-	gates      map[string]gateInfo
-	hardware   map[int64]ir.Qubit
-	calls      int
-	ended      bool
-	iterations int
+	out          Result
+	registers    map[string]register
+	values       bindings
+	functions    map[string]functionInfo
+	gates        map[string]gateInfo
+	hardware     map[int64]ir.Qubit
+	calls        int
+	ended        bool
+	iterations   int
+	maxExpansion int
 }
 
-func newResolver(circuit *ir.Circuit) *resolver {
+func newResolver() *resolver {
 	r := &resolver{
+		maxExpansion: DefaultMaxExpansion,
 		out: Result{
 			Names:    make(map[string]bool),
 			KeepCase: make(map[string]bool),
 			Display:  make(map[*ir.Gate]GateDisplay),
-			Qubits:   slices.Clone(circuit.Qubits),
-			Clbits:   slices.Clone(circuit.Clbits),
 		},
 		registers: make(map[string]register),
 		functions: make(map[string]functionInfo),
@@ -100,8 +100,8 @@ func (r *resolver) resolve(ops []ir.Op) error {
 			return fmt.Errorf("operation[%d]: %w", i, err)
 		}
 
-		if len(r.out.Ops)+len(r.out.Phases) > maxExpansion || len(r.out.Qubits)+len(r.out.Clbits) > maxExpansion {
-			return errExpansion
+		if len(r.out.Ops)+len(r.out.Phases) > r.maxExpansion || len(r.out.Qubits)+len(r.out.Clbits) > r.maxExpansion {
+			return r.expansionError()
 		}
 	}
 
@@ -319,8 +319,8 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 			return fmt.Errorf("invalid register size %d", n)
 		}
 
-		if n > int64(maxExpansion-len(r.out.Qubits)-len(r.out.Clbits)) {
-			return errExpansion
+		if n > int64(r.maxExpansion-len(r.out.Qubits)-len(r.out.Clbits)) {
+			return r.expansionError()
 		}
 
 		size = n

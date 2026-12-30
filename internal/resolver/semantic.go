@@ -1,4 +1,4 @@
-package resolve
+package resolver
 
 import (
 	"maps"

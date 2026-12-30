@@ -1,4 +1,4 @@
-package resolve
+package resolver
 
 import (
 	"errors"
@@ -11,12 +11,9 @@ import (
 	"github.com/itsubaki/qasm/ir"
 )
 
-const maxExpansion = 10000
-
 var (
-	errExpansion = fmt.Errorf("static circuit expansion exceeds %d items", maxExpansion)
-	errBreak     = errors.New("break outside loop")
-	errContinue  = errors.New("continue outside loop")
+	errBreak    = errors.New("break outside loop")
+	errContinue = errors.New("continue outside loop")
 )
 
 // Clone the name tables, sharing outer variable cells and the output stream.
@@ -86,8 +83,8 @@ func (r *resolver) forLoop(op *ir.For) error {
 	}
 
 	run := func(v any) (bool, error) {
-		if r.iterations >= maxExpansion {
-			return false, errExpansion
+		if r.iterations >= r.maxExpansion {
+			return false, r.expansionError()
 		}
 
 		r.iterations++
@@ -173,8 +170,10 @@ func (r *resolver) loopItems(expr ir.Expr) ([]any, error) {
 	case runtimeValue:
 		if src.array != nil && len(src.array.shape) == 1 && src.array.shape[0] >= 0 {
 			n := src.array.shape[0]
-			if n > maxExpansion {
-				return nil, errExpansion
+			// Keep one extra item so run reports the limit only when the
+			// loop reaches it. A break or end may stop iteration sooner.
+			if remaining := r.maxExpansion - r.iterations; n > remaining {
+				n = remaining + 1
 			}
 
 			items := make([]any, n)

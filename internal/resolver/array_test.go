@@ -1,4 +1,4 @@
-package resolve_test
+package resolver_test
 
 import (
 	"slices"
@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/itsubaki/qasm/compiler"
-	"github.com/itsubaki/qasm/internal/resolve"
+	"github.com/itsubaki/qasm/internal/resolver"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -514,7 +514,7 @@ func TestResolve_array(t *testing.T) {
 			continue
 		}
 
-		result, err := resolve.Resolve(circuit)
+		result, err := resolver.Resolve(circuit)
 		if err != nil {
 			t.Errorf("%s: Resolve(%q): %v", c.name, text, err)
 			continue
@@ -1028,7 +1028,7 @@ func TestResolve_invalidArray(t *testing.T) {
 			continue
 		}
 
-		if _, err := resolve.Resolve(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := resolver.Resolve(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: Resolve(%q): error=%v, want containing %q", c.name, c.text, err, c.want)
 		}
 	}

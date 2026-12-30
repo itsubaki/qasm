@@ -1,4 +1,4 @@
-package resolve
+package resolver
 
 import (
 	"fmt"
@@ -276,8 +276,8 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 		})
 	}
 
-	if broadcast.Size() > maxExpansion-len(r.out.Ops)-len(r.out.Phases) {
-		return errExpansion
+	if broadcast.Size() > r.maxExpansion-len(r.out.Ops)-len(r.out.Phases) {
+		return r.expansionError()
 	}
 
 	for i := range broadcast.Size() {

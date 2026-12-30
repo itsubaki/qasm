@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/itsubaki/qasm/internal/resolve"
+	"github.com/itsubaki/qasm/internal/resolver"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -126,7 +126,7 @@ func Render(layout *Layout, config Config) (string, error) {
 
 				qubits = targets
 				label = layout.gateLabel(op)
-			case *resolve.Subroutine:
+			case *resolver.Subroutine:
 				label = op.Name
 				qubits = op.Qubits
 			default:
@@ -239,7 +239,7 @@ func Render(layout *Layout, config Config) (string, error) {
 
 					operationBox(&b, config, x, y, opWidth, padding, index, layout.gateLabel(o))
 				}
-			case *resolve.Subroutine:
+			case *resolver.Subroutine:
 				// operation box
 				minY, maxY := o.Qubits[0], o.Qubits[0]
 				for _, t := range o.Qubits {

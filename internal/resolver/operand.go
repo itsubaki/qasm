@@ -1,4 +1,4 @@
-package resolve
+package resolver
 
 import "github.com/itsubaki/qasm/internal/value"
 

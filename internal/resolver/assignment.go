@@ -1,4 +1,4 @@
-package resolve
+package resolver
 
 import (
 	"fmt"
@@ -30,7 +30,7 @@ func (r *resolver) assign(op *ir.Assignment) error {
 		}
 
 		return rhs, nil
-	}, store)
+	}, r.store)
 }
 
 func (r *resolver) writable(name string) (*variable, error) {
@@ -142,7 +142,7 @@ func (dst destination) current() any {
 	return dst.binding.load()
 }
 
-func store(dst destination, rhs any) error {
+func (r *resolver) store(dst destination, rhs any) error {
 	v := dst.binding
 	if a := dst.typ.array; a != nil {
 		out := &arrayValue{
@@ -191,8 +191,8 @@ func store(dst destination, rhs any) error {
 		if a.items == nil || len(a.writes) > 0 || a.view != nil {
 			size := 1
 			for _, n := range a.shape {
-				if n <= 0 || n > maxExpansion/size {
-					return errExpansion
+				if n <= 0 || n > r.maxExpansion/size {
+					return r.expansionError()
 				}
 
 				size *= n

@@ -1,8 +1,10 @@
-// Package resolve expands structured circuits into a static sequence of
+// Package resolver expands structured circuits into a static sequence of
 // operations with concrete wire IDs. It never samples a measurement.
-package resolve
+package resolver
 
 import (
+	"slices"
+
 	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/ir"
 )
@@ -36,16 +38,23 @@ func (s *Subroutine) QubitIDs() []ir.Qubit {
 }
 
 // Resolve validates the input and expands the statically determined path.
-func Resolve(circuit *ir.Circuit) (*Result, error) {
+func Resolve(circuit *ir.Circuit, options ...Option) (*Result, error) {
 	if err := ir.Validate(circuit); err != nil {
 		return nil, err
 	}
 
-	if len(circuit.Qubits)+len(circuit.Clbits) > maxExpansion {
-		return nil, errExpansion
+	r := newResolver()
+	for _, option := range options {
+		option(r)
 	}
 
-	r := newResolver(circuit)
+	if len(circuit.Qubits)+len(circuit.Clbits) > r.maxExpansion {
+		return nil, r.expansionError()
+	}
+
+	r.out.Qubits = slices.Clone(circuit.Qubits)
+	r.out.Clbits = slices.Clone(circuit.Clbits)
+
 	scope := staticScope{
 		resolver: r,
 		symbols:  make(map[string]semantic.Symbol),
