@@ -155,6 +155,27 @@ func TestExecute_gates(t *testing.T) {
 			},
 		},
 		{
+			name: "cu with zero gamma cancels controlled U",
+			text: `
+				qubit[2] q;
+				h q[0];
+				cu(pi,0,0,0) q[0],q[1];
+				inv @ ctrl @ U(pi,0,0) q[0],q[1];
+				h q[0];
+			`,
+			want: []complex128{1, 0, 0, 0},
+		},
+		{
+			name: "pure function in gate parameter",
+			text: `
+				def twice(float a) -> float { return 2*a; }
+				gate g(a) b { rx(twice(a)) b; }
+				qubit q;
+				g(pi/2) q;
+			`,
+			want: []complex128{0, -1i},
+		},
+		{
 			name: "composite inverse",
 			text: `gate g(a) q { h q; p(a) q; } qubit q; g(pi/3) q; inv @ g(pi/3) q;`,
 			want: []complex128{

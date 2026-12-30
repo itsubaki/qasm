@@ -5,15 +5,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/itsubaki/qasm/internal/resolver"
 	"github.com/itsubaki/qasm/ir"
 )
-
-type gateDisplay struct {
-	standardTarget bool
-	phaseTarget    bool
-	params         string
-	swap           bool
-}
 
 type Layout struct {
 	Wires        []ir.Wire `json:"wires"`
@@ -22,7 +16,7 @@ type Layout struct {
 	numQubits    int
 	names        map[string]bool
 	keepCase     map[string]bool
-	display      map[*ir.Gate]gateDisplay
+	display      map[*ir.Gate]resolver.GateDisplay
 }
 
 func (l *Layout) wireIDs(op ir.Op) []int {
@@ -70,32 +64,35 @@ func (l *Layout) gateLabel(g *ir.Gate) string {
 	display := l.display[g]
 	name := g.Name
 
-	// Reserve P and X for the expansion of controlled gphase. If both
-	// spellings are taken, identify the generated operation explicitly.
-	if display.phaseTarget && l.names[name] {
+	if display.PhaseTarget && l.names[name] {
 		if lower := strings.ToLower(name); l.names[lower] {
 			name += " [gphase]"
 		} else {
 			name = lower
 		}
-	} else if display.standardTarget && (l.names[name] || l.keepCase[name]) {
+	} else if display.StandardTarget && (l.names[name] || l.keepCase[name]) {
 		name = strings.ToLower(name)
 	}
+
 	switch name {
-	case "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx", "rx", "ry", "rz",
-		"p", "phase", "swap", "id", "u1", "u2", "u3":
+	case "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx", "rx", "ry", "rz", "p", "phase", "swap", "id", "u1", "u2", "u3":
 		if upper := strings.ToUpper(name); !l.names[upper] && !l.keepCase[upper] {
 			name = upper
 		}
 	}
 
-	name = gateName(g, name)
-	if params := display.params; params != "" {
+	name = modifiedName(g, name)
+	if len(display.Params) > 0 {
+		params := display.Values.List(display.Params)
 		return name + "(" + params + ")"
 	}
 
+	return name + numericParams(g)
+}
+
+func numericParams(g *ir.Gate) string {
 	if len(g.Params) == 0 {
-		return name
+		return ""
 	}
 
 	params := make([]string, len(g.Params))
@@ -103,7 +100,7 @@ func (l *Layout) gateLabel(g *ir.Gate) string {
 		params[i] = fmt.Sprint(v)
 	}
 
-	return name + "(" + strings.Join(params, ",") + ")"
+	return "(" + strings.Join(params, ",") + ")"
 }
 
 type Layer struct {
@@ -132,7 +129,6 @@ func (l *Layer) Conflicts(cur ir.Op) bool {
 		}
 	}
 
-	// Measurements must be in a separate layer from non-measurements.
 	_, measurement := cur.(*ir.Measurement)
 	for _, op := range l.Ops {
 		if _, ok := op.(*ir.Measurement); ok != measurement {
@@ -145,29 +141,29 @@ func (l *Layer) Conflicts(cur ir.Op) bool {
 
 // NewLayout allocates wires and layers a structured or resolved circuit IR.
 // Register sizes, indices, and control counts must be statically known.
-// Classical updates and runtime control flow are unsupported. Subroutine
+// Static branches and bounded for loops are expanded. Subroutine
 // calls are drawn as boxes without evaluating their bodies.
-func NewLayout(circuit *ir.Circuit) (*Layout, error) {
-	if err := ir.Validate(circuit); err != nil {
-		return nil, err
-	}
-
-	r := newResolver(circuit)
-	if err := r.resolve(circuit.Ops); err != nil {
+func NewLayout(circuit *ir.Circuit, options ...Option) (*Layout, error) {
+	r, err := resolver.Resolve(circuit, options...)
+	if err != nil {
 		return nil, err
 	}
 
 	layout := &Layout{
-		Wires:        slices.Concat(r.qubits, r.clbits),
-		Layers:       []Layer{},
-		GlobalPhases: r.phases,
-		numQubits:    len(r.qubits),
-		display:      r.display,
-		names:        r.names,
-		keepCase:     r.keepCase,
+		Wires:  slices.Concat(r.Qubits, r.Clbits),
+		Layers: []Layer{},
+
+		numQubits: len(r.Qubits),
+		display:   r.Display,
+		names:     r.Names,
+		keepCase:  r.KeepCase,
 	}
 
-	for _, cur := range r.ops {
+	for _, phase := range r.Phases {
+		layout.GlobalPhases = append(layout.GlobalPhases, phaseLabel(phase))
+	}
+
+	for _, cur := range r.Ops {
 		var separated bool
 		switch op := cur.(type) {
 		case *ir.Gate:
@@ -180,9 +176,14 @@ func NewLayout(circuit *ir.Circuit) (*Layout, error) {
 				return nil, fmt.Errorf("gate %q has no target", op.Name)
 			}
 
-			// Each multi-wire gate needs its own vertical connector.
 			separated = len(op.Qubits) > 1
-		case *subroutine, *ir.Barrier:
+		case *resolver.Subroutine:
+			cur = &resolver.Subroutine{
+				Name:   subroutineLabel(op),
+				Qubits: op.Qubits,
+			}
+			separated = true
+		case *ir.Barrier:
 			separated = true
 		case *ir.Measurement:
 			separated = len(op.Clbits) > 0
@@ -203,15 +204,4 @@ func NewLayout(circuit *ir.Circuit) (*Layout, error) {
 	}
 
 	return layout, nil
-}
-
-// subroutine is a display box for a structured function call. It does not
-// execute or inline the function body.
-type subroutine struct {
-	Name   string
-	Qubits []ir.Qubit
-}
-
-func (s *subroutine) QubitIDs() []ir.Qubit {
-	return s.Qubits
 }

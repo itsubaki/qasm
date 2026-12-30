@@ -9,6 +9,7 @@ import (
 	"github.com/itsubaki/q"
 	"github.com/itsubaki/q/math/matrix"
 	"github.com/itsubaki/q/quantum/gate"
+	"github.com/itsubaki/qasm/internal/gatecheck"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -108,43 +109,39 @@ func (u *unitary) remap(indices map[q.Qubit]q.Qubit) *unitary {
 }
 
 func primitive(name string, params []float64, targets []q.Qubit) (*unitary, error) {
-	var m *matrix.Matrix
-	var numParams, numTargets int
-	switch name {
-	case "gphase":
-		numParams = 1
-	case "U":
-		numParams, numTargets = 3, 1
-	case "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx", "id", "i":
-		numTargets = 1
-	case "p", "phase", "rx", "ry", "rz", "u1":
-		numParams, numTargets = 1, 1
-	case "u2":
-		numParams, numTargets = 2, 1
-	case "u3":
-		numParams, numTargets = 3, 1
-	case "cx", "CX", "cy", "cz", "ch", "swap":
-		numTargets = 2
-	case "cp", "cphase", "crx", "cry", "crz":
-		numParams, numTargets = 1, 2
-	case "cu":
-		numParams, numTargets = 4, 2
-	case "ccx", "cswap":
-		numTargets = 3
-	default:
-		return nil, fmt.Errorf("unknown primitive gate %q", name)
+	sig, err := primitiveSignature(name, params, len(targets))
+	if err != nil {
+		return nil, err
 	}
 
-	if len(params) != numParams || len(targets) != numTargets {
-		return nil, fmt.Errorf("%s: got %d parameters and %d qubits, want %d and %d", name, len(params), len(targets), numParams, numTargets)
+	return buildPrimitive(sig, name, params, targets)
+}
+
+func primitiveSignature(name string, params []float64, targets int) (ir.Signature, error) {
+	sig, ok := ir.Primitive(name)
+	if !ok {
+		return ir.Signature{}, fmt.Errorf("unknown primitive gate %q", name)
+	}
+
+	if err := gatecheck.Parameters(name, len(params), sig.Parameters); err != nil {
+		return ir.Signature{}, err
+	}
+
+	if err := gatecheck.Operands(name, targets, sig.Targets, 0); err != nil {
+		return ir.Signature{}, err
 	}
 
 	for _, param := range params {
 		if math.IsNaN(param) || math.IsInf(param, 0) {
-			return nil, fmt.Errorf("%s: non-finite parameter", name)
+			return ir.Signature{}, fmt.Errorf("%s: non-finite parameter", name)
 		}
 	}
 
+	return sig, nil
+}
+
+func buildPrimitive(sig ir.Signature, name string, params []float64, targets []q.Qubit) (*unitary, error) {
+	var m *matrix.Matrix
 	if name == "swap" {
 		m = gate.Swap(2, 0, 1)
 	} else if name == "cu" {
@@ -153,7 +150,7 @@ func primitive(name string, params []float64, targets []q.Qubit) (*unitary, erro
 			return nil, err
 		}
 
-		u.matrix = u.matrix.Mul(cmplx.Exp(complex(0, params[3]-params[0]/2)))
+		u.matrix = u.matrix.Mul(cmplx.Exp(complex(0, params[3])))
 		u.controls = []ir.Control{
 			{
 				Qubit: ir.Qubit(targets[0]),
@@ -161,20 +158,8 @@ func primitive(name string, params []float64, targets []q.Qubit) (*unitary, erro
 		}
 
 		return u, nil
-	} else if numTargets > 1 {
-		base, count := name[1:], 1
-		if name == "CX" {
-			base = "x"
-		}
-
-		if name == "cphase" {
-			base = "phase"
-		}
-
-		if name == "ccx" {
-			base, count = "x", 2
-		}
-
+	} else if sig.Controls > 0 {
+		base, count := sig.Base, sig.Controls
 		u, err := primitive(base, params, targets[count:])
 		if err != nil {
 			return nil, err

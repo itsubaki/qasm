@@ -6,40 +6,48 @@ import (
 	"github.com/itsubaki/qasm/listener"
 )
 
-// Parse parses the input text and returns the AST (abstract syntax tree) of the program.
-func Parse(text string) (parser.IProgramContext, error) {
-	errs := &listener.ErrorListener{}
-	lexer := parser.Newqasm3Lexer(antlr.NewInputStream(text))
-	lexer.RemoveErrorListeners()
-	lexer.AddErrorListener(errs)
+// Program keeps the syntax tree and original tokens together for source tools.
+type Program struct {
+	Tree   parser.IProgramContext
+	Tokens *antlr.CommonTokenStream
+	parser antlr.Parser
+}
 
-	p := parser.Newqasm3Parser(antlr.NewCommonTokenStream(lexer, antlr.TokenDefaultChannel))
+func ParseProgram(text string) (*Program, error) {
+	errs := &listener.ErrorListener{}
+	stream := antlr.NewCommonTokenStream(lex(text, errs), antlr.TokenDefaultChannel)
+	p := parser.Newqasm3Parser(stream)
 	p.RemoveErrorListeners()
 	p.AddErrorListener(errs)
 
-	program := p.Program()
+	tree := p.Program()
 	if len(errs.Errors) > 0 {
 		return nil, errs.Errors[0]
 	}
 
-	return program, nil
+	return &Program{
+		Tree:   tree,
+		Tokens: stream,
+		parser: p,
+	}, nil
 }
 
-// StringTree parses the input text and returns the string tree of the program.
-func StringTree(text string) (string, error) {
-	errs := &listener.ErrorListener{}
-	lexer := parser.Newqasm3Lexer(antlr.NewInputStream(text))
-	lexer.RemoveErrorListeners()
-	lexer.AddErrorListener(errs)
-
-	p := parser.Newqasm3Parser(antlr.NewCommonTokenStream(lexer, antlr.TokenDefaultChannel))
-	p.RemoveErrorListeners()
-	p.AddErrorListener(errs)
-
-	program := p.Program()
-	if len(errs.Errors) > 0 {
-		return "", errs.Errors[0]
+// Parse returns the syntax tree of a program.
+func Parse(text string) (parser.IProgramContext, error) {
+	program, err := ParseProgram(text)
+	if err != nil {
+		return nil, err
 	}
 
-	return program.ToStringTree(nil, p), nil
+	return program.Tree, nil
+}
+
+// StringTree returns the tree in ANTLR's textual form.
+func StringTree(text string) (string, error) {
+	program, err := ParseProgram(text)
+	if err != nil {
+		return "", err
+	}
+
+	return program.Tree.ToStringTree(nil, program.parser), nil
 }

@@ -40,6 +40,8 @@ Usage of qasm:
         REPL(read-eval-print loop) mode
   -svg
         Render the circuit as an SVG
+  -svg-max-expansion int
+        SVG expansion limit per category (0 or less for unlimited) (default 8192)
   -theme string
         SVG theme (paper/cyber) (default "paper")
   -top int

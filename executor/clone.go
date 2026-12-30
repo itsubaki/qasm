@@ -33,7 +33,7 @@ func (c *cloner) executor(e *executor) *executor {
 
 func (c *cloner) state(s *state) *state {
 	next := *s
-	next.result = c.result(s.result)
+	next.result = cloneResult(s.result)
 	next.clbits = make([]*bool, len(s.clbits))
 	next.resolvedClbits = make(map[string][]*bool)
 
@@ -44,7 +44,7 @@ func (c *cloner) state(s *state) *state {
 	return &next
 }
 
-func (c *cloner) result(r *Result) *Result {
+func cloneResult(r *Result) *Result {
 	next := *r
 	next.Q = r.Q.Clone()
 	// Binding snapshots are rebuilt by executor.result after execution.
@@ -65,7 +65,11 @@ func (c *cloner) scope(s *scope) *scope {
 		return scope
 	}
 
-	next := newScope(nil)
+	next := &scope{captureLimit: s.captureLimit}
+	if s.symbols != nil {
+		next.symbols = make(map[string]*binding, len(s.symbols))
+	}
+
 	c.scopes[s] = next
 	next.outer = c.scope(s.outer)
 	for name, sym := range s.symbols {

@@ -36,6 +36,13 @@ func TestWithFileIncludes(t *testing.T) {
 		options []compiler.Option
 	}{
 		{
+			name: "single quoted standard library",
+			text: `include 'stdgates.inc'; qubit q; h q;`,
+			options: []compiler.Option{
+				compiler.WithFileIncludes(false),
+			},
+		},
+		{
 			name: "built-in standard library overrides local file",
 			text: `include "stdgates.inc"; qubit q; h q;`,
 			options: []compiler.Option{
@@ -80,6 +87,11 @@ func TestWithFileIncludes_disabled(t *testing.T) {
 		absolute bool
 		want     error
 	}{
+		{
+			name: "literal backslash in filename",
+			text: `include "stdgates\x2einc";`,
+			want: compiler.ErrIncludeNotAllowed,
+		},
 		{
 			name: "existing file",
 			text: `include "private.inc";`,

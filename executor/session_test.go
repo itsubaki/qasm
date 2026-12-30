@@ -11,6 +11,7 @@ import (
 
 	"github.com/itsubaki/q"
 	"github.com/itsubaki/q/math/epsilon"
+	"github.com/itsubaki/qasm/angle"
 	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/executor"
 	"github.com/itsubaki/qasm/ir"
@@ -99,6 +100,53 @@ func TestSession_Execute(t *testing.T) {
 	}
 }
 
+func TestSession_Execute_readonlyInputs(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup string
+		input any
+	}{
+		{
+			name:  "bitRegister",
+			setup: `def f(mutable array[bit,2] a){} input bit[2] a;`,
+			input: []bool{false, true},
+		},
+		{
+			name:  "integerArray",
+			setup: `def f(mutable array[int,2] a){} input array[int,2] a;`,
+			input: []any{int64(1), int64(2)},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var cp compiler.Session
+			session := executor.NewSession(executor.WithInputs(map[string]any{
+				"a": c.input,
+			}))
+
+			setup, err := cp.Compile(c.setup)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := session.Execute(setup); err != nil {
+				t.Fatalf("Execute(%q): %v", c.setup, err)
+			}
+
+			const text = `if(false){f(a);}`
+			fragment, err := cp.Compile(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := session.Execute(fragment); err == nil || !strings.Contains(err.Error(), "readonly") {
+				t.Errorf("Execute(%q) error = %v, want readonly error", text, err)
+			}
+		})
+	}
+}
+
 func TestSession_Execute_snapshot(t *testing.T) {
 	firstText := `include "stdgates.inc"; int n=1; qubit[2] q; h q[0];`
 	secondText := `cx q[0],q[1]; bit[2] b = measure q; n=2;`
@@ -156,6 +204,125 @@ func TestSession_Execute_snapshot(t *testing.T) {
 	}
 }
 
+func TestSession_Execute_detachedResults(t *testing.T) {
+	type want struct {
+		Amplitudes []complex128
+		Order      []string
+		Index      [][]int
+	}
+
+	cases := []struct {
+		name     string
+		snapshot func(*executor.Session, *executor.Result) *executor.Result
+		want     want
+	}{
+		{
+			name:     "execute",
+			snapshot: func(_ *executor.Session, r *executor.Result) *executor.Result { return r },
+			want: want{
+				Amplitudes: []complex128{1, 0},
+				Order:      []string{"q"},
+				Index:      [][]int{{0}},
+			},
+		},
+		{
+			name:     "result",
+			snapshot: func(s *executor.Session, _ *executor.Result) *executor.Result { return s.Result() },
+			want: want{
+				Amplitudes: []complex128{1, 0},
+				Order:      []string{"q"},
+				Index:      [][]int{{0}},
+			},
+		},
+	}
+
+	for _, c := range cases {
+		var compiled compiler.Session
+		circuit, err := compiled.Compile(`qubit q;`)
+		if err != nil {
+			t.Fatalf("%s: compile: %v", c.name, err)
+		}
+		nextCircuit, err := compiled.Compile(`bit b = measure q;`)
+		if err != nil {
+			t.Fatalf("%s: compile measurement: %v", c.name, err)
+		}
+
+		var calls int
+		session := executor.NewSession(executor.WithRand(func() float64 {
+			calls++
+			return 0.5
+		}))
+		first, err := session.Execute(circuit)
+		if err != nil {
+			t.Fatalf("%s: setup: %v", c.name, err)
+		}
+
+		snapshot := c.snapshot(session, first)
+		snapshot.Q.X(0)
+		snapshot.Q.Measure(0)
+		snapshot.QubitOrder[0] = "changed"
+		snapshot.HardwareQubits[3] = 0
+
+		if calls != 0 {
+			t.Errorf("%s: session RNG calls after snapshot measurement=%d, want=0", c.name, calls)
+		}
+
+		next, err := session.Execute(nextCircuit)
+		if err != nil {
+			t.Fatalf("%s: execute: %v", c.name, err)
+		}
+		if calls != 1 {
+			t.Errorf("%s: session RNG calls after session measurement=%d, want=1", c.name, calls)
+		}
+		if got := next.Q.Amplitude(); !reflect.DeepEqual(got, c.want.Amplitudes) {
+			t.Errorf("%s: amplitudes=%v, want=%v", c.name, got, c.want.Amplitudes)
+		}
+		if got := next.QubitOrder; !reflect.DeepEqual(got, c.want.Order) {
+			t.Errorf("%s: order=%v, want=%v", c.name, got, c.want.Order)
+		}
+		if got := next.Index(); !reflect.DeepEqual(got, c.want.Index) {
+			t.Errorf("%s: index=%v, want=%v", c.name, got, c.want.Index)
+		}
+	}
+}
+
+func TestSession_Execute_retainedValues(t *testing.T) {
+	var compiled compiler.Session
+	setup, err := compiled.Compile(`input angle[4] a; qubit q; gate flip t { U(pi,0,0) t; } def f() -> int { return 7; }`)
+	if err != nil {
+		t.Fatalf("compile setup: %v", err)
+	}
+	next, err := compiled.Compile(`flip q; bit b = measure q; float phase = a; int n = f();`)
+	if err != nil {
+		t.Fatalf("compile next: %v", err)
+	}
+	input := angle.New(4, math.Pi)
+	session := executor.NewSession(executor.WithInputs(map[string]any{
+		"a": input,
+	}), executor.WithRand(func() float64 { return 0.5 }))
+	if _, err := session.Execute(setup); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+
+	input.K = 0
+	setup.Ops[2].(*ir.GateDefinition).Body = nil
+	setup.Ops[3].(*ir.FunctionDefinition).Body[0].(*ir.Return).Value = &ir.Literal{Value: int64(9)}
+
+	result, err := session.Execute(next)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if got := result.Clbits["b"]; !reflect.DeepEqual(got, []bool{true}) {
+		t.Errorf("b=%v, want=[true]", got)
+	}
+	if got := result.Variables["phase"]; got != math.Pi {
+		t.Errorf("phase=%v, want=%v", got, math.Pi)
+	}
+	if got := result.Variables["n"]; got != int64(7) {
+		t.Errorf("n=%v, want=7", got)
+	}
+}
+
 func TestSession_Execute_rollbackOnError(t *testing.T) {
 	type want struct {
 		Variables           map[string]any
@@ -171,6 +338,42 @@ func TestSession_Execute_rollbackOnError(t *testing.T) {
 		text string
 		want want
 	}{
+		{
+			name: "voidReturnWithEnd",
+			text: `def stop(qubit a)->int{x a; end;} def run(qubit a){return stop(a);} run(q);`,
+			want: want{
+				Variables: map[string]any{
+					"a": []any{int64(1), int64(2)},
+					"n": int64(1),
+				},
+				Clbits:     map[string][]bool{"b": {true, false}},
+				Amplitudes: []complex128{1, 0},
+				RecoveredVariables: map[string]any{
+					"a": []any{int64(2), int64(2)},
+					"n": int64(2),
+				},
+				RecoveredClbits:     map[string][]bool{"b": {false, false}},
+				RecoveredAmplitudes: []complex128{1, 0, 0, 0},
+			},
+		},
+		{
+			name: "voidCallWithEnd",
+			text: `def stop(qubit a){x a; end;} n = stop(q);`,
+			want: want{
+				Variables: map[string]any{
+					"a": []any{int64(1), int64(2)},
+					"n": int64(1),
+				},
+				Clbits:     map[string][]bool{"b": {true, false}},
+				Amplitudes: []complex128{1, 0},
+				RecoveredVariables: map[string]any{
+					"a": []any{int64(2), int64(2)},
+					"n": int64(2),
+				},
+				RecoveredClbits:     map[string][]bool{"b": {false, false}},
+				RecoveredAmplitudes: []complex128{1, 0, 0, 0},
+			},
+		},
 		{
 			name: "function side effects",
 			text: `n = f(a, q, n); b[0] = false; int fail = 1/0;`,
@@ -210,6 +413,24 @@ func TestSession_Execute_rollbackOnError(t *testing.T) {
 		{
 			name: "gate and register declarations",
 			text: `gate temporary a { x a; } qubit temporaryQ; int fail = 1/0;`,
+			want: want{
+				Variables: map[string]any{
+					"a": []any{int64(1), int64(2)},
+					"n": int64(1),
+				},
+				Clbits:     map[string][]bool{"b": {true, false}},
+				Amplitudes: []complex128{1, 0},
+				RecoveredVariables: map[string]any{
+					"a": []any{int64(2), int64(2)},
+					"n": int64(2),
+				},
+				RecoveredClbits:     map[string][]bool{"b": {false, false}},
+				RecoveredAmplitudes: []complex128{1, 0, 0, 0},
+			},
+		},
+		{
+			name: "unreachableDuplicateCase",
+			text: `n = 2; if(false){switch(n){case 1 {} case 1 {}}}`,
 			want: want{
 				Variables: map[string]any{
 					"a": []any{int64(1), int64(2)},
@@ -588,5 +809,31 @@ func TestResult_Index_resolved(t *testing.T) {
 		if got := states[0].BinaryString(); !reflect.DeepEqual(got, c.want.States) {
 			t.Errorf("%s: state groups: got=%v, want=%v", c.name, got, c.want.States)
 		}
+	}
+}
+
+func BenchmarkSession_Execute(b *testing.B) {
+	for _, count := range []int{100, 200, 400, 800} {
+		b.Run(fmt.Sprintf("definitions%d", count), func(b *testing.B) {
+			setup := &ir.Circuit{}
+			for i := range count {
+				setup.Ops = append(setup.Ops, &ir.FunctionDefinition{
+					Name: fmt.Sprintf("f%d", i),
+				})
+			}
+
+			session := executor.NewSession()
+			if _, err := session.Execute(setup); err != nil {
+				b.Fatalf("setup: %v", err)
+			}
+
+			fragment := &ir.Circuit{}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := session.Execute(fragment); err != nil {
+					b.Fatalf("execute: %v", err)
+				}
+			}
+		})
 	}
 }

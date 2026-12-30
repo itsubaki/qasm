@@ -529,6 +529,16 @@ func TestCompile_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "localInput",
+			text: `if(true){input int n;}`,
+			want: "require global scope",
+		},
+		{
+			name: "functionOutput",
+			text: `def f(){output int n; n=1;}`,
+			want: "require global scope",
+		},
+		{
 			name: "indexedGateOperand",
 			text: `gate g a { U(0, 0, 0) a[0]; }`,
 			want: "cannot index gate operand",
@@ -587,6 +597,11 @@ func TestCompile_invalid(t *testing.T) {
 			name: "missingBracket",
 			text: `qubit[ q;`,
 			want: "mismatched",
+		},
+		{
+			name: "redeclareLoopVariableInEmptyLoop",
+			text: `for int i in [2:1] { int i = 3; }`,
+			want: "redeclared",
 		},
 		{
 			name: "duplicateQubit",

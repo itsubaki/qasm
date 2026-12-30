@@ -221,6 +221,414 @@ func TestValidate_invalid(t *testing.T) {
 		want    string
 	}{
 		{
+			name: "qubitInitializer",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "v",
+						Type: ir.Type{
+							Kind: "qubit",
+						},
+						Value: &ir.Literal{Value: int64(1)},
+					},
+				},
+			},
+			want: "qubit declaration",
+		},
+		{
+			name: "qubitInput",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "v",
+						Type: ir.Type{
+							Kind: "qubit",
+						},
+						Input: true,
+					},
+				},
+			},
+			want: "qubit declaration",
+		},
+		{
+			name: "qubitOutput",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "v",
+						Type: ir.Type{
+							Kind: "qubit",
+						},
+						Output: true,
+					},
+				},
+			},
+			want: "qubit declaration",
+		},
+		{
+			name: "constantQubit",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "v",
+						Type: ir.Type{
+							Kind: "qubit",
+						},
+						Constant: true,
+						Value:    &ir.Literal{Value: int64(1)},
+					},
+				},
+			},
+			want: "qubit declaration",
+		},
+		{
+			name: "constantInput",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "v",
+						Type: ir.Type{
+							Kind: "int",
+						},
+						Constant: true,
+						Input:    true,
+						Value:    &ir.Literal{Value: int64(1)},
+					},
+				},
+			},
+			want: "invalid declaration",
+		},
+		{
+			name: "inputInitializer",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "v",
+						Type: ir.Type{
+							Kind: "int",
+						},
+						Input: true,
+						Value: &ir.Literal{Value: int64(1)},
+					},
+				},
+			},
+			want: "invalid declaration",
+		},
+		{
+			name: "constantOutput",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "v",
+						Type: ir.Type{
+							Kind: "int",
+						},
+						Output:   true,
+						Constant: true,
+						Value:    &ir.Literal{Value: int64(1)},
+					},
+				},
+			},
+			want: "invalid declaration",
+		},
+		{
+			name: "blockLocalArray",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Block{
+						Body: []ir.Op{
+							&ir.Declaration{
+								Name: "a",
+								Type: ir.Type{
+									Kind: "array",
+									Element: &ir.Type{
+										Kind: "int",
+									},
+									Dimensions: []ir.Expr{
+										&ir.Literal{Value: int64(2)},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "requires global scope",
+		},
+		{
+			name: "blockLocalGate",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Block{
+						Body: []ir.Op{
+							&ir.GateDefinition{
+								Name:   "g",
+								Qubits: []string{"a"},
+							},
+						},
+					},
+				},
+			},
+			want: "requires global scope",
+		},
+		{
+			name: "breakInFunction",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{
+							&ir.Break{},
+						},
+					},
+				},
+			},
+			want: "break outside loop",
+		},
+		{
+			name: "functionCapturesResolvedQubit",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{Name: "q"},
+				},
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{
+							&ir.Gate{
+								Name:   "x",
+								Qubits: []ir.Qubit{0},
+							},
+						},
+					},
+				},
+			},
+			want: "qubit 0 out of range",
+		},
+		{
+			name: "localOutput",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{
+							&ir.Declaration{
+								Name:   "n",
+								Output: true,
+								Type: ir.Type{
+									Kind: "int",
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "requires global scope",
+		},
+		{
+			name: "localInput",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.If{
+						Condition: &ir.Literal{Value: false},
+						Then: []ir.Op{
+							&ir.Declaration{
+								Name:  "n",
+								Input: true,
+								Type: ir.Type{
+									Kind: "int",
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "requires global scope",
+		},
+		{
+			name: "functionLocalQubit",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{
+							&ir.Declaration{
+								Name: "q",
+								Type: ir.Type{
+									Kind: "qubit",
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "requires global scope",
+		},
+		{
+			name: "symbolicNopInResolvedGate",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{Name: "q"},
+				},
+				Ops: []ir.Op{
+					&ir.Gate{
+						Name:   "custom",
+						Qubits: []ir.Qubit{0},
+						Body: []ir.Op{
+							&ir.Nop{
+								Operands: []ir.Expr{
+									&ir.Literal{Value: int64(1)},
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "symbolic nop operands",
+		},
+		{
+			name: "symbolicBarrierInResolvedGate",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{Name: "q"},
+				},
+				Ops: []ir.Op{
+					&ir.Gate{
+						Name:   "custom",
+						Qubits: []ir.Qubit{0},
+						Body: []ir.Op{
+							&ir.Barrier{
+								Operands: []ir.Expr{
+									&ir.Literal{Value: int64(1)},
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "symbolic barrier operands",
+		},
+		{
+			name: "duplicateFunctionParameter",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Params: []ir.Parameter{
+							{Name: "a", Type: ir.Type{Kind: "int"}},
+							{Name: "a", Type: ir.Type{Kind: "int"}},
+						},
+					},
+				},
+			},
+			want: "duplicate function parameter",
+		},
+		{
+			name: "duplicateGateQubit",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.GateDefinition{
+						Name:   "g",
+						Qubits: []string{"a", "a"},
+					},
+				},
+			},
+			want: "duplicate gate parameter",
+		},
+		{
+			name: "gateParameterShadowsQubit",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.GateDefinition{
+						Name:   "g",
+						Params: []string{"a"},
+						Qubits: []string{"a"},
+					},
+				},
+			},
+			want: "duplicate gate parameter",
+		},
+		{
+			name: "physicalQubitInGate",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.GateDefinition{
+						Name:   "g",
+						Qubits: []string{"a"},
+						Body: []ir.Op{
+							&ir.GateCall{
+								Name: "x",
+								Operands: []ir.Expr{
+									&ir.HardwareQubit{Index: 0},
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "physical qubit",
+		},
+		{
+			name: "physicalQubitInSubroutineReset",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{
+							&ir.Reset{
+								Operand: &ir.HardwareQubit{Index: 0},
+							},
+						},
+					},
+				},
+			},
+			want: "physical qubit",
+		},
+		{
+			name: "breakInFunctionNestedInLoop",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.While{
+						Condition: &ir.Literal{Value: true},
+						Body: []ir.Op{
+							&ir.FunctionDefinition{
+								Name: "f",
+								Body: []ir.Op{&ir.Break{}},
+							},
+						},
+					},
+				},
+			},
+			want: "requires global scope",
+		},
+		{
+			name: "continueInCalledFunction",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{&ir.Continue{}},
+					},
+					&ir.While{
+						Condition: &ir.Literal{Value: true},
+						Body: []ir.Op{
+							&ir.ExpressionStatement{
+								Expression: &ir.CallExpr{Name: "f"},
+							},
+						},
+					},
+				},
+			},
+			want: "continue outside loop",
+		},
+		{
+			name: "returnOutsideFunction",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{&ir.Return{}},
+			},
+			want: "return outside function",
+		},
+		{
 			name:    "nilCircuit",
 			circuit: nil,
 			want:    "nil circuit",

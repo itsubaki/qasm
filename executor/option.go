@@ -34,6 +34,8 @@ func WithInputs(inputs map[string]any) Option {
 }
 
 // WithRand sets the source used for measurement and reset. It must return [0, 1).
+// Session snapshots use the default source so measuring them does not consume
+// values from the session's source.
 func WithRand(rand func() float64) Option {
 	return func(e *executor) {
 		e.state.rand = rand

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/itsubaki/qasm/compiler"
+	"github.com/itsubaki/qasm/executor"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/svg"
 )
@@ -45,13 +46,28 @@ func TestNewLayout(t *testing.T) {
 				h q[0];
 				measure ancilla -> flag;
 				measure q -> c;
+				array[bit,2] a;
+				{ measure q[0] -> a[1]; }
+				measure q[1] -> a[0];
+				array[bit,2,2] data;
+				data[0:1,1] = measure q;
+				data[-1][-1] = measure ancilla;
+				uint[4] v;
+				v[1:2][-1] = measure q[0];
+				v[2] = measure q[1];
+				v[2][0] = measure ancilla;
+				array[bit[2],2] bits;
+				bits[1] = measure q;
+				bits[1][0] = measure ancilla;
+				array[bit[1],2] single;
+				single[0] = measure r;
 			`
 
 	want := struct {
 		Labels       []string
 		Measurements []ir.Measurement
 	}{
-		Labels: []string{"ancilla", "q[0]", "q[1]", "r[0]", "flag", "c[0]", "c[1]"},
+		Labels: []string{"ancilla", "q[0]", "q[1]", "r[0]", "flag", "c[0]", "c[1]", "a[0]", "a[1]", "data[1]", "data[3]", "v[2]", "bits[2]", "bits[3]", "single[0]"},
 		Measurements: []ir.Measurement{
 			{
 				Qubits: []ir.Qubit{0},
@@ -64,6 +80,54 @@ func TestNewLayout(t *testing.T) {
 			{
 				Qubits: []ir.Qubit{2},
 				Clbits: []ir.Clbit{2},
+			},
+			{
+				Qubits: []ir.Qubit{1},
+				Clbits: []ir.Clbit{4},
+			},
+			{
+				Qubits: []ir.Qubit{2},
+				Clbits: []ir.Clbit{3},
+			},
+			{
+				Qubits: []ir.Qubit{1},
+				Clbits: []ir.Clbit{5},
+			},
+			{
+				Qubits: []ir.Qubit{2},
+				Clbits: []ir.Clbit{6},
+			},
+			{
+				Qubits: []ir.Qubit{0},
+				Clbits: []ir.Clbit{6},
+			},
+			{
+				Qubits: []ir.Qubit{1},
+				Clbits: []ir.Clbit{7},
+			},
+			{
+				Qubits: []ir.Qubit{2},
+				Clbits: []ir.Clbit{7},
+			},
+			{
+				Qubits: []ir.Qubit{0},
+				Clbits: []ir.Clbit{7},
+			},
+			{
+				Qubits: []ir.Qubit{1},
+				Clbits: []ir.Clbit{8},
+			},
+			{
+				Qubits: []ir.Qubit{2},
+				Clbits: []ir.Clbit{9},
+			},
+			{
+				Qubits: []ir.Qubit{0},
+				Clbits: []ir.Clbit{8},
+			},
+			{
+				Qubits: []ir.Qubit{3},
+				Clbits: []ir.Clbit{10},
 			},
 		},
 	}
@@ -256,6 +320,66 @@ func TestNewLayout_layers(t *testing.T) {
 	}
 }
 
+func TestNewLayout_controlledGateAlias(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "unitary",
+			text: `gate CU(a,b,c,d) m,n {cu(a,b,c,d) m,n;} qubit[2] q; CU(1,2,3,4) q[0],q[1];`,
+			want: "CU",
+		},
+		{
+			name: "swap",
+			text: `gate CSWAP c,m,n {cswap c,m,n;} qubit[3] q; CSWAP q[0],q[1],q[2];`,
+			want: "SWAP",
+		},
+		{
+			name: "rotation",
+			text: `gate CRX(t) c,b {crx(t) c,b;} qubit[2] q; CRX(pi) q[0],q[1];`,
+			want: "RX",
+		},
+		{
+			name: "phase",
+			text: `gate CP(t) c,b {cp(t) c,b;} qubit[2] q; CP(pi) q[0],q[1];`,
+			want: "P",
+		},
+		{
+			name: "hadamard",
+			text: `gate CH c,b {ch c,b;} qubit[2] q; CH q[0],q[1];`,
+			want: "H",
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(`include "stdgates.inc"; ` + c.text)
+		if err != nil {
+			t.Errorf("%s: Compile: %v", c.name, err)
+			continue
+		}
+
+		layout, err := svg.NewLayout(circuit)
+		if err != nil {
+			t.Errorf("%s: NewLayout: %v", c.name, err)
+			continue
+		}
+
+		ops := layout.Ops()
+		if len(ops) != 1 {
+			t.Errorf("%s: got %d operations, want 1", c.name, len(ops))
+			continue
+		}
+
+		gate := ops[0].(*ir.Gate)
+		controls, err := gate.Controls()
+		if err != nil || gate.Name != c.want || !slices.Equal(controls, []ir.Control{{Qubit: 0}}) {
+			t.Errorf("%s: gate=%s controls=%v error=%v, want %s controlled by q[0]", c.name, gate.Name, controls, err, c.want)
+		}
+	}
+}
+
 func TestNewLayout_gphase(t *testing.T) {
 	type want struct {
 		Names    []string
@@ -402,7 +526,7 @@ func TestNewLayout_resolved(t *testing.T) {
 		ClassicalWire int
 		Phases        []string
 	}{
-		Layers:        3,
+		Layers:        4,
 		ClassicalWire: 2,
 		Phases:        []string{"gphase(0.5)"},
 	}
@@ -440,6 +564,46 @@ func TestNewLayout_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "unknownWireExpression",
+			text: `qubit[2] q;bit b=measure q[0];reset q[int(b)];`,
+			want: "expression int(b) is not a static number",
+		},
+		{
+			name: "scalarIndex",
+			text: `qubit q; int j=1; if(j[0]){reset q;}`,
+			want: "cannot index j",
+		},
+		{
+			name: "conditionalEnd",
+			text: `def stop(bit b,qubit a){if(b){end;}} qubit q; bit b=measure q; stop(b,q); reset q;`,
+			want: "not statically known",
+		},
+		{
+			name: "measuredLoopIndex",
+			text: `qubit[2] q; bit[2] b="00"; b[0]=measure q[0]; for bit v in b {reset q[int(v)];}`,
+			want: "static number",
+		},
+		{
+			name: "duplicateMeasurementSource",
+			text: `qubit[2] q; bit[2] b; b=measure q[{0,0}];`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "duplicateDiscardedMeasurement",
+			text: `qubit[2] q; measure q[{0,0}];`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "duplicateReset",
+			text: `qubit[2] q; reset q[{0,0}];`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "duplicateBarrier",
+			text: `qubit q; barrier q,q;`,
+			want: "duplicate qubit",
+		},
 		{
 			name: "duplicateMeasurementTarget",
 			text: `qubit[2] q; bit[2] b; b[{0,0}] = measure q;`,
@@ -488,7 +652,7 @@ func TestNewLayout_invalid(t *testing.T) {
 		{
 			name: "dynamicSize",
 			text: `input int n; qubit[n] q;`,
-			want: "static number",
+			want: "constant expression",
 		},
 		{
 			name: "indexOutOfRange",
@@ -575,6 +739,181 @@ func TestNewLayout_invalid(t *testing.T) {
 	}
 }
 
+func TestNewLayout_gateParameterCount(t *testing.T) {
+	cases := []struct {
+		name    string
+		circuit *ir.Circuit
+		want    string
+	}{
+		{
+			name: "missingCUParameters",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "CU",
+					Qubits: []ir.Qubit{0, 1},
+				}},
+			},
+			want: "CU expects 4 parameters",
+		},
+		{
+			name: "missingMixedCaseCUParameters",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "cU",
+					Qubits: []ir.Qubit{0, 1},
+				}},
+			},
+			want: "cU expects 4 parameters",
+		},
+		{
+			name: "missingCRXParameters",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "CRX",
+					Qubits: []ir.Qubit{0, 1},
+				}},
+			},
+			want: "CRX expects 1 parameters",
+		},
+
+		{
+			name: "extraControlledTarget",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}, {Name: "c"}},
+				Ops: []ir.Op{
+					&ir.Gate{
+						Name:   "x",
+						Qubits: []ir.Qubit{0, 1, 2},
+						Modifiers: []ir.Modifier{{
+							Kind:  ir.Ctrl,
+							Count: 1,
+						}},
+					},
+				},
+			},
+			want: "x expects 1 operands, got 2",
+		},
+		{
+			name: "missingRotationAngle",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "rx",
+					Qubits: []ir.Qubit{0},
+				}},
+			},
+			want: "rx expects 1 parameters",
+		},
+		{
+			name: "extraTarget",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "x",
+					Qubits: []ir.Qubit{0, 1},
+				}},
+			},
+			want: "x expects 1 operands",
+		},
+		{
+			name: "missingUnitaryParameters",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "cu",
+					Qubits: []ir.Qubit{0, 1},
+				}},
+			},
+			want: "cu expects 4 parameters",
+		},
+		{
+			name: "missingPhase",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
+				Ops:    []ir.Op{&ir.Gate{Name: "gphase"}},
+			},
+			want: "gphase expects 1 parameters",
+		},
+		{
+			name: "extraControlledParameter",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "x",
+					Params: []float64{1},
+					Qubits: []ir.Qubit{0, 1},
+					Modifiers: []ir.Modifier{{
+						Kind:  ir.Ctrl,
+						Count: 1,
+					}},
+				}},
+			},
+			want: "x expects 0 parameters",
+		},
+		{
+			name: "nestedRotation",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{{Name: "a"}, {Name: "b"}},
+				Ops: []ir.Op{&ir.Gate{
+					Name:   "custom",
+					Qubits: []ir.Qubit{0},
+					Body: []ir.Op{&ir.Gate{
+						Name:   "ry",
+						Qubits: []ir.Qubit{0},
+					}},
+				}},
+			},
+			want: "ry expects 1 parameters",
+		},
+		{
+			name: "missingPrimitiveParameters",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "q",
+						Type: ir.Type{Kind: "qubit"},
+					},
+					&ir.GateCall{
+						Name:     "U",
+						Operands: []ir.Expr{&ir.Identifier{Name: "q"}},
+					},
+				},
+			},
+			want: "U expects 3 parameters, got 0",
+		},
+		{
+			name: "extraCustomParameter",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "q",
+						Type: ir.Type{Kind: "qubit"},
+					},
+					&ir.GateDefinition{
+						Name:   "g",
+						Qubits: []string{"a"},
+					},
+					&ir.GateCall{
+						Name:     "g",
+						Params:   []ir.Expr{&ir.Literal{Value: int64(2)}},
+						Operands: []ir.Expr{&ir.Identifier{Name: "q"}},
+					},
+				},
+			},
+			want: "g expects 0 parameters, got 1",
+		},
+	}
+
+	for _, c := range cases {
+		if _, err := svg.NewLayout(c.circuit); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: NewLayout: error=%v, want containing %q", c.name, err, c.want)
+		}
+	}
+}
+
 func TestNewLayout_nilCircuit(t *testing.T) {
 	want := "nil circuit"
 	if _, err := svg.NewLayout(nil); err == nil || !strings.Contains(err.Error(), want) {
@@ -624,6 +963,356 @@ func TestNewLayout_compositeGate(t *testing.T) {
 
 		if got := layout.Ops(); !reflect.DeepEqual(got, circuit.Ops) {
 			t.Errorf("NewLayout(%s %v): expected unchanged composite gate, got %v", c.name, c.qubits, got)
+		}
+	}
+}
+
+func BenchmarkNewLayout_dynamicIndex(b *testing.B) {
+	for _, size := range []int{16, 256, 1024} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			text := fmt.Sprintf(`include "stdgates.inc"; qubit[2] q; bit i;
+				array[uint[3],%d] a={%s1}; i=measure q[0]; x q[int(a[int(i)]&1)];`,
+				size, strings.Repeat("3,", size-1))
+			circuit, err := compiler.Compile(text)
+			if err != nil {
+				b.Fatal(err)
+			}
+
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := svg.NewLayout(circuit); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestNewLayout_declarationConversion(t *testing.T) {
+	type want struct {
+		Qubits int
+		Wires  int
+	}
+
+	cases := []struct {
+		name string
+		decl string
+		want want
+	}{
+		{
+			name: "scalarBitAngleEncoding",
+			decl: `const bit a = true; const angle[1] b = angle[1](a); const int n = float(b);`,
+			want: want{
+				Qubits: 3,
+				Wires:  7,
+			},
+		},
+		{
+			name: "machineAngleSumWraps",
+			decl: `const angle a = pi; const int n = int(float(a+a)) + 1;`,
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
+			name: "bitConstantWidth",
+			decl: `const bit[2] a = "11"; const uint[2] n = uint[2](a);`,
+			want: want{
+				Qubits: 3,
+				Wires:  8,
+			},
+		},
+		{
+			name: "nestedBuiltins",
+			decl: "const int n = mod(int(sqrt(25)), 3);",
+			want: want{
+				Qubits: 2,
+				Wires:  4,
+			},
+		},
+		{
+			name: "staticShortCircuit",
+			decl: `const int n = int(true || (1 / 0 == 0));`,
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
+			name: "angleFromBitstring",
+			decl: `const angle[4] a = angle[4]("10_00"); const int n = float(a);`,
+			want: want{
+				Qubits: 3,
+				Wires:  6,
+			},
+		},
+		{
+			name: "intFromBool",
+			decl: `const int n = int(bool(3));`,
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
+			name: "intFromBits",
+			decl: `const int n = int(bit[3](3));`,
+			want: want{
+				Qubits: 3,
+				Wires:  6,
+			},
+		},
+		{
+			name: "unsignedPlusInteger",
+			decl: `const uint[4] a = 2; const int n = a + 1;`,
+			want: want{
+				Qubits: 3,
+				Wires:  6,
+			},
+		},
+		{
+			name: "negativeExponent",
+			decl: `const int n = 2 ** (-1) * 4;`,
+			want: want{
+				Qubits: 2,
+				Wires:  4,
+			},
+		},
+		{
+			name: "signedWidth",
+			decl: "const int[2] n = 5;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
+			name: "unsignedWidth",
+			decl: "const uint[2] n = 5;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
+			name: "signedExtension",
+			decl: "const int[2] x = 3; const int n = x + 2;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
+			name: "negativeWrap",
+			decl: "const int[2] n = -3;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
+			name: "integerFromFloat",
+			decl: "const int n = 2.9;",
+			want: want{
+				Qubits: 2,
+				Wires:  4,
+			},
+		},
+		{
+			name: "floatPrecision",
+			decl: "const float[32] x = 16777217; const int n = x - 16777216 + 1;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
+			name: "angleAdditionWraps",
+			decl: "const angle[2] a = pi; const int x = float(a + a); const int n = x + 1;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
+			name: "angleMultiplicationWraps",
+			decl: "const angle[2] a = pi; const int x = float(a * 2); const int n = x + 1;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
+			name: "angleNegationWraps",
+			decl: "const angle[2] a = pi; const int x = float(-a); const int n = x + 1;",
+			want: want{
+				Qubits: 4,
+				Wires:  8,
+			},
+		},
+		{
+			name: "angleSubtractionWraps",
+			decl: "const angle[2] a = pi; const int x = float(angle[2](0) - a); const int n = x + 1;",
+			want: want{
+				Qubits: 4,
+				Wires:  8,
+			},
+		},
+		{
+			name: "anglePrecision",
+			decl: "const angle[2] x = 0.9; const int n = float(x * 2);",
+			want: want{
+				Qubits: 3,
+				Wires:  6,
+			},
+		},
+		{
+			name: "unusedBool",
+			decl: "bool flag = 1; const int n = 1;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
+			name: "variableWidth",
+			decl: "const int w = 2; const int[w] n = 5;",
+			want: want{
+				Qubits: 1,
+				Wires:  2,
+			},
+		},
+		{
+			name: "fullWidth",
+			decl: "const int[64] n = 3;",
+			want: want{
+				Qubits: 3,
+				Wires:  6,
+			},
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(c.decl + " qubit[n] q; bit[n] c;")
+		if err != nil {
+			t.Errorf("%s: Compile: %v", c.name, err)
+			continue
+		}
+
+		result, err := executor.Execute(circuit)
+		if err != nil {
+			t.Errorf("%s: Execute: %v", c.name, err)
+			continue
+		}
+
+		if got := len(result.Qubits["q"]); got != c.want.Qubits {
+			t.Errorf("%s: execution qubits=%d, want=%d", c.name, got, c.want.Qubits)
+		}
+
+		layout, err := svg.NewLayout(circuit)
+		if err != nil {
+			t.Errorf("%s: NewLayout: %v", c.name, err)
+			continue
+		}
+
+		if got := len(layout.Wires); got != c.want.Wires {
+			t.Errorf("%s: wires=%d, want=%d", c.name, got, c.want.Wires)
+		}
+	}
+}
+
+func TestNewLayout_scopeAndEnd(t *testing.T) {
+	text := `include "stdgates.inc"; qubit q; qubit r; { let q = r; x q; } h q; end; x q;`
+	want := [][]ir.Qubit{{1}, {0}}
+
+	circuit, err := compiler.Compile(text)
+	if err != nil {
+		t.Fatalf("unexpected compile error: %v", err)
+	}
+
+	original, err := ir.Clone(circuit)
+	if err != nil {
+		t.Fatalf("ir.Clone: %v", err)
+	}
+
+	layout, err := svg.NewLayout(circuit)
+	if err != nil {
+		t.Fatalf("unexpected layout error: %v", err)
+	}
+
+	ops := layout.Ops()
+	if len(ops) != len(want) {
+		t.Fatalf("operations=%d, want=%d", len(ops), len(want))
+	}
+
+	for i, op := range ops {
+		if !slices.Equal(op.QubitIDs(), want[i]) {
+			t.Errorf("operation[%d] qubits=%v, want=%v", i, op.QubitIDs(), want[i])
+		}
+	}
+
+	if !ir.Equal(circuit, original) {
+		t.Error("layout changed the input circuit")
+	}
+}
+
+func TestNewLayout_nopAndUnaryPlus(t *testing.T) {
+	type want struct {
+		Wires int
+		Ops   int
+	}
+
+	cases := []struct {
+		name    string
+		prepare func(*ir.Circuit) (*ir.Circuit, error)
+		want    want
+	}{
+		{
+			name: "structured",
+			prepare: func(circuit *ir.Circuit) (*ir.Circuit, error) {
+				return circuit, nil
+			},
+			want: want{
+				Wires: 3,
+				Ops:   1,
+			},
+		},
+	}
+
+	for _, c := range cases {
+		circuit, err := compiler.Compile(`
+        qubit[+2] q;
+        nop; nop q, q[0], $8, $8;
+        U(+pi, 0, 0) q[+1];
+    `)
+		if err != nil {
+			t.Errorf("%s: compile: %v", c.name, err)
+			continue
+		}
+
+		input, err := c.prepare(circuit)
+		if err != nil {
+			t.Errorf("%s: prepare: %v", c.name, err)
+			continue
+		}
+
+		layout, err := svg.NewLayout(input)
+		if err != nil {
+			t.Errorf("%s: layout: %v", c.name, err)
+			continue
+		}
+
+		if len(layout.Wires) != c.want.Wires {
+			t.Errorf("%s: wires=%d, want=%d", c.name, len(layout.Wires), c.want.Wires)
+		}
+
+		if len(layout.Ops()) != c.want.Ops {
+			t.Errorf("%s: operations=%d, want=%d", c.name, len(layout.Ops()), c.want.Ops)
+		}
+
+		if _, err := svg.Render(layout, svg.DefaultConfig); err != nil {
+			t.Errorf("%s: render: %v", c.name, err)
 		}
 	}
 }

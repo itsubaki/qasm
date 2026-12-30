@@ -17,10 +17,10 @@ func Validate(circuit *Circuit) error {
 
 	numQubits := len(circuit.Qubits)
 	numClbits := len(circuit.Clbits)
-	visiting := make(map[*Gate]bool)
 
+	visiting := make(map[*Gate]bool)
 	for i, op := range circuit.Ops {
-		if err := validate(op, numQubits, numClbits, visiting); err != nil {
+		if err := validate(op, numQubits, numClbits, visiting, flowContext{}); err != nil {
 			return fmt.Errorf("operation[%d]: %w", i, err)
 		}
 	}
@@ -28,7 +28,7 @@ func Validate(circuit *Circuit) error {
 	return nil
 }
 
-func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
+func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool, flow flowContext) error {
 	qubits := func(ids []Qubit, size int) error {
 		seen := make(map[Qubit]bool)
 		for _, id := range ids {
@@ -81,7 +81,10 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
 				return fmt.Errorf("gate %q body[%d]: non-unitary gate operation %T", op.Name, i, child)
 			}
 
-			if err := validate(child, len(targets), 0, visiting); err != nil {
+			if err := validate(child, len(targets), 0, visiting, flowContext{
+				inGate:   true,
+				resolved: true,
+			}); err != nil {
 				return fmt.Errorf("gate %q body[%d]: %w", op.Name, i, err)
 			}
 		}
@@ -128,7 +131,7 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
 				return fmt.Errorf("reset mixes resolved and symbolic operands")
 			}
 
-			return walk(op.Operand, numQubits, numClbits, make(map[any]bool), false)
+			return walk(op.Operand, numQubits, numClbits, make(map[any]bool), flow)
 		}
 
 		if len(op.Qubits) == 0 {
@@ -141,12 +144,16 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
 			return fmt.Errorf("nil nop")
 		}
 
+		if flow.resolved && len(op.Operands) > 0 {
+			return fmt.Errorf("symbolic nop operands in resolved gate")
+		}
+
 		if len(op.Operands) > 0 && len(op.Qubits) > 0 {
 			return fmt.Errorf("nop mixes resolved and symbolic operands")
 		}
 
 		for _, operand := range op.Operands {
-			if err := walk(operand, numQubits, numClbits, make(map[any]bool), false); err != nil {
+			if err := walk(operand, numQubits, numClbits, make(map[any]bool), flow); err != nil {
 				return err
 			}
 		}
@@ -164,13 +171,17 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
 			return fmt.Errorf("nil barrier")
 		}
 
+		if flow.resolved && len(op.Operands) > 0 {
+			return fmt.Errorf("symbolic barrier operands in resolved gate")
+		}
+
 		if len(op.Operands) > 0 {
 			if len(op.Qubits) > 0 {
 				return fmt.Errorf("barrier mixes resolved and symbolic operands")
 			}
 
 			for _, operand := range op.Operands {
-				if err := walk(operand, numQubits, numClbits, make(map[any]bool), false); err != nil {
+				if err := walk(operand, numQubits, numClbits, make(map[any]bool), flow); err != nil {
 					return err
 				}
 			}
@@ -178,15 +189,23 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool) error {
 
 		return qubits(op.Qubits, numQubits)
 	default:
-		return walk(op, numQubits, numClbits, make(map[any]bool), false)
+		return walk(op, numQubits, numClbits, make(map[any]bool), flow)
 	}
+}
+
+type flowContext struct {
+	local      bool
+	resolved   bool
+	inGate     bool
+	inFunction bool
+	inLoop     bool
 }
 
 // walk checks the structured representation without evaluating expressions or
 // choosing control-flow paths. The compiler checks names; value-dependent type
 // and operand checks are deferred until expressions are resolved.
-func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool) error {
-	if inGate {
+func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowContext) error {
+	if flow.inGate {
 		if op, ok := node.(Op); ok {
 			switch op.(type) {
 			case *Gate, *GateCall, *Barrier, *Nop, *Block, *For:
@@ -198,7 +217,7 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool
 
 	switch node := node.(type) {
 	case *Gate, *Measurement, *Reset, *Barrier, *Nop:
-		return validate(node.(Op), numQubits, numClbits, make(map[*Gate]bool))
+		return validate(node.(Op), numQubits, numClbits, make(map[*Gate]bool), flow)
 	case *Literal, *Identifier, *HardwareQubit, *UnaryExpr, *BinaryExpr, *IndexExpr,
 		*RangeExpr, *ArrayExpr, *SetExpr, *ConcatExpr, *CallExpr, *CastExpr, *MeasureExpr,
 		*Type, *Declaration, *Alias, *GateCall, *GateDefinition, *FunctionDefinition,
@@ -227,6 +246,7 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool
 	}
 
 	body := func(ops []Op) {
+		flow.local = true
 		for _, op := range ops {
 			children = append(children, op)
 		}
@@ -255,6 +275,9 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool
 			return fmt.Errorf("identifier has no name")
 		}
 	case *HardwareQubit:
+		if flow.inGate || flow.inFunction {
+			return fmt.Errorf("physical qubit cannot be referenced inside a gate or subroutine definition")
+		}
 		if node.Index < 0 {
 			return fmt.Errorf("negative hardware qubit")
 		}
@@ -330,7 +353,17 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool
 
 		expressions(node.Dimensions)
 	case *Declaration:
-		if node.Name == "" || node.Input && node.Output || node.Constant && node.Value == nil {
+		if flow.local && (node.Input || node.Output || node.Type.Kind == "qubit" || node.Type.Kind == "array") {
+			return fmt.Errorf("declaration %q requires global scope", node.Name)
+		}
+
+		if node.Type.Kind == "qubit" && (node.Value != nil || node.Constant || node.Input || node.Output) {
+			return fmt.Errorf("qubit declaration %q cannot have an initializer, const or I/O qualifier", node.Name)
+		}
+
+		invalidInput := node.Input && (node.Output || node.Value != nil)
+		invalidConstant := node.Constant && (node.Output || node.Value == nil)
+		if node.Name == "" || invalidInput || invalidConstant {
 			return fmt.Errorf("invalid declaration %q", node.Name)
 		}
 
@@ -369,23 +402,54 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool
 			children = append(children, node.Duration)
 		}
 	case *GateDefinition:
+		if flow.local {
+			return fmt.Errorf("definition %q requires global scope", node.Name)
+		}
+
 		if node.Name == "" || len(node.Qubits) == 0 {
 			return fmt.Errorf("invalid gate definition %q", node.Name)
 		}
 
-		inGate = true
+		names := make(map[string]bool)
+		for _, group := range [][]string{node.Params, node.Qubits} {
+			for _, name := range group {
+				if name == "" {
+					return fmt.Errorf("gate parameter has no name")
+				}
+				if names[name] {
+					return fmt.Errorf("duplicate gate parameter %q", name)
+				}
+				names[name] = true
+			}
+		}
+
+		flow = flowContext{inGate: true}
 		numQubits = len(node.Qubits)
 		body(node.Body)
 	case *FunctionDefinition:
+		if flow.local {
+			return fmt.Errorf("definition %q requires global scope", node.Name)
+		}
+
+		// Functions access wires through named parameters only.
+		numQubits, numClbits = 0, 0
+		flow = flowContext{inFunction: true}
+
 		if node.Name == "" {
 			return fmt.Errorf("function has no name")
 		}
 
+		names := make(map[string]bool)
 		for i := range node.Params {
 			if node.Params[i].Name == "" {
 				return fmt.Errorf("parameter has no name")
 			}
 
+			if names[node.Params[i].Name] {
+				return fmt.Errorf("duplicate function parameter %q", node.Params[i].Name)
+			}
+
+			names[node.Params[i].Name] = true
 			children = append(children, &node.Params[i].Type)
 		}
 
@@ -417,9 +481,11 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool
 		body(node.Then)
 		body(node.Else)
 	case *While:
+		flow.inLoop = true
 		children = append(children, node.Condition)
 		body(node.Body)
 	case *For:
+		flow.inLoop = true
 		if node.Variable == "" {
 			return fmt.Errorf("for loop has no variable")
 		}
@@ -438,14 +504,25 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, inGate bool
 			expressions(item.Values)
 			body(item.Body)
 		}
+	case *Break:
+		if !flow.inLoop {
+			return fmt.Errorf("break outside loop")
+		}
+	case *Continue:
+		if !flow.inLoop {
+			return fmt.Errorf("continue outside loop")
+		}
 	case *Return:
+		if !flow.inFunction {
+			return fmt.Errorf("return outside function")
+		}
 		if node.Value != nil {
 			children = append(children, node.Value)
 		}
 	}
 
 	for i, child := range children {
-		if err := walk(child, numQubits, numClbits, visiting, inGate); err != nil {
+		if err := walk(child, numQubits, numClbits, visiting, flow); err != nil {
 			return fmt.Errorf("%T child[%d]: %w", node, i, err)
 		}
 	}

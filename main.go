@@ -16,15 +16,15 @@ import (
 	"github.com/itsubaki/qasm/compiler"
 	"github.com/itsubaki/qasm/executor"
 	"github.com/itsubaki/qasm/formatter"
+	"github.com/itsubaki/qasm/internal/scan"
 	"github.com/itsubaki/qasm/ir"
 	"github.com/itsubaki/qasm/parser"
-	"github.com/itsubaki/qasm/scan"
 	renderer "github.com/itsubaki/qasm/svg"
 )
 
 func main() {
 	var filepath string
-	var top, maxQubits int
+	var top, maxQubits, svgMaxExpansion int
 	var repl, lex, parse, format, validate, svg, verbose, includeStdgates bool
 	var theme string
 	flag.StringVar(&filepath, "f", "", "filepath")
@@ -37,6 +37,7 @@ func main() {
 	flag.BoolVar(&format, "format", false, "Format the input as OpenQASM source")
 	flag.BoolVar(&validate, "validate", false, "Check syntax only, without resolving names or executing the input")
 	flag.BoolVar(&svg, "svg", false, "Render the circuit as an SVG")
+	flag.IntVar(&svgMaxExpansion, "svg-max-expansion", renderer.DefaultMaxExpansion, "SVG expansion limit per category (0 or less for unlimited)")
 	flag.BoolVar(&verbose, "verbose", false, "Enable verbose output")
 	flag.StringVar(&theme, "theme", "paper", "SVG theme (paper/cyber)")
 	flag.Parse()
@@ -106,7 +107,7 @@ func main() {
 
 		config := renderer.DefaultConfig
 		config.Theme = renderer.Switch(strings.ToLower(theme))
-		diagram, err := renderer.SVG(circuit, config)
+		diagram, err := renderer.SVG(circuit, config, renderer.WithMaxExpansion(svgMaxExpansion))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
