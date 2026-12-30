@@ -75,7 +75,7 @@ func (e checker) checkWidth(typ ir.Type) error {
 }
 
 func (e checker) checkExpressions(exprs ...ir.Expr) error {
-	if err := e.checkCalls(exprs...); err != nil {
+	if err := e.checkReferences(exprs...); err != nil {
 		return err
 	}
 
@@ -83,11 +83,11 @@ func (e checker) checkExpressions(exprs ...ir.Expr) error {
 }
 
 func (e checker) checkTypeCalls(typ ir.Type) error {
-	if err := e.checkCalls(typ.Size, typ.Rank); err != nil {
+	if err := e.checkReferences(typ.Size, typ.Rank); err != nil {
 		return err
 	}
 
-	if err := e.checkCalls(typ.Dimensions...); err != nil {
+	if err := e.checkReferences(typ.Dimensions...); err != nil {
 		return err
 	}
 
@@ -98,8 +98,9 @@ func (e checker) checkTypeCalls(typ ir.Type) error {
 	return nil
 }
 
-// Validate references before argument evaluation can terminate the program.
-func (e checker) checkCalls(exprs ...ir.Expr) error {
+// Check subscripts independently of write access, including those nested
+// inside casts and function arguments in skipped expressions.
+func (e checker) checkReferences(exprs ...ir.Expr) error {
 	var err error
 	eval.Walk(func(expr ir.Expr) bool {
 		if err != nil {
@@ -111,6 +112,8 @@ func (e checker) checkCalls(exprs ...ir.Expr) error {
 			err = e.checkTypeCalls(x.Type)
 		case *ir.CallExpr:
 			err = e.checkMutableArgs(x)
+		case *ir.IndexExpr:
+			_, err = e.indexedType(x)
 		}
 
 		return err == nil
@@ -130,26 +133,24 @@ func (e checker) checkMutableArgs(call *ir.CallExpr) error {
 			continue
 		}
 
-		base, err := ArrayBase(call.Args[i], false)
+		arg := call.Args[i]
+		base, err := ArrayBase(arg, false)
 		if err != nil {
 			return fmt.Errorf("array parameter %q %w", param.Name, err)
 		}
 
-		arg, ok := e.Lookup(base.Name)
+		symbol, ok := e.Lookup(base.Name)
 		if !ok {
 			continue
 		}
 
-		if arg.Constant || arg.Type.ReadOnly {
+		if symbol.Constant || symbol.Type.ReadOnly {
 			return fmt.Errorf("cannot pass a readonly array to mutable parameter %q", param.Name)
 		}
 
-		typ := arg.Type
-		if indexed, ok := call.Args[i].(*ir.IndexExpr); ok {
-			typ, err = e.indexedType(indexed)
-			if err != nil {
-				return fmt.Errorf("array parameter %q: %w", param.Name, err)
-			}
+		typ, err := e.declaredType(arg)
+		if err != nil {
+			return fmt.Errorf("array parameter %q: %w", param.Name, err)
 		}
 
 		if !arrayReference(typ) {
@@ -392,7 +393,11 @@ func (e checker) checkOp(op ir.Op) error {
 
 func (e checker) checkSubject(expr ir.Expr) error {
 	typ, err := e.subjectType(expr)
-	if err != nil || typ.Kind != "" && !typ.CanBeInteger() {
+	if err != nil {
+		return fmt.Errorf("switch requires an integer: %w", err)
+	}
+
+	if typ.Kind != "" && !typ.CanBeInteger() {
 		return fmt.Errorf("switch requires an integer")
 	}
 
@@ -441,7 +446,11 @@ func (e checker) subjectType(expr ir.Expr) (value.Type, error) {
 		return value.BinaryType(x.Operator, value.Operand{Type: left}, rhs)
 	}
 
-	t := e.declaredType(expr)
+	t, err := e.declaredType(expr)
+	if err != nil {
+		return value.Type{}, err
+	}
+
 	return value.Type{
 		Kind:         t.Kind,
 		Width:        value.Unsized,
@@ -449,47 +458,42 @@ func (e checker) subjectType(expr ir.Expr) (value.Type, error) {
 	}, nil
 }
 
-func (e checker) declaredType(expr ir.Expr) ir.Type {
+func (e checker) declaredType(expr ir.Expr) (ir.Type, error) {
 	switch x := expr.(type) {
 	case *ir.Literal:
 		if x.Kind != "" {
-			return ir.Type{Kind: x.Kind}
+			return ir.Type{Kind: x.Kind}, nil
 		}
 
 		kind, _ := value.OperandType(x.Value)
-		return ir.Type{Kind: kind}
+		return ir.Type{Kind: kind}, nil
 	case *ir.Identifier:
 		if sym, ok := e.Lookup(x.Name); ok {
-			return sym.Type
+			return sym.Type, nil
 		}
 	case *ir.CastExpr:
-		return x.Type
+		return x.Type, nil
 	case *ir.IndexExpr:
-		typ, err := e.indexedType(x)
-		if err != nil {
-			return ir.Type{}
-		}
-
-		return typ
+		return e.indexedType(x)
 	case *ir.CallExpr:
 		if sym, ok := e.Lookup(x.Name); ok {
 			if sym.Function != nil {
 				if sym.Function.ReturnType == nil {
-					return ir.Type{Kind: "void"}
+					return ir.Type{Kind: "void"}, nil
 				}
 
-				return *sym.Function.ReturnType
+				return *sym.Function.ReturnType, nil
 			}
 		} else {
-			return ir.Type{Kind: "float"}
+			return ir.Type{Kind: "float"}, nil
 		}
 	case *ir.MeasureExpr:
-		return ir.Type{Kind: "bit"}
+		return ir.Type{Kind: "bit"}, nil
 	case *ir.ArrayExpr, *ir.SetExpr:
-		return ir.Type{Kind: "array"}
+		return ir.Type{Kind: "array"}, nil
 	}
 
-	return ir.Type{}
+	return ir.Type{}, nil
 }
 
 // Apply each bracket to the view left by the preceding bracket. Ranges
@@ -506,7 +510,11 @@ func (e checker) indexedType(expr *ir.IndexExpr) (ir.Type, error) {
 		expr = parent
 	}
 
-	typ := e.declaredType(expr.Value)
+	typ, err := e.declaredType(expr.Value)
+	if err != nil {
+		return ir.Type{}, err
+	}
+
 	rank := len(typ.Dimensions)
 	if typ.Kind == "array" && typ.Rank != nil {
 		if !e.constantExpr(typ.Rank) {

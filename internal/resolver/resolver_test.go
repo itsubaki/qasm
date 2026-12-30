@@ -151,6 +151,46 @@ func TestResolve_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "switchCastIndex",
+			text: `array[int,2] v; if(false){switch(int(v[{0,1}][0])){case 1{}}}`,
+			want: "arrays do not support set indexing",
+		},
+		{
+			name: "readonlySetSkipped",
+			text: `def f(readonly array[int,2] a){} array[int,2] v; if(false){f(v[{0,1}]);}`,
+			want: "arrays do not support set indexing",
+		},
+		{
+			name: "readonlyAxesAfterEnd",
+			text: `def stop()->int{end;} def f(int n,readonly array[int,2] a){} array[int,2] v; f(stop(),v[0:1,0:1]);`,
+			want: "too many array indices",
+		},
+		{
+			name: "readonlyCastAxes",
+			text: `def f(readonly array[int,2] a){} array[int,2] v; if(false){f(array[int,2](v)[0:1,0:1]);}`,
+			want: "too many array indices",
+		},
+		{
+			name: "readonlyRegisterAxes",
+			text: `def f(readonly array[bit,2] a){} bit[2] v; if(false){f(v[0:1,0:1]);}`,
+			want: "expected one register index",
+		},
+		{
+			name: "switchArraySet",
+			text: `array[float,2] v; if(false){switch(v[{0,1}][0]){case 1{}}}`,
+			want: "arrays do not support set indexing",
+		},
+		{
+			name: "switchExtraAxis",
+			text: `array[float,2] v; if(false){switch(v[0:1,0]){case 1{}}}`,
+			want: "too many array indices",
+		},
+		{
+			name: "switchNestedIndex",
+			text: `array[int,2] v; if(false){switch(1+v[0:1,0]){case 1{}}}`,
+			want: "too many array indices",
+		},
+		{
 			name: "andOne",
 			text: `qubit q; bit b=1; b &= measure q; if(b){reset q;}`,
 			want: "not statically known",
