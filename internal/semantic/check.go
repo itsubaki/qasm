@@ -111,7 +111,7 @@ func (e checker) checkReferences(exprs ...ir.Expr) error {
 		case *ir.CastExpr:
 			err = e.checkTypeCalls(x.Type)
 		case *ir.CallExpr:
-			err = e.checkMutableArgs(x)
+			err = e.checkArrayArgs(x)
 		case *ir.IndexExpr:
 			_, err = e.indexedType(x)
 		}
@@ -122,30 +122,33 @@ func (e checker) checkReferences(exprs ...ir.Expr) error {
 	return err
 }
 
-func (e checker) checkMutableArgs(call *ir.CallExpr) error {
+func (e checker) checkArrayArgs(call *ir.CallExpr) error {
 	sym, ok := e.Lookup(call.Name)
 	if !ok || sym.Function == nil {
 		return nil
 	}
 
 	for i, param := range sym.Function.Params {
-		if i >= len(call.Args) || param.Type.Kind != "array" || param.Type.ReadOnly {
+		if i >= len(call.Args) || param.Type.Kind != "array" {
 			continue
 		}
 
 		arg := call.Args[i]
-		base, err := ArrayBase(arg, false)
+		base, err := ArrayBase(arg, param.Type.ReadOnly)
 		if err != nil {
 			return fmt.Errorf("array parameter %q %w", param.Name, err)
 		}
 
-		symbol, ok := e.Lookup(base.Name)
-		if !ok {
-			continue
-		}
+		// Readonly parameters can borrow a cast temporary without a base.
+		if !param.Type.ReadOnly {
+			symbol, ok := e.Lookup(base.Name)
+			if !ok {
+				continue
+			}
 
-		if symbol.Constant || symbol.Type.ReadOnly {
-			return fmt.Errorf("cannot pass a readonly array to mutable parameter %q", param.Name)
+			if symbol.Constant || symbol.Type.ReadOnly {
+				return fmt.Errorf("cannot pass a readonly array to mutable parameter %q", param.Name)
+			}
 		}
 
 		typ, err := e.declaredType(arg)
@@ -529,22 +532,32 @@ func (e checker) indexedType(expr *ir.IndexExpr) (ir.Type, error) {
 		rank = n
 	}
 
+	var word bool
 	for _, sub := range slices.Backward(chain) {
 		if typ.Kind != "array" {
-			if typ.Kind != "bit" || typ.Size == nil {
-				return ir.Type{Kind: "bit"}, nil
+			if typ.Kind == "bit" && typ.Size == nil {
+				return ir.Type{}, fmt.Errorf("cannot index scalar bit")
 			}
 
 			if len(sub.Indices) != 1 {
 				return ir.Type{}, fmt.Errorf("expected one register index, got %d", len(sub.Indices))
 			}
 
+			// A word uses a temporary register throughout the index chain.
+			// Even its single-bit selection can be indexed again.
+			if typ.Kind == "int" || typ.Kind == "uint" || typ.Kind == "angle" {
+				word = true
+				continue
+			}
+
 			switch sub.Indices[0].(type) {
 			case *ir.RangeExpr, *ir.SetExpr:
 				continue
 			default:
-				return ir.Type{Kind: "bit"}, nil
+				typ = ir.Type{Kind: "bit"}
 			}
+
+			continue
 		}
 
 		if typ.Element == nil {
@@ -569,6 +582,10 @@ func (e checker) indexedType(expr *ir.IndexExpr) (ir.Type, error) {
 		if rank == 0 {
 			typ = *typ.Element
 		}
+	}
+
+	if word {
+		return ir.Type{Kind: "bit"}, nil
 	}
 
 	return typ, nil

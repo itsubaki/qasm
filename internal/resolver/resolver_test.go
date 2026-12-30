@@ -151,6 +151,46 @@ func TestResolve_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "readonlyScalarCell",
+			text: `def f(readonly array[int,2] a){} array[int,2] v; if(false){f(v[0]);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "readonlyWordSlice",
+			text: `def f(readonly array[bit,2] a){} uint[2] v=1; if(false){f(v[0:1]);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "readonlyTemporaryRegister",
+			text: `def f(readonly array[bit,2] a){} if(false){f("01");}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "readonlyScalarAfterEnd",
+			text: `def stop()->int{end;} def f(int n,readonly array[int,2] a){} array[int,2] v; f(stop(),v[0]);`,
+			want: "requires an array reference",
+		},
+		{
+			name: "switchScalarBitAgain",
+			text: `bit[2] b; if(false){switch(int(b[0][0])){case 1{}}}`,
+			want: "cannot index scalar bit",
+		},
+		{
+			name: "switchWordAxes",
+			text: `uint[2] b; if(false){switch(int(b[0:1,0:1])){case 1{}}}`,
+			want: "expected one register index",
+		},
+		{
+			name: "switchLiteralAxes",
+			text: `if(false){switch(int("10"[0:1,0:1])){case 1{}}}`,
+			want: "expected one register index",
+		},
+		{
+			name: "switchBinaryAxes",
+			text: `bit[2] b; if(false){switch(int((b & b)[0:1,0:1])){case 1{}}}`,
+			want: "expected one register index",
+		},
+		{
 			name: "switchCastIndex",
 			text: `array[int,2] v; if(false){switch(int(v[{0,1}][0])){case 1{}}}`,
 			want: "arrays do not support set indexing",
