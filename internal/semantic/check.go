@@ -468,6 +468,15 @@ func (e checker) expressionType(expr ir.Expr) (value.Type, error) {
 		return value.Type{}, err
 	}
 
+	// An omitted angle width still contributes its default precision
+	// to an integer quotient.
+	if t.Kind == "angle" && t.Size == nil {
+		return value.Type{
+			Kind:  "angle",
+			Width: value.DefaultAngleWidth,
+		}, nil
+	}
+
 	return value.Type{
 		Kind:         t.Kind,
 		Width:        value.Unsized,

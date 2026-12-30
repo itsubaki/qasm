@@ -180,7 +180,7 @@ func binaryType(op string, a, b Type, left, right any) (Type, error) {
 			return Type{}, fmt.Errorf("unexpected shift operand: %s", a.Kind)
 		}
 
-		if a.CanBeInteger() && !a.DynamicWidth && a.Width == Unsized && b.Width > 0 {
+		if a.CanBeInteger() && !a.DynamicWidth && a.Width == Unsized && (b.DynamicWidth || b.Width > 0) {
 			a.Width = defaultIntegerWidth
 		}
 

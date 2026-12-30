@@ -45,6 +45,51 @@ func TestResolve(t *testing.T) {
 		want []string
 	}{
 		{
+			name: "intIntLeftShiftIndex",
+			text: `int a=4; int[4] b=1; if((a<<b)[60]){x q;}`,
+			want: []string{"x"},
+		},
+		{
+			name: "intIntRightShiftIndex",
+			text: `int a=4; int[4] b=1; if((a>>b)[62]){x q;}`,
+			want: []string{"x"},
+		},
+		{
+			name: "intUintLeftShiftIndex",
+			text: `int a=4; uint[4] b=1; if((a<<b)[60]){x q;}`,
+			want: []string{"x"},
+		},
+		{
+			name: "intUintRightShiftIndex",
+			text: `int a=4; uint[4] b=1; if((a>>b)[62]){x q;}`,
+			want: []string{"x"},
+		},
+		{
+			name: "uintIntLeftShiftIndex",
+			text: `uint a=4; int[4] b=1; if((a<<b)[60]){x q;}`,
+			want: []string{"x"},
+		},
+		{
+			name: "uintIntRightShiftIndex",
+			text: `uint a=4; int[4] b=1; if((a>>b)[62]){x q;}`,
+			want: []string{"x"},
+		},
+		{
+			name: "uintUintLeftShiftIndex",
+			text: `uint a=4; uint[4] b=1; if((a<<b)[60]){x q;}`,
+			want: []string{"x"},
+		},
+		{
+			name: "uintUintRightShiftIndex",
+			text: `uint a=4; uint[4] b=1; if((a>>b)[62]){x q;}`,
+			want: []string{"x"},
+		},
+		{
+			name: "defaultAngleQuotientIndex",
+			text: `angle a=pi/2; if((a/a)[63]){x q;}`,
+			want: []string{"x"},
+		},
+		{
 			name: "selectedBranch",
 			text: `int i=0; i+=1; if (i==1) { h q; } else { x q; }`,
 			want: []string{"h"},

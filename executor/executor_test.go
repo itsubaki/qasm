@@ -4391,6 +4391,51 @@ func TestExecute_variables(t *testing.T) {
 		want string
 	}{
 		{
+			name: "intIntLeftShiftIndex",
+			text: `int a=4; int[4] b=1; int n=int((a<<b)[60]);`,
+			want: "map[a:4 b:1 n:1]",
+		},
+		{
+			name: "intIntRightShiftIndex",
+			text: `int a=4; int[4] b=1; int n=int((a>>b)[62]);`,
+			want: "map[a:4 b:1 n:1]",
+		},
+		{
+			name: "intUintLeftShiftIndex",
+			text: `int a=4; uint[4] b=1; int n=int((a<<b)[60]);`,
+			want: "map[a:4 b:1 n:1]",
+		},
+		{
+			name: "intUintRightShiftIndex",
+			text: `int a=4; uint[4] b=1; int n=int((a>>b)[62]);`,
+			want: "map[a:4 b:1 n:1]",
+		},
+		{
+			name: "uintIntLeftShiftIndex",
+			text: `uint a=4; int[4] b=1; int n=int((a<<b)[60]);`,
+			want: "map[a:4 b:1 n:1]",
+		},
+		{
+			name: "uintIntRightShiftIndex",
+			text: `uint a=4; int[4] b=1; int n=int((a>>b)[62]);`,
+			want: "map[a:4 b:1 n:1]",
+		},
+		{
+			name: "uintUintLeftShiftIndex",
+			text: `uint a=4; uint[4] b=1; int n=int((a<<b)[60]);`,
+			want: "map[a:4 b:1 n:1]",
+		},
+		{
+			name: "uintUintRightShiftIndex",
+			text: `uint a=4; uint[4] b=1; int n=int((a>>b)[62]);`,
+			want: "map[a:4 b:1 n:1]",
+		},
+		{
+			name: "defaultAngleQuotientIndex",
+			text: `int n=int((angle(pi/2)/angle(pi/2))[63]);`,
+			want: "map[n:1]",
+		},
+		{
 			name: "maskedRegisterIndex",
 			text: `bit[2] b="11"; int n=int((b & "01")[1]);`,
 			want: "map[n:1]",
