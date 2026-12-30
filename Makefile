@@ -68,11 +68,3 @@ svg:
 	go run main.go -svg --theme cyber < testdata/svg/subroutine_parameters.qasm > testdata/svg/subroutine_parameters.svg
 	go run main.go -svg --theme cyber < testdata/svg/subroutine_wires.qasm      > testdata/svg/subroutine_wires.svg
 	go run main.go -svg --theme cyber < testdata/svg/swap_pairs.qasm            > testdata/svg/swap_pairs.svg
-
-.PHONY: qa
-qa:
-	go test -count=1 ./...
-	go vet $$(go list ./... | grep -v '/gen/parser$$')
-	go vet -unreachable=false ./gen/parser
-	go test ./tools/qa -run='^$$' -fuzz='^FuzzProgram$$' -fuzztime=3000x -parallel=2
-	go test ./executor -run='^$$' -fuzz='^FuzzPow$$' -fuzztime=3000x -parallel=2

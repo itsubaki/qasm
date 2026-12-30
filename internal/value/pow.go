@@ -2,12 +2,12 @@ package value
 
 // Pow returns a^r, the base-a exponential of r.
 func Pow[T int | int64 | uint](a, r T) T {
-	if a == 0 {
-		return 0
-	}
-
 	if r == 0 {
 		return 1
+	}
+
+	if a == 0 {
+		return 0
 	}
 
 	// exponentiation by squaring
