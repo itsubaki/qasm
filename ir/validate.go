@@ -357,7 +357,13 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowCo
 			return fmt.Errorf("declaration %q requires global scope", node.Name)
 		}
 
-		if node.Name == "" || node.Input && node.Output || node.Constant && node.Value == nil {
+		if node.Type.Kind == "qubit" && (node.Value != nil || node.Constant || node.Input || node.Output) {
+			return fmt.Errorf("qubit declaration %q cannot have an initializer, const or I/O qualifier", node.Name)
+		}
+
+		invalidInput := node.Input && (node.Output || node.Value != nil)
+		invalidConstant := node.Constant && (node.Output || node.Value == nil)
+		if node.Name == "" || invalidInput || invalidConstant {
 			return fmt.Errorf("invalid declaration %q", node.Name)
 		}
 

@@ -227,12 +227,110 @@ func TestFixtureRoundTrip(t *testing.T) {
 	}
 }
 
+func TestExecute_invalidDeclarations(t *testing.T) {
+	cases := []struct {
+		name string
+		decl ir.Declaration
+		want string
+	}{
+		{
+			name: "initializedQubit",
+			decl: ir.Declaration{
+				Name: "q",
+				Type: ir.Type{
+					Kind: "qubit",
+				},
+				Value: &ir.Literal{
+					Value: int64(1),
+				},
+			},
+			want: "qubit declaration",
+		},
+		{
+			name: "missingQuantumInput",
+			decl: ir.Declaration{
+				Name: "q",
+				Type: ir.Type{
+					Kind: "qubit",
+				},
+				Input: true,
+			},
+			want: "qubit declaration",
+		},
+		{
+			name: "constantInputOverride",
+			decl: ir.Declaration{
+				Name: "a",
+				Type: ir.Type{
+					Kind: "int",
+				},
+				Input:    true,
+				Constant: true,
+				Value: &ir.Literal{
+					Value: int64(1),
+				},
+			},
+			want: "invalid declaration",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			circuit := &ir.Circuit{
+				Ops: []ir.Op{&c.decl},
+			}
+
+			inputs := map[string]any{
+				"a": int64(5),
+			}
+
+			if _, err := executor.Execute(circuit, executor.WithInputs(inputs)); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("Execute(%+v) error = %v, want containing %q", c.decl, err, c.want)
+			}
+
+			if _, err := svg.NewLayout(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("NewLayout(%+v) error = %v, want containing %q", c.decl, err, c.want)
+			}
+		})
+	}
+}
+
 func TestExecute_staticErrors(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
 		want string
 	}{
+		{
+			name: "mutableInCastDimension",
+			text: `def f(mutable array[int,2] a)->int{return 2;} array[int,2] a; if(false){int n=array[int,f(array[int,2](a))](a)[0];}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableSkippedBranch",
+			text: `def f(mutable array[int,2] a){a[0]=1;} array[int,2] a; if(false){f(array[int,2](a));}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableUncalledFunction",
+			text: `def f(mutable array[int,2] a){a[0]=1;} def g(readonly array[int,2] b){f(array[int,2](b)[0:1]);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableAfterEndArgument",
+			text: `def stop()->int{end;} def f(int n,mutable array[int,2] a){a[0]=1;} array[int,2] a; f(stop(),array[int,2](a));`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableInShortCircuit",
+			text: `def f(mutable array[int,2] a)->bool{return true;} array[int,2] a; bool b=false && f(array[int,2](a));`,
+			want: "requires an array reference",
+		},
+		{
+			name: "readonlySliceForwarded",
+			text: `def f(mutable array[int,2] a){a[0]=1;} def g(readonly array[int,2] a){f(a[0:1]);}`,
+			want: "readonly",
+		},
 		{
 			name: "temporaryArrayRow",
 			text: `include "stdgates.inc";

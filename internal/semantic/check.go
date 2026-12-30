@@ -66,11 +66,80 @@ func (e checker) size(x ir.Expr) (int, error) {
 }
 
 func (e checker) checkWidth(typ ir.Type) error {
+	if err := e.checkTypeCalls(typ); err != nil {
+		return err
+	}
+
 	return constant.Lookup(e.lookupConstant).CheckWidth(typ, e.size)
 }
 
-func (e checker) checkCasts(exprs ...ir.Expr) error {
+func (e checker) checkExpressions(exprs ...ir.Expr) error {
+	if err := e.checkCalls(exprs...); err != nil {
+		return err
+	}
+
 	return constant.Lookup(e.lookupConstant).CheckCasts(e.size, exprs...)
+}
+
+func (e checker) checkTypeCalls(typ ir.Type) error {
+	if err := e.checkCalls(typ.Size, typ.Rank); err != nil {
+		return err
+	}
+
+	if err := e.checkCalls(typ.Dimensions...); err != nil {
+		return err
+	}
+
+	if typ.Element != nil {
+		return e.checkTypeCalls(*typ.Element)
+	}
+
+	return nil
+}
+
+// Validate references before argument evaluation can terminate the program.
+func (e checker) checkCalls(exprs ...ir.Expr) error {
+	var err error
+	eval.Walk(func(expr ir.Expr) bool {
+		if err != nil {
+			return false
+		}
+
+		switch x := expr.(type) {
+		case *ir.CastExpr:
+			err = e.checkTypeCalls(x.Type)
+		case *ir.CallExpr:
+			err = e.checkMutableArgs(x)
+		}
+
+		return err == nil
+	}, exprs...)
+
+	return err
+}
+
+func (e checker) checkMutableArgs(call *ir.CallExpr) error {
+	sym, ok := e.Lookup(call.Name)
+	if !ok || sym.Function == nil {
+		return nil
+	}
+
+	for i, param := range sym.Function.Params {
+		if i >= len(call.Args) || param.Type.Kind != "array" || param.Type.ReadOnly {
+			continue
+		}
+
+		base, err := ArrayBase(call.Args[i], false)
+		if err != nil {
+			return fmt.Errorf("array parameter %q %w", param.Name, err)
+		}
+
+		if arg, ok := e.Lookup(base.Name); ok && (arg.Constant || arg.Type.ReadOnly) {
+			return fmt.Errorf("cannot pass a readonly array to mutable parameter %q", param.Name)
+		}
+	}
+
+	return nil
 }
 
 // Check static constraints even in skipped branches and uncalled functions.
@@ -93,7 +162,7 @@ func (e checker) checkOp(op ir.Op) error {
 			return err
 		}
 
-		if err := e.checkCasts(op.Value); err != nil {
+		if err := e.checkExpressions(op.Value); err != nil {
 			return err
 		}
 
@@ -103,7 +172,7 @@ func (e checker) checkOp(op ir.Op) error {
 
 		e.Bind(op.Name, Symbol{Type: op.Type})
 	case *ir.Alias:
-		if err := e.checkCasts(op.Value); err != nil {
+		if err := e.checkExpressions(op.Value); err != nil {
 			return err
 		}
 
@@ -117,9 +186,9 @@ func (e checker) checkOp(op ir.Op) error {
 			}
 		}
 
-		return e.checkCasts(op.Target, op.Value)
+		return e.checkExpressions(op.Target, op.Value)
 	case *ir.ExpressionStatement:
-		return e.checkCasts(op.Expression)
+		return e.checkExpressions(op.Expression)
 	case *ir.Return:
 		// A return expression may terminate execution before producing a value.
 		if !e.returnsValue && op.Value != nil {
@@ -130,25 +199,25 @@ func (e checker) checkOp(op ir.Op) error {
 			return fmt.Errorf("missing return value")
 		}
 
-		return e.checkCasts(op.Value)
+		return e.checkExpressions(op.Value)
 	case *ir.Reset:
-		return e.checkCasts(op.Operand)
+		return e.checkExpressions(op.Operand)
 	case *ir.Barrier:
-		return e.checkCasts(op.Operands...)
+		return e.checkExpressions(op.Operands...)
 	case *ir.Nop:
-		return e.checkCasts(op.Operands...)
+		return e.checkExpressions(op.Operands...)
 	case *ir.GateCall:
-		if err := e.checkCasts(op.Params...); err != nil {
+		if err := e.checkExpressions(op.Params...); err != nil {
 			return err
 		}
 
-		if err := e.checkCasts(op.Operands...); err != nil {
+		if err := e.checkExpressions(op.Operands...); err != nil {
 			return err
 		}
 
 		remaining := len(op.Operands)
 		for _, mod := range op.Modifiers {
-			if err := e.checkCasts(mod.Argument); err != nil {
+			if err := e.checkExpressions(mod.Argument); err != nil {
 				return err
 			}
 
@@ -198,7 +267,7 @@ func (e checker) checkOp(op ir.Op) error {
 			}
 		}
 
-		return e.checkCasts(op.Duration)
+		return e.checkExpressions(op.Duration)
 	case *ir.GateDefinition:
 		e.Bind(op.Name, Symbol{Gate: op})
 		child := e.enclosed()
@@ -245,7 +314,7 @@ func (e checker) checkOp(op ir.Op) error {
 	case *ir.Block:
 		return e.enclosed().checkBlock(op.Body)
 	case *ir.If:
-		if err := e.checkCasts(op.Condition); err != nil {
+		if err := e.checkExpressions(op.Condition); err != nil {
 			return err
 		}
 
@@ -255,13 +324,13 @@ func (e checker) checkOp(op ir.Op) error {
 
 		return e.enclosed().checkBlock(op.Else)
 	case *ir.While:
-		if err := e.checkCasts(op.Condition); err != nil {
+		if err := e.checkExpressions(op.Condition); err != nil {
 			return err
 		}
 
 		return e.enclosed().checkBlock(op.Body)
 	case *ir.For:
-		if err := e.checkCasts(op.Iterable); err != nil {
+		if err := e.checkExpressions(op.Iterable); err != nil {
 			return err
 		}
 
@@ -273,7 +342,7 @@ func (e checker) checkOp(op ir.Op) error {
 		child.Bind(op.Variable, Symbol{Type: op.Type})
 		return child.checkBlock(op.Body)
 	case *ir.Switch:
-		if err := e.checkCasts(op.Value); err != nil {
+		if err := e.checkExpressions(op.Value); err != nil {
 			return err
 		}
 
@@ -455,7 +524,7 @@ func SwitchCases(scope Scope, op *ir.Switch) (map[any][]ir.Op, error) {
 		}
 
 		for _, expr := range item.Values {
-			if err := e.checkCasts(expr); err != nil {
+			if err := e.checkExpressions(expr); err != nil {
 				return nil, err
 			}
 

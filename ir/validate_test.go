@@ -221,6 +221,117 @@ func TestValidate_invalid(t *testing.T) {
 		want    string
 	}{
 		{
+			name: "qubitInitializer",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "v",
+						Type: ir.Type{
+							Kind: "qubit",
+						},
+						Value: &ir.Literal{Value: int64(1)},
+					},
+				},
+			},
+			want: "qubit declaration",
+		},
+		{
+			name: "qubitInput",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "v",
+						Type: ir.Type{
+							Kind: "qubit",
+						},
+						Input: true,
+					},
+				},
+			},
+			want: "qubit declaration",
+		},
+		{
+			name: "qubitOutput",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "v",
+						Type: ir.Type{
+							Kind: "qubit",
+						},
+						Output: true,
+					},
+				},
+			},
+			want: "qubit declaration",
+		},
+		{
+			name: "constantQubit",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "v",
+						Type: ir.Type{
+							Kind: "qubit",
+						},
+						Constant: true,
+						Value:    &ir.Literal{Value: int64(1)},
+					},
+				},
+			},
+			want: "qubit declaration",
+		},
+		{
+			name: "constantInput",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "v",
+						Type: ir.Type{
+							Kind: "int",
+						},
+						Constant: true,
+						Input:    true,
+						Value:    &ir.Literal{Value: int64(1)},
+					},
+				},
+			},
+			want: "invalid declaration",
+		},
+		{
+			name: "inputInitializer",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "v",
+						Type: ir.Type{
+							Kind: "int",
+						},
+						Input: true,
+						Value: &ir.Literal{Value: int64(1)},
+					},
+				},
+			},
+			want: "invalid declaration",
+		},
+		{
+			name: "constantOutput",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "v",
+						Type: ir.Type{
+							Kind: "int",
+						},
+						Output:   true,
+						Constant: true,
+						Value:    &ir.Literal{Value: int64(1)},
+					},
+				},
+			},
+			want: "invalid declaration",
+		},
+		{
 			name: "blockLocalArray",
 			circuit: &ir.Circuit{
 				Ops: []ir.Op{

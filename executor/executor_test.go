@@ -2562,6 +2562,31 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "mutableSkippedBranch",
+			text: `def f(mutable array[int,2] a){a[0]=1;} array[int,2] a; if(false){f(array[int,2](a));}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableUncalledFunction",
+			text: `def f(mutable array[int,2] a){a[0]=1;} def g(readonly array[int,2] b){f(array[int,2](b)[0:1]);}`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableAfterEndArgument",
+			text: `def stop()->int{end;} def f(int n,mutable array[int,2] a){a[0]=1;} array[int,2] a; f(stop(),array[int,2](a));`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableInShortCircuit",
+			text: `def f(mutable array[int,2] a)->bool{return true;} array[int,2] a; bool b=false && f(array[int,2](a));`,
+			want: "requires an array reference",
+		},
+		{
+			name: "readonlySliceForwarded",
+			text: `def f(mutable array[int,2] a){a[0]=1;} def g(readonly array[int,2] a){f(a[0:1]);}`,
+			want: "readonly",
+		},
+		{
 			name: "mutableCast",
 			text: `def f(mutable array[int,2] a)->int{a[0]=77;return a[0];} array[int,2] a={1,2}; int n=f(array[int,2](a));`,
 			want: "requires an array reference",

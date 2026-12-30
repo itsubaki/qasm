@@ -219,6 +219,14 @@ Two scope and alias rules are now explicit. Input and output declarations requir
 
 A write through `f(array[int,2](a))` changed only a temporary copy. Both execution and SVG resolution now check the base expression before evaluating the argument. `TestExecute_staticErrors` covers direct casts, sliced casts and bit arrays. `TestConformance` checks write-through on a named slice and reading a readonly cast.
 
+### B59–B61 — Invalid declarations and mutable arguments (fixed)
+
+| ID | Failure | Regression coverage |
+|---|---|---|
+| B59 | Qubit allocation silently ignored initializers and input flags. | `TestExecute_invalidDeclarations` checks hand-built IR in the executor and SVG. |
+| B60 | An input could override the initializer of a compile-time constant. | `constantInputOverride` supplies 5 for a constant initialized to 1. |
+| B61 | An earlier argument could execute `end` before a mutable cast was rejected. | `TestExecute_staticErrors` checks skipped branches, uncalled functions, short circuits, cast dimensions, readonly forwarding and early termination. |
+
 ## Run history
 
 ### Initial iteration from de31a2b
