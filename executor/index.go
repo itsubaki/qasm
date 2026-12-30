@@ -160,8 +160,8 @@ func (e *executor) index(val any, kind indexKind, exprs ...ir.Expr) (*binding, e
 	case register:
 		var qubits []q.Qubit
 		var clbits []*bool
-		kind := "bit"
 
+		kind := "bit"
 		if val.qubits != nil {
 			kind, qubits = "qubit", []q.Qubit{}
 			for _, i := range indices {

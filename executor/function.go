@@ -110,11 +110,12 @@ func (e *executor) call(expr *ir.CallExpr) (any, error) {
 		// Resolve the signature before local declarations can shadow its constants.
 		child.returnType = ir.Type{}
 		if def.function.ReturnType != nil {
-			var err error
-			child.returnType, err = child.resolveType(*def.function.ReturnType)
+			typ, err := child.resolveType(*def.function.ReturnType)
 			if err != nil {
 				return nil, err
 			}
+
+			child.returnType = typ
 		}
 
 		err := child.run(def.function.Body)

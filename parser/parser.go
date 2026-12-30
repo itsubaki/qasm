@@ -15,10 +15,11 @@ type Program struct {
 
 func ParseProgram(text string) (*Program, error) {
 	errs := &listener.ErrorListener{}
-	stream := antlr.NewCommonTokenStream(lexerFor(text, errs), antlr.TokenDefaultChannel)
+	stream := antlr.NewCommonTokenStream(lex(text, errs), antlr.TokenDefaultChannel)
 	p := parser.Newqasm3Parser(stream)
 	p.RemoveErrorListeners()
 	p.AddErrorListener(errs)
+
 	tree := p.Program()
 	if len(errs.Errors) > 0 {
 		return nil, errs.Errors[0]

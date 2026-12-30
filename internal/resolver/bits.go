@@ -155,7 +155,9 @@ func (b bits) pack() any {
 				Kind:  "bit",
 				Width: len(b),
 			},
-			knownValue: knownValue{bits: b},
+			knownValue: knownValue{
+				bits: b,
+			},
 		}
 	}
 

@@ -102,6 +102,7 @@ func (r *resolver) forLoop(op *ir.For) error {
 			value:       item,
 			substituted: true,
 		})
+
 		switch err {
 		case errBreak:
 			return false, nil

@@ -116,7 +116,9 @@ func (e *executor) assignmentTarget(expr ir.Expr, operator string, measuring boo
 	a, ok := target.value.(*array)
 	bitArray := ok && isBitArray(a.typ)
 	if bitArray {
-		target = &binding{value: a.bitRegister()}
+		target = &binding{
+			value: a.bitRegister(),
+		}
 	}
 
 	typ := target.typ

@@ -150,7 +150,10 @@ func (src runtimeValue) commonValue(selections []index.Selection, row bool) any 
 	}
 
 	src.array = &a
-	dst := runtimeValue{typ: src.typ}
+	dst := runtimeValue{
+		typ: src.typ,
+	}
+
 	rowAxis := -1
 	if row {
 		// The remaining axis can be a column or a middle dimension.
@@ -307,6 +310,7 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) 
 				shape: a.shape,
 				view:  a.view,
 			}
+
 			if a.candidates != nil {
 				c = *a.candidates
 			}

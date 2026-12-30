@@ -93,13 +93,16 @@ func (r *resolver) destination(expr ir.Expr, read bool) (destination, error) {
 			return dst, fmt.Errorf("array assignment requires a full element index")
 		}
 
-		dst.typ = runtimeValue{typ: src.typ}
+		dst.typ = runtimeValue{
+			typ: src.typ,
+		}
 	}
 
 	if len(chain) == 0 {
 		if read {
 			dst.left = readBits(dst.current())
 		}
+
 		return dst, nil
 	}
 
@@ -161,7 +164,11 @@ func (r *resolver) store(dst destination, rhs any) error {
 			shape:       slices.Clone(a.shape),
 			arrayWrites: &arrayWrites{},
 		}
-		element := runtimeValue{typ: dst.typ.typ}
+
+		element := runtimeValue{
+			typ: dst.typ.typ,
+		}
+
 		if err := out.initialize(r.limits, element, rhs, false); err != nil {
 			return err
 		}

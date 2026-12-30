@@ -54,7 +54,10 @@ func (c *compiler) gateCall(ctx *parser.GateCallStatementContext) (ir.Op, error)
 				kind = ir.NegCtrl
 			}
 
-			var arg ir.Expr = &ir.Literal{Value: int64(1)}
+			var arg ir.Expr = &ir.Literal{
+				Value: int64(1),
+			}
+
 			if modifier.Expression() != nil {
 				x, err := c.expr(modifier.Expression())
 				if err != nil {

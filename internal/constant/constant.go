@@ -13,7 +13,12 @@ import (
 // Numbers returns a fresh set of the predefined mathematical constants.
 func Numbers() map[string]float64 {
 	return map[string]float64{
-		"pi": math.Pi, "π": math.Pi, "tau": 2 * math.Pi, "τ": 2 * math.Pi, "euler": math.E, "ℇ": math.E,
+		"pi":    math.Pi,
+		"π":     math.Pi,
+		"tau":   2 * math.Pi,
+		"τ":     2 * math.Pi,
+		"euler": math.E,
+		"ℇ":     math.E,
 	}
 }
 

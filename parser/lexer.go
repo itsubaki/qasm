@@ -6,7 +6,7 @@ import (
 	"github.com/itsubaki/qasm/listener"
 )
 
-func lexerFor(text string, errs *listener.ErrorListener) interface {
+func lex(text string, errs *listener.ErrorListener) interface {
 	antlr.Lexer
 	GetAllTokens() []antlr.Token
 } {
@@ -20,7 +20,8 @@ func lexerFor(text string, errs *listener.ErrorListener) interface {
 // It does not check whether the tokens form a valid program.
 func Lex(text string) ([]antlr.Token, error) {
 	errs := &listener.ErrorListener{}
-	lexer := lexerFor(text, errs)
+	lexer := lex(text, errs)
+
 	tokens := lexer.GetAllTokens()
 	if len(errs.Errors) > 0 {
 		return nil, errs.Errors[0]

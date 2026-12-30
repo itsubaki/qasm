@@ -34,7 +34,9 @@ func loopSource(labels exprtext.Values, op *ir.For, i int, convert bool) string 
 		selection = &ir.IndexExpr{
 			Value: op.Iterable,
 			Indices: []ir.Expr{
-				&ir.Literal{Value: int64(i)},
+				&ir.Literal{
+					Value: int64(i),
+				},
 			},
 		}
 	}

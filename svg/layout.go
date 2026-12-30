@@ -75,8 +75,7 @@ func (l *Layout) gateLabel(g *ir.Gate) string {
 	}
 
 	switch name {
-	case "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx", "rx", "ry", "rz",
-		"p", "phase", "swap", "id", "u1", "u2", "u3":
+	case "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx", "rx", "ry", "rz", "p", "phase", "swap", "id", "u1", "u2", "u3":
 		if upper := strings.ToUpper(name); !l.names[upper] && !l.keepCase[upper] {
 			name = upper
 		}

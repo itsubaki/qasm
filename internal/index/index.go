@@ -91,7 +91,6 @@ func Select(expr ir.Expr, size int, eval Evaluate) (Selection, error) {
 	}
 
 	n = Normalize(n, size)
-
 	if n < 0 || n >= int64(size) {
 		return Selection{}, fmt.Errorf("array index %d out of range for size %d", n, size)
 	}
@@ -129,7 +128,6 @@ func Range(expr *ir.RangeExpr, size int, eval Evaluate) (Selection, error) {
 
 		if i != 1 && size >= 0 {
 			n = Normalize(n, size)
-
 			if n < 0 || n >= int64(size) {
 				return Selection{}, fmt.Errorf("range endpoint %d out of range for size %d", n, size)
 			}

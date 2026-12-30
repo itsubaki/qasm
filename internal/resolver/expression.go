@@ -293,7 +293,10 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 
 			if src, ok := v.(runtimeValue); ok && src.array != nil {
 				row := *src.array
-				row.arrayWrites = &arrayWrites{writes: slices.Clone(src.array.writes)}
+				row.arrayWrites = &arrayWrites{
+					writes: slices.Clone(src.array.writes),
+				}
+
 				src.array = &row
 				v = src
 			}

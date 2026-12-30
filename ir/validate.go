@@ -81,7 +81,9 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool, flow flo
 				return fmt.Errorf("gate %q body[%d]: non-unitary gate operation %T", op.Name, i, child)
 			}
 
-			if err := validate(child, len(targets), 0, visiting, flowContext{inGate: true}); err != nil {
+			if err := validate(child, len(targets), 0, visiting, flowContext{
+				inGate: true,
+			}); err != nil {
 				return fmt.Errorf("gate %q body[%d]: %w", op.Name, i, err)
 			}
 		}

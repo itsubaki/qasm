@@ -273,7 +273,9 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 			return values[0], nil
 		}
 
-		return &ir.ConcatExpr{Values: values}, nil
+		return &ir.ConcatExpr{
+			Values: values,
+		}, nil
 	default:
 		if tree == nil {
 			return nil, fmt.Errorf("missing expression")
@@ -364,13 +366,17 @@ func (c *compiler) indexed(ctx parser.IIndexedIdentifierContext) (ir.Expr, error
 		return nil, fmt.Errorf("undefined %q", name)
 	}
 
-	var value ir.Expr = &ir.Identifier{Name: name}
+	var value ir.Expr = &ir.Identifier{
+		Name: name,
+	}
+
 	for _, index := range ctx.AllIndexOperator() {
-		var err error
-		value, err = c.indexExpr(value, index)
+		v, err := c.indexExpr(value, index)
 		if err != nil {
 			return nil, err
 		}
+
+		value = v
 	}
 
 	return value, nil
