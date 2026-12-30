@@ -2562,6 +2562,41 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "mutableArraySet",
+			text: `def f(mutable array[bit,2] a){} array[bit,2] v={0,0}; if(false){f(v[{0,1}]);}`,
+			want: "arrays do not support set indexing",
+		},
+		{
+			name: "mutableArraySetAfterRange",
+			text: `def f(mutable array[int,2] a){} def g(mutable array[int,2,2] x){f(x[0:1][{0,1}]);}`,
+			want: "arrays do not support set indexing",
+		},
+		{
+			name: "mutableExtraArrayAxis",
+			text: `def f(mutable array[int,2] a){} array[int,2] v; if(false){f(v[0:1,0:1]);}`,
+			want: "too many array indices",
+		},
+		{
+			name: "mutableExtraRegisterAxis",
+			text: `def f(mutable array[bit,2] a){} bit[2] v="00"; if(false){f(v[0:1,0:1]);}`,
+			want: "expected one register index",
+		},
+		{
+			name: "mutableExtraAxisAfterRow",
+			text: `def f(mutable array[int,2] a){} def g(mutable array[int,#dim=2] v){f(v[0][0:1,0:1]);}`,
+			want: "too many array indices",
+		},
+		{
+			name: "mutableSetAfterEnd",
+			text: `def stop()->int{end;} def f(int n,mutable array[int,2] a){} array[int,2] v; f(stop(),v[{0,1}]);`,
+			want: "arrays do not support set indexing",
+		},
+		{
+			name: "mutableExtraAxisAfterEnd",
+			text: `def stop()->int{end;} def f(int n,mutable array[int,2] a){} array[int,2] v; f(stop(),v[0:1,0:1]);`,
+			want: "too many array indices",
+		},
+		{
 			name: "mutableInputArray",
 			text: `def f(mutable array[int,2] a){} input array[int,2] v; if(false){f(v);}`,
 			want: "readonly",
@@ -4210,6 +4245,16 @@ func TestExecute_variables(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "mutableChainedRange",
+			text: `def f(mutable array[int,2] a){a[0]=7;} array[int,3] v={1,2,3}; f(v[1:2][1:-1:0]);`,
+			want: "map[v:[1 2 7]]",
+		},
+		{
+			name: "mutableRegisterSetAfterRow",
+			text: `def f(mutable array[bit,2] a){a[0]=1;} array[bit[2],1] v={"00"}; f(v[0][{1,0}]);`,
+			want: "map[v:[[false true]]]",
+		},
 		{
 			name: "integerConstant",
 			text: "const int a = 42;",

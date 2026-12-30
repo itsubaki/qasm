@@ -235,6 +235,15 @@ A write through `f(array[int,2](a))` changed only a temporary copy. Both executi
 | B63 | A scalar variable or fully indexed cell passed the mutable reference check. | `mutableScalarName`, `mutableScalarCell`, `mutableScalarBit` and `mutableSlicedCell` exercise scalar selections. |
 | B64 | Slicing a numeric word produced a temporary register accepted as a mutable reference. | `mutableWordSlice` and `mutableWordRowSlice` check detached slices. `TestConformance` verifies writes through bit register slices, register elements and array rows. |
 
+### B65–B66 — Mutable argument subscripts (fixed)
+
+| ID | Failure | Regression coverage |
+|---|---|---|
+| B65 | Set selection on an array passed static checks even though only registers support it. | `mutableArraySet`, `mutableArraySetAfterRange` and `mutableSetAfterEnd` cover skipped code and early termination. |
+| B66 | Multiple ranges in a single bracket exceeded the current rank. | `mutableExtraArrayAxis`, `mutableExtraRegisterAxis`, `mutableExtraAxisAfterRow` and `mutableExtraAxisAfterEnd` check each bracket against the remaining axes. |
+
+`TestConformance` checks write-through on chained slices and register sets, including a bit register selected from an array.
+
 ## Run history
 
 ### Initial iteration from de31a2b

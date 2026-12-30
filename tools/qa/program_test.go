@@ -81,6 +81,10 @@ func checkProgram(t *testing.T, src string, want uint) {
 }
 
 func TestConformance(t *testing.T) {
+	checkProgram(t, `def f(mutable array[int,2] a){a[0]=7;} array[int,3] v={1,2,3}; f(v[1:2][1:-1:0]); uint answer=uint(v[2]);`, 7)
+	checkProgram(t, `def f(mutable array[bit,2] a){a[0]=1;} bit[2] v="00"; f(v[{1,0}]); uint answer=uint(v);`, 1)
+	checkProgram(t, `def f(mutable array[bit,2] a){a[0]=1;} array[bit[2],1] v={"00"}; f(v[0][{1,0}]); uint answer=uint(v[0]);`, 1)
+
 	checkProgram(t, `def setFirst(mutable array[bit,2] a){a[0]=1;} bit[3] v="000"; setFirst(v[1:2]); uint answer=uint(v);`, 2)
 	checkProgram(t, `def setFirst(mutable array[bit,2] a){a[0]=1;} array[bit[2],1] v={"00"}; setFirst(v[0]); uint answer=uint(v[0]);`, 2)
 	checkProgram(t, `def setFirst(mutable array[int,2] a){a[0]=7;} array[int,2,2] v; setFirst(v[1]); uint answer=uint(v[1,0]);`, 7)
@@ -305,6 +309,41 @@ func TestExecute_staticErrors(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "mutableArraySet",
+			text: `def f(mutable array[bit,2] a){} array[bit,2] v={0,0}; if(false){f(v[{0,1}]);}`,
+			want: "arrays do not support set indexing",
+		},
+		{
+			name: "mutableArraySetAfterRange",
+			text: `def f(mutable array[int,2] a){} def g(mutable array[int,2,2] x){f(x[0:1][{0,1}]);}`,
+			want: "arrays do not support set indexing",
+		},
+		{
+			name: "mutableExtraArrayAxis",
+			text: `def f(mutable array[int,2] a){} array[int,2] v; if(false){f(v[0:1,0:1]);}`,
+			want: "too many array indices",
+		},
+		{
+			name: "mutableExtraRegisterAxis",
+			text: `def f(mutable array[bit,2] a){} bit[2] v="00"; if(false){f(v[0:1,0:1]);}`,
+			want: "expected one register index",
+		},
+		{
+			name: "mutableExtraAxisAfterRow",
+			text: `def f(mutable array[int,2] a){} def g(mutable array[int,#dim=2] v){f(v[0][0:1,0:1]);}`,
+			want: "too many array indices",
+		},
+		{
+			name: "mutableSetAfterEnd",
+			text: `def stop()->int{end;} def f(int n,mutable array[int,2] a){} array[int,2] v; f(stop(),v[{0,1}]);`,
+			want: "arrays do not support set indexing",
+		},
+		{
+			name: "mutableExtraAxisAfterEnd",
+			text: `def stop()->int{end;} def f(int n,mutable array[int,2] a){} array[int,2] v; f(stop(),v[0:1,0:1]);`,
+			want: "too many array indices",
+		},
 		{
 			name: "mutableInputArray",
 			text: `def f(mutable array[int,2] a){} input array[int,2] v; if(false){f(v);}`,

@@ -3,6 +3,7 @@ package semantic
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/internal/eval"
@@ -143,7 +144,15 @@ func (e checker) checkMutableArgs(call *ir.CallExpr) error {
 			return fmt.Errorf("cannot pass a readonly array to mutable parameter %q", param.Name)
 		}
 
-		if !e.arrayReference(call.Args[i]) {
+		typ := arg.Type
+		if indexed, ok := call.Args[i].(*ir.IndexExpr); ok {
+			typ, err = e.indexedType(indexed)
+			if err != nil {
+				return fmt.Errorf("array parameter %q: %w", param.Name, err)
+			}
+		}
+
+		if !arrayReference(typ) {
 			return fmt.Errorf("array parameter %q requires an array reference", param.Name)
 		}
 	}
@@ -153,8 +162,7 @@ func (e checker) checkMutableArgs(call *ir.CallExpr) error {
 
 // A bit register shares its cells with an array view. Indexing a numeric
 // word instead produces a temporary copy, even when the result is a slice.
-func (e checker) arrayReference(expr ir.Expr) bool {
-	typ := e.declaredType(expr)
+func arrayReference(typ ir.Type) bool {
 	return typ.Kind == "" || typ.Kind == "array" || typ.Kind == "bit" && typ.Size != nil
 }
 
@@ -457,65 +465,12 @@ func (e checker) declaredType(expr ir.Expr) ir.Type {
 	case *ir.CastExpr:
 		return x.Type
 	case *ir.IndexExpr:
-		// Each scalar subscript removes one axis. A range preserves it.
-		var removed int64
-		for {
-			for _, idx := range x.Indices {
-				switch idx.(type) {
-				case *ir.RangeExpr, *ir.SetExpr:
-					continue
-				default:
-					removed++
-				}
-			}
-
-			parent, ok := x.Value.(*ir.IndexExpr)
-			if !ok {
-				break
-			}
-
-			x = parent
-		}
-
-		t := e.declaredType(x.Value)
-		if t.Kind != "array" {
-			if t.Kind == "bit" && removed == 0 {
-				return t
-			}
-
-			return ir.Type{Kind: "bit"}
-		}
-
-		if t.Element == nil {
+		typ, err := e.indexedType(x)
+		if err != nil {
 			return ir.Type{}
 		}
 
-		rank := int64(len(t.Dimensions))
-		if t.Rank != nil {
-			if !e.constantExpr(t.Rank) {
-				return ir.Type{}
-			}
-
-			v, err := e.Eval(t.Rank)
-			if err != nil {
-				return ir.Type{}
-			}
-
-			rank, err = value.Integer(v)
-			if err != nil {
-				return ir.Type{}
-			}
-		}
-
-		if removed == rank {
-			return *t.Element
-		}
-
-		if removed > rank {
-			return ir.Type{Kind: "bit"}
-		}
-
-		return t
+		return typ
 	case *ir.CallExpr:
 		if sym, ok := e.Lookup(x.Name); ok {
 			if sym.Function != nil {
@@ -535,6 +490,80 @@ func (e checker) declaredType(expr ir.Expr) ir.Type {
 	}
 
 	return ir.Type{}
+}
+
+// Apply each bracket to the view left by the preceding bracket. Ranges
+// preserve axes, but each axis can be selected only once per bracket.
+func (e checker) indexedType(expr *ir.IndexExpr) (ir.Type, error) {
+	var chain []*ir.IndexExpr
+	for {
+		chain = append(chain, expr)
+		parent, ok := expr.Value.(*ir.IndexExpr)
+		if !ok {
+			break
+		}
+
+		expr = parent
+	}
+
+	typ := e.declaredType(expr.Value)
+	rank := len(typ.Dimensions)
+	if typ.Kind == "array" && typ.Rank != nil {
+		if !e.constantExpr(typ.Rank) {
+			return ir.Type{}, nil
+		}
+
+		n, err := e.size(typ.Rank)
+		if err != nil {
+			return ir.Type{}, nil
+		}
+
+		rank = n
+	}
+
+	for _, sub := range slices.Backward(chain) {
+		if typ.Kind != "array" {
+			if typ.Kind != "bit" || typ.Size == nil {
+				return ir.Type{Kind: "bit"}, nil
+			}
+
+			if len(sub.Indices) != 1 {
+				return ir.Type{}, fmt.Errorf("expected one register index, got %d", len(sub.Indices))
+			}
+
+			switch sub.Indices[0].(type) {
+			case *ir.RangeExpr, *ir.SetExpr:
+				continue
+			default:
+				return ir.Type{Kind: "bit"}, nil
+			}
+		}
+
+		if typ.Element == nil {
+			return ir.Type{}, nil
+		}
+
+		if len(sub.Indices) > rank {
+			return ir.Type{}, fmt.Errorf("too many array indices: got=%d, rank=%d", len(sub.Indices), rank)
+		}
+
+		for _, idx := range sub.Indices {
+			switch idx.(type) {
+			case *ir.SetExpr:
+				return ir.Type{}, fmt.Errorf("arrays do not support set indexing")
+			case *ir.RangeExpr:
+				continue
+			default:
+				rank--
+			}
+		}
+
+		if rank == 0 {
+			typ = *typ.Element
+		}
+	}
+
+	return typ, nil
 }
 
 // The nil key denotes default. A matching case can itself have an empty body.
