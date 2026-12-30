@@ -7,6 +7,7 @@ import (
 
 	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/internal/eval"
+	"github.com/itsubaki/qasm/internal/exprtext"
 	"github.com/itsubaki/qasm/internal/gatecheck"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
@@ -543,10 +544,27 @@ func (e checker) indexedType(expr *ir.IndexExpr) (ir.Type, error) {
 				return ir.Type{}, fmt.Errorf("expected one register index, got %d", len(sub.Indices))
 			}
 
-			// A word uses a temporary register throughout the index chain.
-			// Even its single-bit selection can be indexed again.
-			if typ.Kind == "int" || typ.Kind == "uint" || typ.Kind == "angle" {
+			switch typ.Kind {
+			case "float", "bool", "complex", "duration", "stretch":
+				return ir.Type{}, fmt.Errorf("cannot index %s", exprtext.Text(sub.Value))
+			case "int", "uint", "angle":
+				if typ.Size == nil {
+					if typ.Kind != "angle" {
+						return ir.Type{}, fmt.Errorf("cannot index %s", exprtext.Text(sub.Value))
+					}
+
+					typ.Size = &ir.Literal{
+						Value: int64(value.DefaultAngleWidth),
+					}
+				}
+
+				// The first selection on a word always creates a temporary
+				// register, even for one bit. Later selections use bit rules.
 				word = true
+				typ = ir.Type{
+					Kind: "bit",
+					Size: typ.Size,
+				}
 				continue
 			}
 

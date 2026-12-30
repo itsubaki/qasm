@@ -2562,6 +2562,46 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "wordThirdIndex",
+			text: `uint[2] v=3; if(false){int n=int(v[0][0][0]);}`,
+			want: "cannot index scalar bit",
+		},
+		{
+			name: "wordSliceScalarIndex",
+			text: `uint[2] v=3; if(false){int n=int(v[0:1][0][0]);}`,
+			want: "cannot index scalar bit",
+		},
+		{
+			name: "wordArrayScalarIndex",
+			text: `array[int[2],1] v; if(false){int n=int(v[0][0][0][0]);}`,
+			want: "cannot index scalar bit",
+		},
+		{
+			name: "floatSubscript",
+			text: `float v=1.0; if(false){int n=int(v[0]);}`,
+			want: "cannot index",
+		},
+		{
+			name: "unsizedIntegerSubscript",
+			text: `int v=1; if(false){int n=int(v[0]);}`,
+			want: "cannot index",
+		},
+		{
+			name: "integerLiteralSubscript",
+			text: `if(false){int n=int(3[0]);}`,
+			want: "cannot index",
+		},
+		{
+			name: "unreachableBooleanSubscript",
+			text: `def f(bool v)->int{return int(v[0]);}`,
+			want: "cannot index",
+		},
+		{
+			name: "scalarAfterEnd",
+			text: `end; float v=1.0; int n=int(v[0]);`,
+			want: "cannot index",
+		},
+		{
 			name: "readonlyScalarCell",
 			text: `def f(readonly array[int,2] a){} array[int,2] v; if(false){f(v[0]);}`,
 			want: "requires an array reference",
@@ -4329,6 +4369,16 @@ func TestExecute_variables(t *testing.T) {
 			name: "readonlyBitView",
 			text: `def first(readonly array[bit,2] a)->int{return int(a[0]);} bit[2] b="01"; int n=first(b[{1,0}]);`,
 			want: "map[n:1]",
+		},
+		{
+			name: "defaultAngleSelection",
+			text: `angle v=0; int n=int(v[0][0]);`,
+			want: "map[n:0 v:0]",
+		},
+		{
+			name: "wordReslicedAfterSingleBit",
+			text: `uint[2] v=3; int n=int(v[0][0:0][0]);`,
+			want: "map[n:1 v:3]",
 		},
 		{
 			name: "wordSelection",
