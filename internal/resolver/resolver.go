@@ -10,6 +10,8 @@ import (
 	"github.com/itsubaki/qasm/ir"
 )
 
+type bindings map[string]any
+
 type register struct {
 	qubits []ir.Qubit
 	clbits []ir.Clbit
@@ -22,6 +24,8 @@ func (reg register) size() int {
 
 type functionInfo struct {
 	*ir.FunctionDefinition
+	pure      ir.Expr
+	flow      flow
 	values    bindings
 	registers map[string]register
 }
@@ -45,21 +49,22 @@ type variable struct {
 }
 
 type resolver struct {
-	out          Result
-	registers    map[string]register
-	values       bindings
-	functions    map[string]functionInfo
-	gates        map[string]gateInfo
-	hardware     map[int64]ir.Qubit
-	calls        int
-	ended        bool
-	iterations   int
-	maxExpansion int
+	out       Result
+	registers map[string]register
+	values    bindings
+	functions map[string]functionInfo
+	gates     map[string]gateInfo
+	hardware  map[int64]ir.Qubit
+	calls     int
+	loopDepth int
+	limits    limits
 }
 
 func newResolver() *resolver {
 	r := &resolver{
-		maxExpansion: DefaultMaxExpansion,
+		limits: limits{
+			max: DefaultMaxExpansion,
+		},
 		out: Result{
 			Names:    make(map[string]bool),
 			KeepCase: make(map[string]bool),
@@ -88,20 +93,21 @@ func newResolver() *resolver {
 
 func (r *resolver) resolve(ops []ir.Op) error {
 	for i, op := range ops {
-		if r.ended {
-			break
+		err := r.operation(op)
+		if limit := r.operations(0); limit != nil {
+			return limit
 		}
 
-		if err := r.operation(op); err != nil {
+		if limit := r.wires(0); limit != nil {
+			return limit
+		}
+
+		if err != nil {
 			if err == errBreak || err == errContinue {
 				return err
 			}
 
 			return fmt.Errorf("operation[%d]: %w", i, err)
-		}
-
-		if len(r.out.Ops)+len(r.out.Phases) > r.maxExpansion || len(r.out.Qubits)+len(r.out.Clbits) > r.maxExpansion {
-			return r.expansionError()
 		}
 	}
 
@@ -126,6 +132,8 @@ func (r *resolver) operation(op ir.Op) error {
 		r.out.Names[op.Name] = true
 		r.functions[op.Name] = functionInfo{
 			FunctionDefinition: op,
+			pure:               r.pureReturn(op),
+			flow:               r.bodyFlow(op.Body),
 			values:             r.values,
 			registers:          r.registers,
 		}
@@ -140,7 +148,7 @@ func (r *resolver) operation(op ir.Op) error {
 			return err
 		}
 
-		return r.gate(op, nil)
+		return r.gate(op, nil, nil)
 	case *ir.Measurement:
 		return r.measurement(op.Qubits, op.Clbits)
 	case *ir.Reset:
@@ -244,8 +252,7 @@ func (r *resolver) operation(op ir.Op) error {
 	case *ir.Continue:
 		return errContinue
 	case *ir.End:
-		r.ended = true
-		return nil
+		return errEnd
 	default:
 		return fmt.Errorf("unsupported circuit operation %T", op)
 	}
@@ -319,8 +326,8 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 			return fmt.Errorf("invalid register size %d", n)
 		}
 
-		if n > int64(r.maxExpansion-len(r.out.Qubits)-len(r.out.Clbits)) {
-			return r.expansionError()
+		if err := r.wires(int(n)); err != nil {
+			return err
 		}
 
 		size = n
@@ -364,9 +371,10 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 		delete(r.registers, op.Name)
 		if !op.Constant {
 			initial = &variable{
-				value:    initial,
-				declared: declared,
-				readOnly: op.Input,
+				value:       initial,
+				substituted: r.loopDepth > 0,
+				declared:    declared,
+				readOnly:    op.Input,
 			}
 		}
 
@@ -384,9 +392,10 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 			}
 
 			r.values[op.Name] = &variable{
-				value:    initial,
-				declared: declared,
-				readOnly: op.Input,
+				value:       initial,
+				substituted: r.loopDepth > 0,
+				declared:    declared,
+				readOnly:    op.Input,
 			}
 		}
 	}

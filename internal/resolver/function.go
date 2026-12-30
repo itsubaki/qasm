@@ -3,9 +3,7 @@ package resolver
 import (
 	"fmt"
 	"maps"
-	"strings"
 
-	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
@@ -44,9 +42,13 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	// Evaluate all arguments in the caller before any signature expressions.
 	args := make([]variable, len(expr.Args))
 	var refs []arrayRef
+	var captured bindings
 	for i, arg := range expr.Args {
 		var err error
 		param := function.Params[i]
+		if param.Type.Kind != "qubit" {
+			captured = r.values.capture(captured, arg)
+		}
 		switch param.Type.Kind {
 		case "array":
 			src, err := r.arrayArgument(arg, param.Type.ReadOnly)
@@ -94,7 +96,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	r.registers = maps.Clone(function.registers)
 
 	var qubits []ir.Qubit
-	var params []string
+	var params []ir.Expr
 
 	seen := make(map[ir.Qubit]bool)
 	for i, param := range function.Params {
@@ -123,7 +125,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 				}
 			}
 
-			params = append(params, values.expressionText(expr.Args[i]))
+			params = append(params, expr.Args[i])
 			delete(r.registers, param.Name)
 			r.values[param.Name] = binding
 			continue
@@ -169,17 +171,13 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 		return nil, fmt.Errorf("void function %q used as a value", expr.Name)
 	}
 
-	// A single return using only arguments, constants and builtins has no
-	// observable effects. All other calls remain opaque.
-	if len(qubits) == 0 && len(refs) == 0 && len(function.Body) == 1 {
-		if ret, ok := function.Body[0].(*ir.Return); ok && ret.Value != nil && constant.Lookup(r.expressionInput).Expr(ret.Value) {
-			v, err := r.readOperand(ret.Value)
-			if err != nil {
-				return nil, err
-			}
-
-			return result.convert(v)
+	if function.pure != nil {
+		v, err := r.readOperand(function.pure)
+		if err != nil {
+			return nil, err
 		}
+
+		return result.convert(v)
 	}
 
 	// Do not reuse values that an opaque function may
@@ -189,16 +187,23 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	}
 
 	if len(qubits) > 0 {
-		label := expr.Name
-		if len(params) > 0 {
-			label += "(" + strings.Join(params, ",") + ")"
-		}
-
 		r.out.Ops = append(r.out.Ops, &Subroutine{
-			Name:   label,
+			Name:   expr.Name,
+			Params: params,
+			Values: captured,
 			Qubits: qubits,
 		})
-	} else if !asValue {
+	}
+
+	if function.flow&ends != 0 {
+		if function.flow != ends {
+			return nil, fmt.Errorf("end in %q is not statically known", expr.Name)
+		}
+
+		return nil, errEnd
+	}
+
+	if len(qubits) == 0 && !asValue {
 		return nil, fmt.Errorf("subroutine %q has no quantum operands", expr.Name)
 	}
 
@@ -207,14 +212,4 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	}
 
 	return result, nil
-}
-
-// A parameter is available for folding but is not a compile-time constant
-// for width and control-count checks.
-func (r *resolver) expressionInput(name string) (bool, bool) {
-	if v, ok := r.values[name].(*variable); ok {
-		return isStatic(v.load()), true
-	}
-
-	return r.lookupConstant(name)
 }

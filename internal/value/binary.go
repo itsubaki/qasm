@@ -23,13 +23,13 @@ func Binary(operator string, left, right any) (any, error) {
 		fallthrough
 	case "&", "|", "^":
 		if a, ok := left.(Bit); ok {
-			if b, ok := right.([]bool); ok && len(b) == 1 {
+			if OperandOf(right).acceptsScalarBit() {
 				left = []bool{bool(a)}
 			}
 		}
 
 		if b, ok := right.(Bit); ok {
-			if a, ok := left.([]bool); ok && len(a) == 1 {
+			if OperandOf(left).acceptsScalarBit() {
 				right = []bool{bool(b)}
 			}
 		}

@@ -12,6 +12,7 @@ import (
 )
 
 var (
+	errEnd      = errors.New("end")
 	errBreak    = errors.New("break outside loop")
 	errContinue = errors.New("continue outside loop")
 )
@@ -29,6 +30,9 @@ func (r *resolver) block(body []ir.Op, name string, binding *variable) error {
 	r.gates = maps.Clone(gates)
 
 	if binding != nil {
+		r.loopDepth++
+		defer func() { r.loopDepth-- }()
+
 		delete(r.registers, name)
 		r.values[name] = binding
 	}
@@ -48,7 +52,7 @@ func (r *resolver) branch(op *ir.If) error {
 	}
 
 	if !known {
-		return fmt.Errorf("if condition %s is not statically known", r.values.expressionText(op.Condition))
+		return fmt.Errorf("if condition is not statically known")
 	}
 
 	if yes {
@@ -65,7 +69,7 @@ func (r *resolver) switchBlock(op *ir.Switch) error {
 	}
 
 	if !isStatic(v) {
-		return fmt.Errorf("switch value %s is not statically known", r.values.expressionText(op.Value))
+		return fmt.Errorf("switch value is not statically known")
 	}
 
 	body, err := semantic.SwitchBody(staticScope{resolver: r}, op, v)
@@ -83,11 +87,9 @@ func (r *resolver) forLoop(op *ir.For) error {
 	}
 
 	run := func(v any) (bool, error) {
-		if r.iterations >= r.maxExpansion {
-			return false, r.expansionError()
+		if err := r.limits.iteration(); err != nil {
+			return false, err
 		}
-
-		r.iterations++
 
 		item, err := typ.convert(v)
 		if err != nil {
@@ -106,7 +108,7 @@ func (r *resolver) forLoop(op *ir.For) error {
 			return true, nil
 		}
 
-		return !r.ended, err
+		return err == nil, err
 	}
 
 	if bounds, ok := op.Iterable.(*ir.RangeExpr); ok {
@@ -141,41 +143,47 @@ func (r *resolver) forLoop(op *ir.For) error {
 // Take a snapshot before any iteration can change the source.
 func (r *resolver) loopItems(expr ir.Expr) ([]any, error) {
 	if set, ok := expr.(*ir.SetExpr); ok {
-		items := make([]any, len(set.Values))
+		items := make([]any, r.limits.loopSize(len(set.Values)))
 		for i, x := range set.Values {
 			v, err := r.readOperand(x)
 			if err != nil {
 				return nil, err
 			}
 
-			items[i] = v
+			if i < len(items) {
+				items[i] = v
+			}
 		}
 
 		return items, nil
 	}
 
-	v, err := r.readOperand(expr)
+	v, err := r.eval(expr)
 	if err != nil {
 		return nil, err
 	}
 
 	switch src := v.(type) {
 	case []bool:
-		items := make([]any, len(src))
-		for i, b := range src {
-			items[i] = value.Bit(b)
+		items := make([]any, r.limits.loopSize(len(src)))
+		for i := range items {
+			items[i] = value.Bit(src[i])
 		}
 
 		return items, nil
 	case runtimeValue:
-		if src.array != nil && len(src.array.shape) == 1 && src.array.shape[0] >= 0 {
-			n := src.array.shape[0]
-			// Keep one extra item so run reports the limit only when the
-			// loop reaches it. A break or end may stop iteration sooner.
-			if remaining := r.maxExpansion - r.iterations; n > remaining {
-				n = remaining + 1
+		if src.array == nil && src.isBitVector() && !src.typ.DynamicWidth && src.typ.Width >= 0 {
+			n := r.limits.loopSize(src.typ.Width)
+			items := make([]any, n)
+			for i := range items {
+				items[i] = src.bits.at(i).scalar()
 			}
 
+			return items, nil
+		}
+
+		if src.array != nil && len(src.array.shape) == 1 && src.array.shape[0] >= 0 {
+			n := r.limits.loopSize(src.array.shape[0])
 			items := make([]any, n)
 			for i := range items {
 				items[i] = src.cell([]int{i})

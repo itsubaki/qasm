@@ -34,6 +34,38 @@ func TestBinaryType(t *testing.T) {
 		want value.Type
 	}{
 		{
+			name: "scalarLessThanVector",
+			op:   "<",
+			lhs: value.Type{
+				Kind:  "bit",
+				Width: value.Unsized,
+			},
+			rhs: value.Type{
+				Kind:  "bit",
+				Width: 1,
+			},
+			want: value.Type{
+				Kind:  "bool",
+				Width: value.Unsized,
+			},
+		},
+		{
+			name: "vectorGreaterThanScalar",
+			op:   ">=",
+			lhs: value.Type{
+				Kind:         "bit",
+				DynamicWidth: true,
+			},
+			rhs: value.Type{
+				Kind:  "bit",
+				Width: value.Unsized,
+			},
+			want: value.Type{
+				Kind:  "bool",
+				Width: value.Unsized,
+			},
+		},
+		{
 			name: "signedExponent",
 			op:   "**",
 			lhs:  integer,

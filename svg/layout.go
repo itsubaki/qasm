@@ -82,13 +82,18 @@ func (l *Layout) gateLabel(g *ir.Gate) string {
 		}
 	}
 
-	name = resolver.GateName(g, name)
-	if params := display.Params; params != "" {
+	name = modifiedName(g, name)
+	if len(display.Params) > 0 {
+		params := bindings(display.Values).expressionList(display.Params)
 		return name + "(" + params + ")"
 	}
 
+	return name + numericParams(g)
+}
+
+func numericParams(g *ir.Gate) string {
 	if len(g.Params) == 0 {
-		return name
+		return ""
 	}
 
 	params := make([]string, len(g.Params))
@@ -96,7 +101,7 @@ func (l *Layout) gateLabel(g *ir.Gate) string {
 		params[i] = fmt.Sprint(v)
 	}
 
-	return name + "(" + strings.Join(params, ",") + ")"
+	return "(" + strings.Join(params, ",") + ")"
 }
 
 type Layer struct {
@@ -146,13 +151,17 @@ func NewLayout(circuit *ir.Circuit, options ...Option) (*Layout, error) {
 	}
 
 	layout := &Layout{
-		Wires:        slices.Concat(r.Qubits, r.Clbits),
-		Layers:       []Layer{},
-		GlobalPhases: r.Phases,
-		numQubits:    len(r.Qubits),
-		display:      r.Display,
-		names:        r.Names,
-		keepCase:     r.KeepCase,
+		Wires:  slices.Concat(r.Qubits, r.Clbits),
+		Layers: []Layer{},
+
+		numQubits: len(r.Qubits),
+		display:   r.Display,
+		names:     r.Names,
+		keepCase:  r.KeepCase,
+	}
+
+	for _, phase := range r.Phases {
+		layout.GlobalPhases = append(layout.GlobalPhases, phaseLabel(phase))
 	}
 
 	for _, cur := range r.Ops {
@@ -169,7 +178,13 @@ func NewLayout(circuit *ir.Circuit, options ...Option) (*Layout, error) {
 			}
 
 			separated = len(op.Qubits) > 1
-		case *resolver.Subroutine, *ir.Barrier:
+		case *resolver.Subroutine:
+			cur = &resolver.Subroutine{
+				Name:   subroutineLabel(op),
+				Qubits: op.Qubits,
+			}
+			separated = true
+		case *ir.Barrier:
 			separated = true
 		case *ir.Measurement:
 			separated = len(op.Clbits) > 0

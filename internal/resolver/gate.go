@@ -189,7 +189,9 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 		return fmt.Errorf("gate durations are unsupported during static resolution")
 	}
 
+	var values bindings
 	for _, param := range op.Params {
+		values = r.values.capture(values, param)
 		if _, err := r.numericArgument(param); err != nil {
 			return err
 		}
@@ -198,6 +200,7 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 	var modifiers []ir.Modifier
 	var controlCount int
 	for _, modifier := range op.Modifiers {
+		values = r.values.capture(values, modifier.Argument)
 		mod := ir.Modifier{
 			Kind: modifier.Kind,
 		}
@@ -276,8 +279,8 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 		})
 	}
 
-	if broadcast.Size() > r.maxExpansion-len(r.out.Ops)-len(r.out.Phases) {
-		return r.expansionError()
+	if err := r.operations(broadcast.Size()); err != nil {
+		return err
 	}
 
 	for i := range broadcast.Size() {
@@ -295,7 +298,7 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 			gate.Qubits = append(gate.Qubits, operand.qubits[index])
 		}
 
-		if err := r.gate(gate, op); err != nil {
+		if err := r.gate(gate, op, values); err != nil {
 			return err
 		}
 	}
@@ -338,7 +341,7 @@ func checkResolvedGate(op *ir.Gate) error {
 	return gatecheck.Operands(op.Name, len(operands), targets, 0)
 }
 
-func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
+func (r *resolver) gate(op *ir.Gate, source *ir.GateCall, values bindings) error {
 	var display GateDisplay
 	if info := standardGate(op.Name); source == nil && op.Body == nil && info.controls > 0 {
 		display.StandardTarget = true
@@ -366,12 +369,13 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 			info := r.gates[source.Name]
 			display.StandardTarget = info.controls > 0
 			display.Swap = info.swap
-			display.Params = r.values.expressionList(source.Params)
+			display.Params = source.Params
+			display.Values = values
 		} else {
 			display.Swap = op.Body == nil && strings.EqualFold(op.Name, "swap")
 		}
 
-		if display.StandardTarget || display.Swap || display.Params != "" {
+		if display.StandardTarget || display.Swap || len(display.Params) > 0 {
 			r.out.Display[op] = display
 		}
 
@@ -384,19 +388,11 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	}
 
 	if len(controls) == 0 {
-		var phase string
-		if source != nil {
-			phase = r.values.phaseText(source)
-		} else {
-			params := make([]string, len(op.Params))
-			for i, value := range op.Params {
-				params[i] = fmt.Sprint(value)
-			}
-
-			phase = GateName(op, op.Name) + "(" + strings.Join(params, ",") + ")"
-		}
-
-		r.out.Phases = append(r.out.Phases, phase)
+		r.out.Phases = append(r.out.Phases, Phase{
+			Gate:   op,
+			Source: source,
+			Values: values,
+		})
 		return nil
 	}
 
@@ -406,7 +402,8 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	gate.Name = "P"
 	display.PhaseTarget = true
 	if source != nil {
-		display.Params = r.values.expressionList(source.Params)
+		display.Params = source.Params
+		display.Values = values
 	}
 
 	r.out.Display[&gate] = display

@@ -2,6 +2,7 @@
 package qa
 
 import (
+	"encoding/xml"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1350,6 +1351,94 @@ func TestNewLayout_staticControlFlow(t *testing.T) {
 		want want
 	}{
 		{
+			name: "measuredBitComparison",
+			text: `bit b=measure q[0]; bit[1] v="1"; rx(int(b<v)*pi) q[1]; rx(int(v<=b)*pi) q[2];`,
+			want: want{
+				Wires: []ir.Qubit{0, 1, 2},
+				State: 2,
+			},
+		},
+		{
+			name: "measuredBitComparisonOne",
+			text: `x q[0]; bit b=measure q[0]; bit[1] v="1"; rx(int(b<v)*pi) q[1]; rx(int(v<=b)*pi) q[2];`,
+			want: want{
+				Wires: []ir.Qubit{0, 0, 1, 2},
+				State: 5,
+			},
+		},
+		{
+			name: "returnBeforeEnd",
+			text: `def f(qubit a){x a;return;end;} f(q[1]);x q[2];`,
+			want: want{
+				Wires: []ir.Qubit{1, 2},
+				State: 3,
+			},
+		},
+		{
+			name: "shortCircuitEnd",
+			text: `def stop()->bool{end;return true;} def f(qubit a){bool b=false && stop();x a;} f(q[1]);x q[2];`,
+			want: want{
+				Wires: []ir.Qubit{1, 2},
+				State: 3,
+			},
+		},
+		{
+			name: "endInLoop",
+			text: `def stop(qubit a){x a;end;} for int i in [0:2]{stop(q[i]);} x q[2];`,
+			want: want{
+				Wires: []ir.Qubit{0},
+				State: 4,
+			},
+		},
+		{
+			name: "endInExpression",
+			text: `def stop()->int {end;return 1;} int n=0; n=stop(); x q[2];`,
+			want: want{
+				Wires: []ir.Qubit{},
+				State: 0,
+			},
+		},
+		{
+			name: "nestedEnd",
+			text: `def stop(){end;} def outer(qubit a){x a; stop();} outer(q[1]); x q[2];`,
+			want: want{
+				Wires: []ir.Qubit{1},
+				State: 2,
+			},
+		},
+		{
+			name: "measuredBitLoop",
+			text: `array[bit,2] a={0,1}; a[0]=measure q[1]; for bit b in a { x q[0]; break; }`,
+			want: want{
+				Wires: []ir.Qubit{1, 0},
+				State: 4,
+			},
+		},
+		{
+			name: "partialRegisterLoop",
+			text: `bit[2] a="01"; a[0]=measure q[1]; for bit b in a { x q[0]; }`,
+			want: want{
+				Wires: []ir.Qubit{1, 0, 0},
+				State: 0,
+			},
+		},
+		{
+			name: "nestedPureFunction",
+			text: `def add(int n)->int{return n+1;} def pos(int n)->int{return add(n);} x q[pos(0)];`,
+			want: want{
+				Wires: []ir.Qubit{1},
+				State: 2,
+			},
+		},
+		{
+			name: "readonlyLookup",
+			text: `def pos(readonly array[int,2] a)->int{return a[1];} array[int,2] a={0,1}; x q[pos(a)];`,
+			want: want{
+				Wires: []ir.Qubit{1},
+				State: 2,
+			},
+		},
+		{
 			name: "pureIndexFunction",
 			text: `def position(int n) -> int { return 2-n; } for int i in [0:1] { x q[position(i)]; }`,
 			want: want{
@@ -1533,6 +1622,92 @@ func TestExecute_readOnlyMeasurement(t *testing.T) {
 
 			if !ir.Equal(circuit, original) {
 				t.Errorf("NewLayout(%q) changed the input circuit", c.text)
+			}
+		})
+	}
+}
+
+func TestSVG_rotationParameters(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want []int
+	}{
+		{
+			name: "fixedWidthSum",
+			text: `uint[2] i=0; i=2; rx((i+i)*pi/4) q;`,
+			want: []int{0},
+		},
+		{
+			name: "wordIndex",
+			text: `uint[2] i=0; i=2; rx(int(i[0])*pi) q;`,
+			want: []int{1},
+		},
+		{
+			name: "loopLocal",
+			text: `for int i in [0:1] { int j=i; rx(j*pi) q; }`,
+			want: []int{0, 1},
+		},
+		{
+			name: "loopVector",
+			text: `for int i in [0:1] { bit[2] a=bit[2](i); rx(int(a)*pi) q; }`,
+			want: []int{0, 1},
+		},
+		{
+			name: "loopBit",
+			text: `for int i in [0:1] { bit a=bit(i); rx(int(a)*pi) q; }`,
+			want: []int{0, 1},
+		},
+		{
+			name: "loopAngle",
+			text: `for int i in [0:1] { angle[4] a=i*pi; rx(a) q; }`,
+			want: []int{0, 1},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			const prefix = `include "stdgates.inc"; qubit q; `
+			circuit, _ := checkIR(t, prefix+c.text, false)
+			diagram, err := svg.SVG(circuit, svg.DefaultConfig)
+			if err != nil {
+				t.Fatalf("SVG(%q): %v", c.text, err)
+			}
+
+			var doc struct {
+				Text []string `xml:"text"`
+			}
+			if err := xml.Unmarshal([]byte(diagram), &doc); err != nil {
+				t.Fatal(err)
+			}
+
+			var labels []string
+			for _, label := range doc.Text {
+				if strings.HasPrefix(label, "RX(") {
+					labels = append(labels, label)
+				}
+			}
+
+			if len(labels) != len(c.want) {
+				t.Fatalf("SVG(%q) labels=%v, want %d rotations", c.text, labels, len(c.want))
+			}
+
+			for i, label := range labels {
+				replay, err := compiler.Compile(prefix + "rx" + label[2:] + " q;")
+				if err != nil {
+					t.Errorf("Compile(%q): %v", label, err)
+					continue
+				}
+
+				result, err := executor.Execute(replay)
+				if err != nil {
+					t.Errorf("Execute(%q): %v", label, err)
+					continue
+				}
+
+				if p := result.Q.Probability(); !(p[c.want[i]] > 1-1e-12) {
+					t.Errorf("rotation[%d] %q: probabilities=%v, want state %d", i, label, p, c.want[i])
+				}
 			}
 		})
 	}

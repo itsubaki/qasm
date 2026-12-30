@@ -9,7 +9,7 @@ const DefaultMaxExpansion = resolver.DefaultMaxExpansion
 type Option = resolver.Option
 
 // WithMaxExpansion limits loop iterations, operations including global phases,
-// wires and cells copied for a sparse array write. Each category has its own
+// wires and cells materialized in a single array snapshot or reshape. Each category has its own
 // count. Non-positive values disable the limits.
 func WithMaxExpansion(n int) Option {
 	return resolver.WithMaxExpansion(n)

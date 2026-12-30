@@ -1,15 +1,17 @@
-package resolver
+package svg
 
 import (
 	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/itsubaki/qasm/angle"
+	"github.com/itsubaki/qasm/internal/resolver"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
 )
 
-func GateName(gate *ir.Gate, name string) string {
+func modifiedName(gate *ir.Gate, name string) string {
 	var b strings.Builder
 	for _, mod := range gate.Modifiers {
 		switch mod.Kind {
@@ -86,17 +88,41 @@ func (r bindings) expressionText(expr ir.Expr) string {
 
 		return fmt.Sprint(expr.Value)
 	case *ir.Identifier:
-		// Loop variables and assignments have no separate nodes in the diagram.
-		if v, ok := r[expr.Name].(*variable); ok && v.substituted {
-			switch n := value.Unwrap(v.load()).(type) {
-			case int, int64, uint, float64, bool:
-				text := r.expressionText(&ir.Literal{Value: n})
-				if strings.HasPrefix(text, "-") {
-					return "(" + text + ")"
+		if v, ok := r[expr.Name]; ok {
+			switch n := v.(type) {
+			case *angle.Angle:
+				return fmt.Sprintf("angle[%d](%q)", n.Bits, n.BitString)
+			case value.Bit:
+				return fmt.Sprintf("bit(%t)", n)
+			case []bool:
+				var bits strings.Builder
+				bits.WriteByte('"')
+				for _, bit := range n {
+					if bit {
+						bits.WriteByte('1')
+					} else {
+						bits.WriteByte('0')
+					}
 				}
-
-				return text
+				bits.WriteByte('"')
+				return bits.String()
 			}
+
+			text := r.expressionText(&ir.Literal{Value: value.Unwrap(v)})
+			typ := value.OperandOf(v)
+			if typ.Width > 0 && (typ.Kind == "uint" || typ.Kind == "int") {
+				return fmt.Sprintf("%s[%d](%s)", typ.Kind, typ.Width, text)
+			}
+
+			if typ.Kind == "uint" {
+				return "uint(" + text + ")"
+			}
+
+			if strings.HasPrefix(text, "-") {
+				return "(" + text + ")"
+			}
+
+			return text
 		}
 
 		return expr.Name
@@ -159,4 +185,20 @@ func (r bindings) expressionText(expr ir.Expr) string {
 	default:
 		return "?"
 	}
+}
+
+func subroutineLabel(op *resolver.Subroutine) string {
+	if len(op.Params) == 0 {
+		return op.Name
+	}
+
+	return op.Name + "(" + bindings(op.Values).expressionList(op.Params) + ")"
+}
+
+func phaseLabel(p resolver.Phase) string {
+	if p.Source != nil {
+		return bindings(p.Values).phaseText(p.Source)
+	}
+
+	return modifiedName(p.Gate, p.Gate.Name) + numericParams(p.Gate)
 }

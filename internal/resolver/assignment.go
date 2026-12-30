@@ -19,7 +19,11 @@ type destination struct {
 }
 
 func (r *resolver) assign(op *ir.Assignment) error {
-	return eval.Assign(op.Target, op.Value, r.destination, func(expr ir.Expr, dst destination) (any, error) {
+	target := func(expr ir.Expr) (destination, error) {
+		return r.destination(expr, op.Operator != "=")
+	}
+
+	return eval.Assign(op.Target, op.Value, target, func(expr ir.Expr, dst destination) (any, error) {
 		rhs, err := r.eval(expr)
 		if err != nil {
 			return nil, err
@@ -42,7 +46,7 @@ func (r *resolver) writable(name string) (*variable, error) {
 	return v, nil
 }
 
-func (r *resolver) destination(expr ir.Expr) (destination, error) {
+func (r *resolver) destination(expr ir.Expr, read bool) (destination, error) {
 	var dst destination
 	base, chain := indexChain(expr)
 	name, ok := base.(*ir.Identifier)
@@ -60,7 +64,9 @@ func (r *resolver) destination(expr ir.Expr) (destination, error) {
 	if src, ok := v.value.(runtimeValue); ok && src.array != nil {
 		if len(chain) == 0 {
 			dst.typ = src
-			dst.left = readBits(src)
+			if read {
+				dst.left = readBits(src)
+			}
 			return dst, nil
 		}
 
@@ -91,7 +97,9 @@ func (r *resolver) destination(expr ir.Expr) (destination, error) {
 	}
 
 	if len(chain) == 0 {
-		dst.left = readBits(dst.current())
+		if read {
+			dst.left = readBits(dst.current())
+		}
 		return dst, nil
 	}
 
@@ -125,6 +133,10 @@ func (r *resolver) destination(expr ir.Expr) (destination, error) {
 		dst.typ = runtimeVector(len(ref.bits))
 	}
 
+	if !read {
+		return dst, nil
+	}
+
 	k := knowledge(dst.current())
 	if k.bits == nil {
 		k.bits = make(bits, typ.typ.Width)
@@ -150,7 +162,7 @@ func (r *resolver) store(dst destination, rhs any) error {
 			arrayWrites: &arrayWrites{},
 		}
 		element := runtimeValue{typ: dst.typ.typ}
-		if err := out.initialize(element, rhs, false); err != nil {
+		if err := out.initialize(r.limits, element, rhs, false); err != nil {
 			return err
 		}
 
@@ -189,16 +201,11 @@ func (r *resolver) store(dst destination, rhs any) error {
 		src := v.value.(runtimeValue)
 		a := src.array
 		if a.items == nil || len(a.writes) > 0 || a.view != nil {
-			size := 1
-			for _, n := range a.shape {
-				if n <= 0 || n > r.maxExpansion/size {
-					return r.expansionError()
-				}
-
-				size *= n
+			src, err = src.snapshot(r.limits, a.shape)
+			if err != nil {
+				return err
 			}
 
-			src = src.snapshot(a.shape)
 			v.value = src
 		}
 

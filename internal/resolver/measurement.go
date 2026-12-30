@@ -130,8 +130,10 @@ func (r *resolver) measureTarget(target ir.Expr) (measurementTarget, error) {
 		return measurementTarget{}, err
 	}
 
-	if src.isBitArray() && src.array.shape[0] > r.maxExpansion {
-		return measurementTarget{}, r.expansionError()
+	if src.isBitArray() {
+		if err := r.limits.cells(src.array.shape); err != nil {
+			return measurementTarget{}, err
+		}
 	}
 
 	return measurementTarget{

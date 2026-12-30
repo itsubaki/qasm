@@ -609,6 +609,13 @@ func TestSVG_elements(t *testing.T) {
 		want want
 	}{
 		{
+			name: "typedLoopParameters",
+			text: `def f(uint[2] n,qubit a){} qubit q; for uint[2] i in [1:2]{ f(i,q);gphase(i*pi); }`,
+			want: want{
+				Contains: []string{">f(uint[2](1))</text>", ">f(uint[2](2))</text>", "gphase(uint[2](1)*pi); gphase(uint[2](2)*pi)"},
+			},
+		},
+		{
 			name: "arrayCastParameters",
 			text: `include "stdgates.inc"; array[int,2] a={1,0}; qubit q; rx(array[float,2](a)[0]) q; rx(array[int[3],2](a)[0]) q;`,
 			want: want{Contains: []string{">RX(array[float,2](a)[0])</text>", ">RX(array[int[3],2](a)[0])</text>"}},

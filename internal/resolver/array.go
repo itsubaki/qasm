@@ -163,7 +163,7 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 			}
 		}
 
-		if err := a.initialize(element, source.load(), explicit); err != nil {
+		if err := a.initialize(r.limits, element, source.load(), explicit); err != nil {
 			return runtimeValue{}, err
 		}
 	}

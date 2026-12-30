@@ -565,6 +565,16 @@ func TestNewLayout_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "conditionalEnd",
+			text: `def stop(bit b,qubit a){if(b){end;}} qubit q; bit b=measure q; stop(b,q); reset q;`,
+			want: "not statically known",
+		},
+		{
+			name: "measuredLoopIndex",
+			text: `qubit[2] q; bit[2] b="00"; b[0]=measure q[0]; for bit v in b {reset q[int(v)];}`,
+			want: "static number",
+		},
+		{
 			name: "duplicateMeasurementSource",
 			text: `qubit[2] q; bit[2] b; b=measure q[{0,0}];`,
 			want: "duplicate qubit",

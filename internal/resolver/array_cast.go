@@ -7,10 +7,14 @@ import (
 	"github.com/itsubaki/qasm/internal/value"
 )
 
-func (a *arrayValue) initialize(element runtimeValue, v any, explicit bool) error {
+func (a *arrayValue) initialize(l limits, element runtimeValue, v any, explicit bool) error {
 	if element.scalar().ScalarBit() && len(a.shape) == 1 {
 		// Copy a deferred row as a unit before splitting it into cells.
 		if src, ok := v.(runtimeValue); ok && src.isBitArray() && src.array.candidates != nil {
+			if err := l.cells(src.array.shape); err != nil {
+				return err
+			}
+
 			v = src.bitRow(nil)
 		}
 
@@ -19,7 +23,12 @@ func (a *arrayValue) initialize(element runtimeValue, v any, explicit bool) erro
 
 	if src, ok := v.(runtimeValue); ok && src.array != nil {
 		if explicit && src.typ.Kind == "bit" {
-			src = src.reshapeBits(element, len(a.shape))
+			var err error
+			src, err = src.reshapeBits(l, element, len(a.shape))
+			if err != nil {
+				return err
+			}
+
 			v = src
 		}
 
@@ -29,7 +38,12 @@ func (a *arrayValue) initialize(element runtimeValue, v any, explicit bool) erro
 		// current value of partially written cells, not just a write mask.
 		partial := src.array.items != nil && len(src.array.writes) > 0
 		if src.array.candidates != nil || conversion.Kind == value.ConversionTruth && partial {
-			src = src.snapshot(src.array.shape)
+			var err error
+			src, err = src.snapshot(l, src.array.shape)
+			if err != nil {
+				return err
+			}
+
 			v = src
 		}
 
@@ -49,7 +63,7 @@ func (a *arrayValue) initialize(element runtimeValue, v any, explicit bool) erro
 	}
 
 	var err error
-	a.items, err = element.arrayItems(a.shape, v, explicit, false)
+	a.items, err = element.arrayItems(l, a.shape, v, explicit, false)
 	return err
 }
 
@@ -96,7 +110,7 @@ func convertWrites(writes []arrayWrite, conversion value.BitConversion) []arrayW
 }
 
 // One innermost axis of scalar bits is equivalent to a bit register.
-func (src runtimeValue) reshapeBits(element runtimeValue, rank int) runtimeValue {
+func (src runtimeValue) reshapeBits(l limits, element runtimeValue, rank int) (runtimeValue, error) {
 	a := src.array
 	out := &arrayValue{
 		arrayWrites: &arrayWrites{},
@@ -111,10 +125,19 @@ func (src runtimeValue) reshapeBits(element runtimeValue, rank int) runtimeValue
 		out.shape = append(slices.Clone(a.shape), src.typ.Width)
 		width = value.Unsized
 	default:
-		return src
+		return src, nil
 	}
 
 	if a.items != nil || len(a.writes) > 0 {
+		shape := a.shape
+		if rank > len(shape) {
+			shape = out.shape
+		}
+
+		if err := l.cells(shape); err != nil {
+			return runtimeValue{}, err
+		}
+
 		out.items = src.snapshotItems(nil, rank)
 	} else {
 		out.zero = a.zero
@@ -122,12 +145,16 @@ func (src runtimeValue) reshapeBits(element runtimeValue, rank int) runtimeValue
 
 	src.array = out
 	src.typ.Width = width
-	return src
+	return src, nil
 }
 
 // A snapshot owns the current cells. Its source views and pending writes
 // have already been applied and must not be replayed on the copy.
-func (src runtimeValue) snapshot(shape []int) runtimeValue {
+func (src runtimeValue) snapshot(l limits, shape []int) (runtimeValue, error) {
+	if err := l.cells(shape); err != nil {
+		return runtimeValue{}, err
+	}
+
 	row := *src.array
 	row.shape = shape
 	src.array = &row
@@ -139,7 +166,7 @@ func (src runtimeValue) snapshot(shape []int) runtimeValue {
 		arrayWrites: &arrayWrites{},
 	}
 
-	return src
+	return src, nil
 }
 
 // Nested rows and rank-changing casts cannot reuse the source axes.
@@ -176,7 +203,7 @@ func (src runtimeValue) snapshotItems(path []int, rank int) []any {
 
 // Convert each leaf using the declared element type. Check every row, not
 // just the first, and copy values when initializing from another array.
-func (element runtimeValue) arrayItems(shape []int, v any, explicit, nested bool) ([]any, error) {
+func (element runtimeValue) arrayItems(l limits, shape []int, v any, explicit, nested bool) ([]any, error) {
 	items, ok := v.([]any)
 	if src, typed := v.(runtimeValue); typed && src.array != nil {
 		if !explicit && !element.matchesElement(src) {
@@ -199,7 +226,12 @@ func (element runtimeValue) arrayItems(shape []int, v any, explicit, nested bool
 
 		items, ok = src.array.items, true
 		if nested && (src.array.candidates != nil || src.array.zero || len(src.array.writes) > 0) && !slices.Contains(shape, value.Unsized) {
-			items = src.snapshot(shape).array.items
+			copy, err := src.snapshot(l, shape)
+			if err != nil {
+				return nil, err
+			}
+
+			items = copy.array.items
 		}
 
 		if items == nil {
@@ -230,7 +262,7 @@ func (element runtimeValue) arrayItems(shape []int, v any, explicit, nested bool
 	for i, item := range items {
 		var err error
 		if len(shape) > 1 {
-			out[i], err = element.arrayItems(shape[1:], item, explicit, true)
+			out[i], err = element.arrayItems(l, shape[1:], item, explicit, true)
 		} else {
 			if _, ok := item.([]any); ok {
 				return nil, fmt.Errorf("expected scalar array element")

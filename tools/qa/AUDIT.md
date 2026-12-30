@@ -162,6 +162,18 @@ A producer can mark the first declaration of `bit b=0; qubit q; b=measure q;` as
 
 With an expansion limit of one, `qubit q; array[int,3] a={0,1,2}; for int i in a { reset q; break; }` should draw one reset. The resolver rejected the array length before entering the loop. It now checks the iteration budget when entering each iteration. `TestWithMaxExpansion` covers both early exit and exhaustion, and `TestCLI` checks the flag.
 
+### B35–B39 — Static resolution and diagram labels (fixed)
+
+| ID | Failure | Regression coverage |
+| --- | --- | --- |
+| B35 | Replacing a sized integer with a bare number changed modular arithmetic and made word indexing invalid. | `TestSVG_rotationParameters` extracts XML labels, recompiles them and checks deterministic states for `fixedWidthSum` and `wordIndex`. |
+| B36 | A call containing `end` left later operations in the diagram. | `TestNewLayout_staticControlFlow` checks direct, nested and loop exits, early returns and short-circuiting. `conditionalEnd` checks rejection when termination is uncertain. |
+| B37 | Unknown scalar bits failed ordering comparisons against one-bit vectors. | `measuredBitComparison` and `measuredBitComparisonOne` cover both operand orders and measurement outcomes. |
+| B38 | Reading a partially measured bit array as a number lost its known iteration count. | `measuredBitLoop`, `partialRegisterLoop` and `measuredLoopIndex` distinguish known length from unknown wire selection. |
+| B39 | Loop-local identifiers survived expansion with no binding in the diagram. | `TestSVG_rotationParameters` replays each iteration separately for integers, bits, vectors and angles. |
+
+`TestCLI` exercises the array reshape limit. `TestWithMaxExpansion` checks the inclusive cell bound and counts a terminal subroutine box against the operation limit. The static control-flow table also checks nested pure calls and readonly array lookups.
+
 ## Run history
 
 ### Initial iteration from de31a2b

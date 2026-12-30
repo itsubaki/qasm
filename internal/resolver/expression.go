@@ -208,7 +208,7 @@ func (r *resolver) numericArgument(expr ir.Expr) (any, error) {
 func (r *resolver) number(expr ir.Expr) (any, error) {
 	v, err := r.eval(expr)
 	if err == nil && !isStatic(v) {
-		return nil, fmt.Errorf("expression %s is not a static number", r.values.expressionText(expr))
+		return nil, fmt.Errorf("expression %T is not a static number", expr)
 	}
 
 	return v, err
@@ -321,7 +321,7 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 	src = runtimeOperand(v)
 	first := src.isWord()
 	if !first && !src.isBitVector() {
-		return nil, false, fmt.Errorf("cannot index %s", r.values.expressionText(expr.Value))
+		return nil, false, fmt.Errorf("cannot index %T", expr.Value)
 	}
 
 	word = word || first

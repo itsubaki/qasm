@@ -53,6 +53,13 @@ func TestCLI(t *testing.T) {
 	run("int x=;", 1, "-validate")
 	run(bell, 1, "-max-qubits", "1")
 
+	const reshape = `qubit q; array[bit[2],3] a; a[0][0]=measure q; array[bit,3,2] b; b=array[bit,3,2](a);`
+	if out := run(reshape, 1, "-svg", "-svg-max-expansion", "2"); !strings.Contains(out, "array expansion exceeds 2") {
+		t.Errorf("qasm -svg: got %q, want array expansion error", out)
+	}
+
+	run(reshape, 0, "-svg", "-svg-max-expansion", "6")
+
 	const loop = `qubit q; for int i in [1:3] { reset q; }`
 	if out := run(loop, 1, "-svg", "-svg-max-expansion", "2"); !strings.Contains(out, "expansion exceeds 2") {
 		t.Errorf("qasm -svg-max-expansion 2: got %q, want expansion limit error", out)

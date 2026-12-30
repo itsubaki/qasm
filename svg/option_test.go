@@ -68,6 +68,23 @@ func TestWithMaxExpansion(t *testing.T) {
 			wantErr: "expansion exceeds 2",
 		},
 		{
+			name:    "sparseCastExceeded",
+			text:    `qubit q; array[bit[2],3] a; a[0][0]=measure q; array[bit,3,2] b=array[bit,3,2](a);`,
+			options: []svg.Option{svg.WithMaxExpansion(5)},
+			wantErr: "array expansion exceeds 5",
+		},
+		{
+			name:    "sparseCastInclusive",
+			text:    `qubit q; array[bit[2],3] a; a[0][0]=measure q; array[bit,3,2] b=array[bit,3,2](a);`,
+			options: []svg.Option{svg.WithMaxExpansion(6)},
+		},
+		{
+			name:    "endAfterBox",
+			text:    `def stop(qubit a){end;} qubit q; reset q; stop(q);`,
+			options: []svg.Option{svg.WithMaxExpansion(1)},
+			wantErr: "operation expansion exceeds 1",
+		},
+		{
 			name:    "sparseArrayCopy",
 			text:    `qubit q; array[int,3] a; a[0]=1;`,
 			options: []svg.Option{svg.WithMaxExpansion(2)},

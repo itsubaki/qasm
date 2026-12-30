@@ -3,6 +3,7 @@
 package resolver
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/itsubaki/qasm/internal/semantic"
@@ -14,15 +15,22 @@ import (
 type Result struct {
 	Qubits, Clbits  []ir.Wire
 	Ops             []ir.Op
-	Phases          []string
+	Phases          []Phase
 	Names, KeepCase map[string]bool
 	Display         map[*ir.Gate]GateDisplay
+}
+
+type Phase struct {
+	Gate   *ir.Gate
+	Source *ir.GateCall
+	Values map[string]any
 }
 
 type GateDisplay struct {
 	StandardTarget bool
 	PhaseTarget    bool
-	Params         string
+	Params         []ir.Expr
+	Values         map[string]any
 	Swap           bool
 }
 
@@ -30,6 +38,8 @@ type GateDisplay struct {
 // execute or inline the function body.
 type Subroutine struct {
 	Name   string
+	Params []ir.Expr      `json:"-"`
+	Values map[string]any `json:"-"`
 	Qubits []ir.Qubit
 }
 
@@ -48,8 +58,8 @@ func Resolve(circuit *ir.Circuit, options ...Option) (*Result, error) {
 		option(r)
 	}
 
-	if len(circuit.Qubits)+len(circuit.Clbits) > r.maxExpansion {
-		return nil, r.expansionError()
+	if err := r.limits.check("wire", len(circuit.Qubits), len(circuit.Clbits)); err != nil {
+		return nil, err
 	}
 
 	r.out.Qubits = slices.Clone(circuit.Qubits)
@@ -64,7 +74,7 @@ func Resolve(circuit *ir.Circuit, options ...Option) (*Result, error) {
 		return nil, err
 	}
 
-	if err := r.resolve(circuit.Ops); err != nil {
+	if err := r.resolve(circuit.Ops); err != nil && !errors.Is(err, errEnd) {
 		return nil, err
 	}
 

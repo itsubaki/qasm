@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
 )
@@ -73,41 +74,20 @@ func (lookup Lookup) CheckWidth(t ir.Type, size func(ir.Expr) (int, error)) erro
 
 // CheckCasts inspects cast types without evaluating values, including short-circuited operands.
 func (lookup Lookup) CheckCasts(size func(ir.Expr) (int, error), exprs ...ir.Expr) error {
-	for _, expr := range exprs {
-		var err error
-		switch x := expr.(type) {
-		case *ir.CastExpr:
-			if err = lookup.CheckWidth(x.Type, size); err == nil {
-				err = lookup.CheckCasts(size, x.Value)
-			}
-		case *ir.UnaryExpr:
-			err = lookup.CheckCasts(size, x.Value)
-		case *ir.BinaryExpr:
-			err = lookup.CheckCasts(size, x.Left, x.Right)
-		case *ir.IndexExpr:
-			if err = lookup.CheckCasts(size, x.Value); err == nil {
-				err = lookup.CheckCasts(size, x.Indices...)
-			}
-		case *ir.RangeExpr:
-			err = lookup.CheckCasts(size, x.Start, x.Step, x.Stop)
-		case *ir.ArrayExpr:
-			err = lookup.CheckCasts(size, x.Values...)
-		case *ir.SetExpr:
-			err = lookup.CheckCasts(size, x.Values...)
-		case *ir.ConcatExpr:
-			err = lookup.CheckCasts(size, x.Values...)
-		case *ir.CallExpr:
-			err = lookup.CheckCasts(size, x.Args...)
-		case *ir.MeasureExpr:
-			err = lookup.CheckCasts(size, x.Operand)
-		}
-
+	var err error
+	eval.Walk(func(expr ir.Expr) bool {
 		if err != nil {
-			return err
+			return false
 		}
-	}
 
-	return nil
+		if cast, ok := expr.(*ir.CastExpr); ok {
+			err = lookup.CheckWidth(cast.Type, size)
+		}
+
+		return err == nil
+	}, exprs...)
+
+	return err
 }
 
 // Type reports whether all sizes, ranks and dimensions are constant.

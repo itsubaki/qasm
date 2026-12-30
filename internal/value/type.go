@@ -112,6 +112,21 @@ func BinaryType(op string, lhs, rhs Operand) (Type, error) {
 	})
 }
 
+func (t Type) acceptsScalarBit() bool {
+	return t.BitVector() && (t.Width == 1 || t.DynamicWidth)
+}
+
+func (t Type) promoteBit(other Type) Type {
+	if t.ScalarBit() && other.acceptsScalarBit() {
+		return Type{
+			Kind:  "bit",
+			Width: 1,
+		}
+	}
+
+	return t
+}
+
 func binaryType(op string, a, b Type, left, right any) (Type, error) {
 	if a.Kind == "array" || b.Kind == "array" {
 		return Type{}, fmt.Errorf("unexpected array operand for %s", op)
@@ -173,6 +188,11 @@ func binaryType(op string, a, b Type, left, right any) (Type, error) {
 	}
 
 	switch op {
+	case "&", "|", "^", "<", "<=", ">", ">=":
+		a, b = a.promoteBit(b), b.promoteBit(a)
+	}
+
+	switch op {
 	case "&", "|", "^":
 		if a.Kind == "angle" && b.Kind == "angle" {
 			if a.DynamicWidth {
@@ -184,20 +204,6 @@ func binaryType(op string, a, b Type, left, right any) (Type, error) {
 			}
 
 			return a, nil
-		}
-
-		if a.BitVector() && (a.Width == 1 || a.DynamicWidth) && b.ScalarBit() {
-			b = Type{
-				Kind:  "bit",
-				Width: 1,
-			}
-		}
-
-		if b.BitVector() && (b.Width == 1 || b.DynamicWidth) && a.ScalarBit() {
-			a = Type{
-				Kind:  "bit",
-				Width: 1,
-			}
 		}
 
 		if a.BitVector() != b.BitVector() {
