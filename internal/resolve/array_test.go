@@ -1,17 +1,16 @@
-package svg_test
+package resolve_test
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/itsubaki/qasm/compiler"
+	"github.com/itsubaki/qasm/internal/resolve"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/svg"
 )
 
-func TestNewLayout_array(t *testing.T) {
+func TestResolve_array(t *testing.T) {
 	cases := []struct {
 		name   string
 		decl   string
@@ -515,13 +514,13 @@ func TestNewLayout_array(t *testing.T) {
 			continue
 		}
 
-		layout, err := svg.NewLayout(circuit)
+		result, err := resolve.Resolve(circuit)
 		if err != nil {
-			t.Errorf("%s: NewLayout(%q): %v", c.name, text, err)
+			t.Errorf("%s: Resolve(%q): %v", c.name, text, err)
 			continue
 		}
 
-		ops := layout.Ops()
+		ops := result.Ops
 		if len(ops) != len(c.qubits) {
 			t.Errorf("%s: operations=%d, want=%d", c.name, len(ops), len(c.qubits))
 			continue
@@ -535,7 +534,7 @@ func TestNewLayout_array(t *testing.T) {
 	}
 }
 
-func TestNewLayout_invalidArray(t *testing.T) {
+func TestResolve_invalidArray(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
@@ -1029,29 +1028,8 @@ func TestNewLayout_invalidArray(t *testing.T) {
 			continue
 		}
 
-		if _, err := svg.NewLayout(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: NewLayout(%q): error=%v, want containing %q", c.name, c.text, err, c.want)
+		if _, err := resolve.Resolve(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: Resolve(%q): error=%v, want containing %q", c.name, c.text, err, c.want)
 		}
-	}
-}
-
-func BenchmarkNewLayout_dynamicIndex(b *testing.B) {
-	for _, size := range []int{16, 256, 1024} {
-		b.Run(fmt.Sprint(size), func(b *testing.B) {
-			text := fmt.Sprintf(`include "stdgates.inc"; qubit[2] q; bit i;
-				array[uint[3],%d] a={%s1}; i=measure q[0]; x q[int(a[int(i)]&1)];`,
-				size, strings.Repeat("3,", size-1))
-			circuit, err := compiler.Compile(text)
-			if err != nil {
-				b.Fatal(err)
-			}
-
-			b.ReportAllocs()
-			for b.Loop() {
-				if _, err := svg.NewLayout(circuit); err != nil {
-					b.Fatal(err)
-				}
-			}
-		})
 	}
 }

@@ -1,4 +1,4 @@
-package svg_test
+package resolve_test
 
 import (
 	"slices"
@@ -6,11 +6,11 @@ import (
 	"testing"
 
 	"github.com/itsubaki/qasm/compiler"
+	"github.com/itsubaki/qasm/internal/resolve"
 	"github.com/itsubaki/qasm/ir"
-	"github.com/itsubaki/qasm/svg"
 )
 
-func TestNewLayout_operand(t *testing.T) {
+func TestResolve_operand(t *testing.T) {
 	cases := []struct {
 		name   string
 		decl   string
@@ -166,13 +166,13 @@ func TestNewLayout_operand(t *testing.T) {
 			continue
 		}
 
-		layout, err := svg.NewLayout(circuit)
+		result, err := resolve.Resolve(circuit)
 		if err != nil {
-			t.Errorf("%s: NewLayout(%q): %v", c.name, text, err)
+			t.Errorf("%s: Resolve(%q): %v", c.name, text, err)
 			continue
 		}
 
-		ops := layout.Ops()
+		ops := result.Ops
 		if len(ops) != len(c.qubits) {
 			t.Errorf("%s: operations=%d, want=%d", c.name, len(ops), len(c.qubits))
 			continue
@@ -186,7 +186,7 @@ func TestNewLayout_operand(t *testing.T) {
 	}
 }
 
-func TestNewLayout_invalidOperand(t *testing.T) {
+func TestResolve_invalidOperand(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
@@ -511,8 +511,8 @@ func TestNewLayout_invalidOperand(t *testing.T) {
 			continue
 		}
 
-		if _, err := svg.NewLayout(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: NewLayout(%q): error=%v, want containing %q", c.name, c.text, err, c.want)
+		if _, err := resolve.Resolve(circuit); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: Resolve(%q): error=%v, want containing %q", c.name, c.text, err, c.want)
 		}
 	}
 }

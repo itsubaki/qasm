@@ -83,7 +83,7 @@ Inputs are in [program_test.go](program_test.go) and [internal/value/type_test.g
 
 ### Follow-up findings from e8a0258
 
-The cases in [TestNewLayout_bitViews](program_test.go) check the final executor state and either the SVG wire IDs or a specific error. [SVG array tests](../../svg/array_test.go) also cover temporary storage, forwarded registers and masks on array rows.
+The cases in [TestNewLayout_bitViews](program_test.go) check the final executor state and either the SVG wire IDs or a specific error. [Resolver array tests](../../internal/resolve/array_test.go) also cover temporary storage, forwarded registers and masks on array rows.
 
 | ID | Observation | Expected behavior | Representative cases |
 |---|---|---|---|
@@ -103,7 +103,7 @@ A mask can make a function's return value irrelevant to an index. The function s
 | B12 | SVG read a register or word before a subscript changed it. The executor flipped q[1] while SVG drew the gate on q[0]. | Evaluate each subscript once, then read the selected cells from current storage. Keep known bits outside a mutable slice. | `TestNewLayout_bitViews` — registerIndexWrite, projectedIndexWrite, rowIndexWrite, nestedWordIndex, rangeStart, rangeStep, rangeStop, disjointIndexWrite |
 | B13 | SVG evaluated the measurement source before the destination. It could reverse two calls or measure the wrong qubit. | Capture the destination before evaluating the source. Invalidate the destination only after reading the source. Check the executor's classical result, operation order and both measurement wire IDs. | `TestNewLayout_measurementOrder` — bothIndices, captureTargetBeforeSource, sourceReadsDestination and `TestNewLayout_bitViews` — measurementSourceAfterWrite |
 
-The bit tests cover scalar masks, partially measured integers and angles, zero fill, signed right shifts and an unknown sign bit. [Array tests](../../svg/array_test.go) check that nested reversed measurements preserve untouched positions and invalidate written ones.
+The bit tests cover scalar masks, partially measured integers and angles, zero fill, signed right shifts and an unknown sign bit. [Array tests](../../internal/resolve/array_test.go) check that nested reversed measurements preserve untouched positions and invalidate written ones.
 
 ### Follow-up findings from de51661
 
@@ -142,7 +142,7 @@ In each case below, the executor selected a fixed wire but SVG rejected the layo
 
 ### Follow-up findings from a77aca0
 
-The [equivalent expression cases](program_test.go) check executor probabilities and SVG wire IDs for both selector values. Negative cases in [the array tests](../../svg/array_test.go) cover partial selections, mixed truth values and masks that can clear a word.
+The [equivalent expression cases](program_test.go) check executor probabilities and SVG wire IDs for both selector values. Negative cases in [the array tests](../../internal/resolve/array_test.go) cover partial selections, mixed truth values and masks that can clear a word.
 
 | ID | Observation | Expected behavior | Representative cases |
 |---|---|---|---|
@@ -177,9 +177,9 @@ The working tree with the initial fix passed `make qa` on Go 1.27.4, darwin/arm6
 
 | Fixed behavior | Regression |
 |---|---|
-| SVG used stale values when an array and its bit row were passed separately during parameter-size evaluation. | `TestNewLayout_array` and `TestNewLayout_invalidArray` in `svg` cover writes in both directions. |
+| SVG used stale values when an array and its bit row were passed separately during parameter-size evaluation. | `TestResolve_array` and `TestResolve_invalidArray` in `internal/resolve` cover writes in both directions. |
 | Arithmetic after a power with unknown exponent sign lost the integer result width. | `TestExecute_staticErrors` in `tools/qa` covers addition, multiplication, division, and bitwise AND. |
-| Copying a partially measured value into a register or converting it to an integer lost known bits. | `TestNewLayout_array` and `TestNewLayout_invalidArray` in `svg` also check measurement after copying. |
+| Copying a partially measured value into a register or converting it to an integer lost known bits. | `TestResolve_array` and `TestResolve_invalidArray` in `internal/resolve` also check measurement after copying. |
 | SVG missed invalid widths and switch types in uncalled functions. | `TestExecute_staticErrors` checks both the executor and SVG. |
 | SVG accepted missing arguments for CU, cU, and CRX in resolved IR. | `TestNewLayout_gateParameterCount` in `svg`. |
 
