@@ -23,14 +23,18 @@ func BuiltinGates(yield func(string, Signature) bool) {
 func Primitive(name string) (Signature, bool) {
 	switch name {
 	case "gphase":
-		return Signature{Parameters: 1}, true
+		return Signature{
+			Parameters: 1,
+		}, true
 	case "U", "u3":
 		return Signature{
 			Parameters: 3,
 			Targets:    1,
 		}, true
 	case "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx", "id", "i":
-		return Signature{Targets: 1}, true
+		return Signature{
+			Targets: 1,
+		}, true
 	case "p", "phase", "rx", "ry", "rz", "u1":
 		return Signature{
 			Parameters: 1,
@@ -42,7 +46,9 @@ func Primitive(name string) (Signature, bool) {
 			Targets:    1,
 		}, true
 	case "swap":
-		return Signature{Targets: 2}, true
+		return Signature{
+			Targets: 2,
+		}, true
 	case "cx", "CX":
 		return Signature{
 			Targets:  2,
