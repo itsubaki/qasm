@@ -79,13 +79,9 @@ func (e *executor) gateCall(op *ir.GateCall) error {
 
 	for i := range operands.Size() {
 		qubits := operands.At(i)
-		seen := make(map[q.Qubit]bool)
-		for _, id := range qubits {
-			if seen[id] {
-				return fmt.Errorf("duplicate gate operand %d", id)
-			}
-
-			seen[id] = true
+		seen := make(semantic.QubitSet[q.Qubit], len(qubits))
+		if id, ok := seen.Add(qubits); !ok {
+			return fmt.Errorf("duplicate gate operand %d", id)
 		}
 
 		plan, err := build(qubits[count:])

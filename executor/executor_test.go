@@ -2877,6 +2877,11 @@ func TestExecute_invalid(t *testing.T) {
 			want: "void function",
 		},
 		{
+			name: "duplicateGateControl",
+			text: `include "stdgates.inc"; qubit[2] q; ctrl @ x q[1], q[1];`,
+			want: "duplicate gate operand 1",
+		},
+		{
 			name: "duplicateAliasIndices",
 			text: `qubit[2] q; let a=q[{0,0}];`,
 			want: "duplicate qubit",
@@ -4159,6 +4164,38 @@ func TestExecute_invalidCircuit(t *testing.T) {
 				},
 			},
 			want: "unknown primitive gate",
+		},
+		{
+			name: "undefinedMutableArrayArgument",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "update",
+						Params: []ir.Parameter{
+							{
+								Name: "a",
+								Type: ir.Type{
+									Kind: "array",
+									Element: &ir.Type{
+										Kind: "int",
+									},
+								},
+							},
+						},
+					},
+					&ir.ExpressionStatement{
+						Expression: &ir.CallExpr{
+							Name: "update",
+							Args: []ir.Expr{
+								&ir.Identifier{
+									Name: "missing",
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "undefined identifier",
 		},
 		{
 			name: "functionReadsGlobalVariable",

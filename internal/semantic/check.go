@@ -133,21 +133,18 @@ func (e checker) checkArrayArgs(call *ir.CallExpr) error {
 		}
 
 		arg := call.Args[i]
-		base, err := ArrayBase(arg, param.Type.ReadOnly)
+		unresolved := false
+		err := CheckArrayAccess(arg, param, func(name string) bool {
+			symbol, ok := e.Lookup(name)
+			unresolved = !ok
+			return ok && (symbol.Constant || symbol.Type.ReadOnly)
+		})
 		if err != nil {
-			return fmt.Errorf("array parameter %q %w", param.Name, err)
+			return err
 		}
 
-		// Readonly parameters can borrow a cast temporary without a base.
-		if !param.Type.ReadOnly {
-			symbol, ok := e.Lookup(base.Name)
-			if !ok {
-				continue
-			}
-
-			if symbol.Constant || symbol.Type.ReadOnly {
-				return fmt.Errorf("cannot pass a readonly array to mutable parameter %q", param.Name)
-			}
+		if unresolved {
+			continue
 		}
 
 		typ, err := e.expressionType(arg)
