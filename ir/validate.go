@@ -82,7 +82,8 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool, flow flo
 			}
 
 			if err := validate(child, len(targets), 0, visiting, flowContext{
-				inGate: true,
+				inGate:   true,
+				resolved: true,
 			}); err != nil {
 				return fmt.Errorf("gate %q body[%d]: %w", op.Name, i, err)
 			}
@@ -143,6 +144,10 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool, flow flo
 			return fmt.Errorf("nil nop")
 		}
 
+		if flow.resolved && len(op.Operands) > 0 {
+			return fmt.Errorf("symbolic nop operands in resolved gate")
+		}
+
 		if len(op.Operands) > 0 && len(op.Qubits) > 0 {
 			return fmt.Errorf("nop mixes resolved and symbolic operands")
 		}
@@ -166,6 +171,10 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool, flow flo
 			return fmt.Errorf("nil barrier")
 		}
 
+		if flow.resolved && len(op.Operands) > 0 {
+			return fmt.Errorf("symbolic barrier operands in resolved gate")
+		}
+
 		if len(op.Operands) > 0 {
 			if len(op.Qubits) > 0 {
 				return fmt.Errorf("barrier mixes resolved and symbolic operands")
@@ -185,6 +194,7 @@ func validate(op Op, numQubits, numClbits int, visiting map[*Gate]bool, flow flo
 }
 
 type flowContext struct {
+	resolved   bool
 	inGate     bool
 	inFunction bool
 	inLoop     bool

@@ -5,12 +5,13 @@ import (
 	"math"
 
 	"github.com/itsubaki/qasm/internal/eval"
+	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
 )
 
 func (r *resolver) measurement(qubits []ir.Qubit, clbits []ir.Clbit) error {
-	if err := uniqueQubits(qubits); err != nil {
+	if err := semantic.UniqueQubits(qubits); err != nil {
 		return err
 	}
 

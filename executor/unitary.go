@@ -109,26 +109,39 @@ func (u *unitary) remap(indices map[q.Qubit]q.Qubit) *unitary {
 }
 
 func primitive(name string, params []float64, targets []q.Qubit) (*unitary, error) {
-	var m *matrix.Matrix
+	sig, err := primitiveSignature(name, params, len(targets))
+	if err != nil {
+		return nil, err
+	}
+
+	return buildPrimitive(sig, name, params, targets)
+}
+
+func primitiveSignature(name string, params []float64, targets int) (ir.Signature, error) {
 	sig, ok := ir.Primitive(name)
 	if !ok {
-		return nil, fmt.Errorf("unknown primitive gate %q", name)
+		return ir.Signature{}, fmt.Errorf("unknown primitive gate %q", name)
 	}
 
 	if err := gatecheck.Parameters(name, len(params), sig.Parameters); err != nil {
-		return nil, err
+		return ir.Signature{}, err
 	}
 
-	if err := gatecheck.Operands(name, len(targets), sig.Targets, 0); err != nil {
-		return nil, err
+	if err := gatecheck.Operands(name, targets, sig.Targets, 0); err != nil {
+		return ir.Signature{}, err
 	}
 
 	for _, param := range params {
 		if math.IsNaN(param) || math.IsInf(param, 0) {
-			return nil, fmt.Errorf("%s: non-finite parameter", name)
+			return ir.Signature{}, fmt.Errorf("%s: non-finite parameter", name)
 		}
 	}
 
+	return sig, nil
+}
+
+func buildPrimitive(sig ir.Signature, name string, params []float64, targets []q.Qubit) (*unitary, error) {
+	var m *matrix.Matrix
 	if name == "swap" {
 		m = gate.Swap(2, 0, 1)
 	} else if name == "cu" {

@@ -85,7 +85,7 @@ func (e *executor) operation(op ir.Op) error {
 			qubits[i] = q.Qubit(id)
 		}
 
-		if err := uniqueQubits(qubits); err != nil {
+		if err := semantic.UniqueQubits(qubits); err != nil {
 			return err
 		}
 
@@ -114,7 +114,7 @@ func (e *executor) operation(op ir.Op) error {
 			}
 		}
 
-		if err := uniqueQubits(qubits); err != nil {
+		if err := semantic.UniqueQubits(qubits); err != nil {
 			return err
 		}
 
@@ -139,7 +139,7 @@ func (e *executor) operation(op ir.Op) error {
 			qubits = append(qubits, reg.qubits...)
 		}
 
-		return uniqueQubits(qubits)
+		return semantic.UniqueQubits(qubits)
 	case *ir.Alias:
 		if e.env.outer == nil && e.state.result.Qubits[op.Name] != nil {
 			return fmt.Errorf("alias %q conflicts with resolved qubit", op.Name)
@@ -147,6 +147,10 @@ func (e *executor) operation(op ir.Op) error {
 
 		reg, err := e.quantum(op.Value)
 		if err != nil {
+			return err
+		}
+
+		if err := semantic.UniqueQubits(reg.qubits); err != nil {
 			return err
 		}
 
@@ -161,7 +165,7 @@ func (e *executor) operation(op ir.Op) error {
 		return e.assignment(op)
 	case *ir.ExpressionStatement:
 		if call, ok := op.Expression.(*ir.CallExpr); ok {
-			_, err := e.call(call)
+			_, err := e.call(call, false)
 			return err
 		}
 

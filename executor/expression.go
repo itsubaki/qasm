@@ -97,16 +97,7 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 			array:  true,
 		}, nil
 	case *ir.CallExpr:
-		result, err := e.call(expr)
-		if err != nil {
-			return nil, err
-		}
-
-		if result == nil {
-			return nil, fmt.Errorf("void function %q used as a value", expr.Name)
-		}
-
-		return result, nil
+		return e.call(expr, true)
 	case *ir.CastExpr:
 		val, err := e.expr(expr.Value)
 		if err != nil {

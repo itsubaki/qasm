@@ -97,10 +97,12 @@ func (e *executor) convert(val any, typ ir.Type, explicit bool) (any, error) {
 				values = append(values, bit)
 			}
 		case *array:
-			if !explicit {
-				if err := checkArrayType(typ, val.typ); err != nil {
+			if explicit {
+				if err := checkCastShape(typ, val.typ); err != nil {
 					return nil, err
 				}
+			} else if err := checkArrayType(typ, val.typ); err != nil {
+				return nil, err
 			}
 
 			for _, item := range val.items {
@@ -193,6 +195,34 @@ func (e *executor) convert(val any, typ ir.Type, explicit bool) (any, error) {
 	}
 
 	return value.CastOperand(val, typ.Kind, width)
+}
+
+// Compare resolved dimensions before visiting any cells. A cast can pack
+// a row of scalar bits into one value or unpack a bit register into a row.
+func checkCastShape(dst, src ir.Type) error {
+	from, to := src.Dimensions, dst.Dimensions
+	if src.Element.Kind == "bit" {
+		switch {
+		case src.Element.Size == nil && len(from) == len(to)+1:
+			from = from[:len(to)]
+		case src.Element.Size != nil && dst.Element.Kind == "bit" && dst.Element.Size == nil && len(to) == len(from)+1:
+			if !reflect.DeepEqual(src.Element.Size, to[len(from)]) {
+				return fmt.Errorf("array size mismatch")
+			}
+
+			to = to[:len(from)]
+		}
+	}
+
+	if len(from) != len(to) {
+		return fmt.Errorf("array rank mismatch")
+	}
+
+	if !reflect.DeepEqual(from, to) {
+		return fmt.Errorf("array size mismatch")
+	}
+
+	return nil
 }
 
 func checkArrayType(dst, src ir.Type) error {

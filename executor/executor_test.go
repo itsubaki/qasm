@@ -581,6 +581,21 @@ func TestExecute(t *testing.T) {
 			},
 		},
 		{
+			name: "emptyArrayBitCasts",
+			text: `
+				array[bit,0,2] bits;
+				array[bit[2],0] packed = array[bit[2],0](bits);
+				array[bit,0,2] unpacked = array[bit,0,2](packed);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"bits":     []any{},
+					"packed":   []any{},
+					"unpacked": []any{},
+				},
+			},
+		},
+		{
 			name: "empty multidimensional array references",
 			text: `def f(mutable array[int, 0, 2] a) {} array[int, 0, 2] a; f(a);`,
 			want: want{
@@ -2547,6 +2562,26 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "voidCallWithEnd",
+			text: `def stop(){end;} int n=stop();`,
+			want: "void function",
+		},
+		{
+			name: "duplicateAliasIndices",
+			text: `qubit[2] q; let a=q[{0,0}];`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "emptySliceCastShape",
+			text: `array[int,2,2] a; array[int,0,3] b=array[int,0,3](a[1:0]);`,
+			want: "array size mismatch",
+		},
+		{
+			name: "emptySliceCastRank",
+			text: `array[int,2,2] a; array[int,0] b=array[int,0](a[1:0]);`,
+			want: "array rank mismatch",
+		},
+		{
 			name: "unreachableAliasSwitch",
 			text: `qubit q; let a=q; if(false){switch(a){case 1{}}}`,
 			want: "switch requires an integer",
@@ -3748,6 +3783,73 @@ func TestExecute_invalidCircuit(t *testing.T) {
 		circuit *ir.Circuit
 		want    string
 	}{
+		{
+			name: "emptyBroadcastCustomGate",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "q",
+						Type: ir.Type{
+							Kind: "qubit",
+							Size: &ir.Literal{Value: int64(0)},
+						},
+					},
+					&ir.GateDefinition{
+						Name:   "custom",
+						Qubits: []string{"a", "b"},
+					},
+					&ir.GateCall{
+						Name: "custom",
+						Operands: []ir.Expr{
+							&ir.Identifier{Name: "q"},
+						},
+					},
+				},
+			},
+			want: "expects 2 operands",
+		},
+		{
+			name: "emptyBroadcastU",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "q",
+						Type: ir.Type{
+							Kind: "qubit",
+							Size: &ir.Literal{Value: int64(0)},
+						},
+					},
+					&ir.GateCall{
+						Name: "U",
+						Operands: []ir.Expr{
+							&ir.Identifier{Name: "q"},
+						},
+					},
+				},
+			},
+			want: "expects 3 parameters",
+		},
+		{
+			name: "emptyBroadcastMissing",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Declaration{
+						Name: "q",
+						Type: ir.Type{
+							Kind: "qubit",
+							Size: &ir.Literal{Value: int64(0)},
+						},
+					},
+					&ir.GateCall{
+						Name: "missing",
+						Operands: []ir.Expr{
+							&ir.Identifier{Name: "q"},
+						},
+					},
+				},
+			},
+			want: "unknown primitive gate",
+		},
 		{
 			name: "functionReadsGlobalVariable",
 			circuit: &ir.Circuit{

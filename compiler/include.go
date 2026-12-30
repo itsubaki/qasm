@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 
 	"github.com/itsubaki/qasm/gen/parser"
 	"github.com/itsubaki/qasm/ir"
@@ -13,10 +12,9 @@ import (
 )
 
 func (c *compiler) include(ctx *parser.IncludeStatementContext) ([]ir.Op, error) {
-	name, err := strconv.Unquote(ctx.StringLiteral().GetText())
-	if err != nil {
-		return nil, err
-	}
+	// StringLiteral allows either delimiter and has no escape sequences.
+	literal := ctx.StringLiteral().GetText()
+	name := literal[1 : len(literal)-1]
 
 	if !c.fileIncludes {
 		if name != "stdgates.inc" {

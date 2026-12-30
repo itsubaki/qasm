@@ -11,11 +11,15 @@ import (
 	"github.com/itsubaki/qasm/ir"
 )
 
-func (e *executor) call(expr *ir.CallExpr) (any, error) {
+func (e *executor) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	if sym, ok := e.env.get(expr.Name); ok {
 		def, ok := sym.value.(*definition)
 		if !ok || def.function == nil {
 			return nil, fmt.Errorf("%q is not a function", expr.Name)
+		}
+
+		if asValue && def.function.ReturnType == nil {
+			return nil, fmt.Errorf("void function %q used as a value", expr.Name)
 		}
 
 		if e.calls >= semantic.MaxCallDepth {

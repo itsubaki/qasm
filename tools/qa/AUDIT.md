@@ -191,6 +191,18 @@ With an expansion limit of one, `qubit q; array[int,3] a={0,1,2}; for int i in a
 
 The follow-up cases `singleSubscriptEvaluation` and `skippedCastEnd` guard evaluation order. `skippedLoopOperand` checks that a short-circuited operand does not leave an unbound name in the label. `measuredSetPrecedence` checks parentheses when substituting a dynamic set element into a rotation.
 
+### B48–B52 — Compiler and executor validation (fixed)
+
+| ID | Failure | Regression coverage |
+|---|---|---|
+| B48 | Go string unquoting changed include paths and rejected single quotes. | `TestConformance` exercises a single-quoted include. `TestWithFileIncludes_disabled` checks the literal backslash. |
+| B49 | A void call used as a value could commit side effects by executing `end`. | `voidCallWithEnd` checks execution, SVG resolution and session rollback. |
+| B50 | Empty slices lost their inner dimensions during explicit casts. | `emptySliceCastShape`, `emptySliceCastRank` and `emptyArrayBitCasts` check shape and bit packing. |
+| B51 | Resolved gate bodies silently skipped symbolic barrier and nop operands. | `TestValidate_invalid` rejects both forms in hand-built IR. |
+| B52 | Empty broadcasts skipped gate lookup and signature checks. | `TestExecute_invalidCircuit` covers unknown, primitive and user-defined gates. |
+
+Two scope and alias rules are now explicit. Input and output declarations require global scope (`TestConformance`). A quantum alias cannot contain the same wire twice, including through an index set (`duplicateAliasIndices`). A standalone nop still permits repeated wires.
+
 ## Run history
 
 ### Initial iteration from de31a2b

@@ -156,19 +156,6 @@ func (e *executor) quantum(expr ir.Expr) (register, error) {
 	return reg, nil
 }
 
-func uniqueQubits(qubits []q.Qubit) error {
-	seen := make(map[q.Qubit]bool, len(qubits))
-	for _, id := range qubits {
-		if seen[id] {
-			return fmt.Errorf("duplicate qubit %d", id)
-		}
-
-		seen[id] = true
-	}
-
-	return nil
-}
-
 func (e *executor) measure(qubits []q.Qubit) []bool {
 	bits := make([]bool, len(qubits))
 	if len(qubits) == 0 {

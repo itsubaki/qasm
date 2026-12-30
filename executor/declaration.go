@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/itsubaki/qasm/internal/constant"
+	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
 )
@@ -62,7 +63,7 @@ func (e *executor) destinationValue(expr ir.Expr, typ ir.Type) (any, error) {
 }
 
 func (e *executor) measureRegister(reg register) (any, error) {
-	if err := uniqueQubits(reg.qubits); err != nil {
+	if err := semantic.UniqueQubits(reg.qubits); err != nil {
 		return nil, err
 	}
 

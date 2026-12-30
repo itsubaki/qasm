@@ -9,6 +9,20 @@ import (
 
 const MaxCallDepth = 256
 
+// UniqueQubits rejects repeated wires within one operand list or alias.
+func UniqueQubits[T ~int](qubits []T) error {
+	seen := make(map[T]bool, len(qubits))
+	for _, id := range qubits {
+		if seen[id] {
+			return fmt.Errorf("duplicate qubit %d", id)
+		}
+
+		seen[id] = true
+	}
+
+	return nil
+}
+
 // CheckShape checks an array argument against a rank or explicit dimensions.
 // Dimensions unknown until execution are checked by the executor.
 func CheckShape(typ ir.Type, shape []int, sizeOf func(ir.Expr) (int, error)) error {

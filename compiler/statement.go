@@ -147,6 +147,10 @@ func (c *compiler) statement(ctx parser.IStatementOrScopeContext) ([]ir.Op, erro
 
 			return []ir.Op{op}, nil
 		case *parser.IoDeclarationStatementContext:
+			if c.env.outer != nil {
+				return nil, fmt.Errorf("input and output declarations require global scope")
+			}
+
 			typ, err := func(ctx *parser.IoDeclarationStatementContext) (ir.Type, error) {
 				if ctx.ScalarType() != nil {
 					return c.typ(ctx.ScalarType())

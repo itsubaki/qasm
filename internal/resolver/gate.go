@@ -357,7 +357,7 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 		return err
 	}
 
-	if err := uniqueQubits(op.Qubits); err != nil {
+	if err := semantic.UniqueQubits(op.Qubits); err != nil {
 		return err
 	}
 
@@ -443,19 +443,6 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	r.out.Ops = append(r.out.Ops, &gate)
 	if negative {
 		flip()
-	}
-
-	return nil
-}
-
-func uniqueQubits(qubits []ir.Qubit) error {
-	seen := make(map[ir.Qubit]bool)
-	for _, qubit := range qubits {
-		if seen[qubit] {
-			return fmt.Errorf("duplicate qubit %d", qubit)
-		}
-
-		seen[qubit] = true
 	}
 
 	return nil

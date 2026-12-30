@@ -78,6 +78,11 @@ func (e *executor) gateCall(op *ir.GateCall) error {
 		count += mods[i].Count
 	}
 
+	build, err := e.resolveGate(op.Name, params, len(op.Operands)-count)
+	if err != nil {
+		return err
+	}
+
 	registers := make([]register, len(op.Operands))
 	var broadcast semantic.Broadcast
 	for i, operand := range op.Operands {
@@ -113,7 +118,7 @@ func (e *executor) gateCall(op *ir.GateCall) error {
 			seen[qubits[j]] = true
 		}
 
-		plan, err := e.namedGate(op.Name, params, qubits[count:])
+		plan, err := build(qubits[count:])
 		if err != nil {
 			return err
 		}
@@ -131,10 +136,20 @@ func (e *executor) gateCall(op *ir.GateCall) error {
 	return nil
 }
 
-func (e *executor) namedGate(name string, params []float64, targets []q.Qubit) (*unitary, error) {
+type gateBuilder func([]q.Qubit) (*unitary, error)
+
+// Resolve the signature once, even when broadcasting produces no operations.
+func (e *executor) resolveGate(name string, params []float64, targets int) (gateBuilder, error) {
 	sym, ok := e.env.get(name)
 	if !ok {
-		return primitive(name, params, targets)
+		sig, err := primitiveSignature(name, params, targets)
+		if err != nil {
+			return nil, err
+		}
+
+		return func(ids []q.Qubit) (*unitary, error) {
+			return buildPrimitive(sig, name, params, ids)
+		}, nil
 	}
 
 	def, ok := sym.value.(*definition)
@@ -146,10 +161,16 @@ func (e *executor) namedGate(name string, params []float64, targets []q.Qubit) (
 		return nil, err
 	}
 
-	if err := gatecheck.Operands(name, len(targets), len(def.gate.Qubits), 0); err != nil {
+	if err := gatecheck.Operands(name, targets, len(def.gate.Qubits), 0); err != nil {
 		return nil, err
 	}
 
+	return func(ids []q.Qubit) (*unitary, error) {
+		return e.expandGate(def, params, ids)
+	}, nil
+}
+
+func (e *executor) expandGate(def *definition, params []float64, targets []q.Qubit) (*unitary, error) {
 	if e.calls >= semantic.MaxCallDepth {
 		return nil, fmt.Errorf("gate recursion limit exceeded")
 	}

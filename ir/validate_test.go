@@ -221,6 +221,50 @@ func TestValidate_invalid(t *testing.T) {
 		want    string
 	}{
 		{
+			name: "symbolicNopInResolvedGate",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{Name: "q"},
+				},
+				Ops: []ir.Op{
+					&ir.Gate{
+						Name:   "custom",
+						Qubits: []ir.Qubit{0},
+						Body: []ir.Op{
+							&ir.Nop{
+								Operands: []ir.Expr{
+									&ir.Literal{Value: int64(1)},
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "symbolic nop operands",
+		},
+		{
+			name: "symbolicBarrierInResolvedGate",
+			circuit: &ir.Circuit{
+				Qubits: []ir.Wire{
+					{Name: "q"},
+				},
+				Ops: []ir.Op{
+					&ir.Gate{
+						Name:   "custom",
+						Qubits: []ir.Qubit{0},
+						Body: []ir.Op{
+							&ir.Barrier{
+								Operands: []ir.Expr{
+									&ir.Literal{Value: int64(1)},
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "symbolic barrier operands",
+		},
+		{
 			name: "duplicateFunctionParameter",
 			circuit: &ir.Circuit{
 				Ops: []ir.Op{

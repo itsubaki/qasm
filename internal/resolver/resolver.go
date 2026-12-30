@@ -8,6 +8,7 @@ import (
 
 	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/internal/exprtext"
+	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -164,7 +165,7 @@ func (r *resolver) operation(op ir.Op) error {
 			qubits = reg.qubits
 		}
 
-		if err := uniqueQubits(qubits); err != nil {
+		if err := semantic.UniqueQubits(qubits); err != nil {
 			return err
 		}
 
@@ -201,7 +202,7 @@ func (r *resolver) operation(op ir.Op) error {
 		}
 
 		if len(qubits) > 0 {
-			if err := uniqueQubits(qubits); err != nil {
+			if err := semantic.UniqueQubits(qubits); err != nil {
 				return err
 			}
 
@@ -214,6 +215,10 @@ func (r *resolver) operation(op ir.Op) error {
 	case *ir.Alias:
 		reg, err := r.quantum(op.Value)
 		if err != nil {
+			return err
+		}
+
+		if err := semantic.UniqueQubits(reg.qubits); err != nil {
 			return err
 		}
 

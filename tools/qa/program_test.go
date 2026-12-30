@@ -81,6 +81,8 @@ func checkProgram(t *testing.T, src string, want uint) {
 }
 
 func TestConformance(t *testing.T) {
+	checkProgram(t, `include 'stdgates.inc'; qubit q; x q; bit b=measure q; uint answer=uint(b);`, 1)
+
 	for _, version := range []string{"", "OPENQASM 3;", "OPENQASM 3.0;", "OPENQASM 3.1;"} {
 		checkProgram(t, version+`bit[2] b="00"; b[0]=true; uint[2] answer=uint[2](b);`, 2)
 	}
@@ -94,6 +96,14 @@ func TestConformance(t *testing.T) {
 		{"int x = ;", "syntax"}, {"OPENQASM 2.0;", "compile"}, {"int x=y;", "compile"},
 		{"bit[2] b; b[-1]=true;", "execute"}, {"bit[2] b; b[2]=true;", "execute"}, {"for int i in [0:0:1] {}", "execute"},
 		{"int n=2; uint[n] x;", "execute"},
+		{
+			src:   "if(true){output int n;}",
+			phase: "compile",
+		},
+		{
+			src:   "def f(){input int n;}",
+			phase: "compile",
+		},
 	} {
 		phase := "success"
 		if _, err := parser.Parse(tc.src); err != nil {
@@ -220,6 +230,21 @@ func TestExecute_staticErrors(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "voidCallWithEnd",
+			text: `def stop(){end;} int n=stop();`,
+			want: "void function",
+		},
+		{
+			name: "duplicateAliasIndices",
+			text: `qubit[2] q; let a=q[{0,0}];`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "emptySliceCastShape",
+			text: `array[int,2,2] a; array[int,0,3] b=array[int,0,3](a[1:0]);`,
+			want: "array size mismatch",
+		},
 		{
 			name: "unsupportedLocalWidth",
 			text: `def f(qubit q){float[16] v;} qubit q; f(q);`,
