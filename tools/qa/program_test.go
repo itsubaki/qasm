@@ -396,6 +396,47 @@ func TestNewLayout_bitViews(t *testing.T) {
 		wantErr   string
 	}{
 		{
+			name:    "xorUnknown",
+			text:    `include "stdgates.inc"; qubit[2] q; bit b=0; b ^= measure q[0]; if(b){x q[1];}`,
+			wantErr: "not statically known",
+		},
+		{
+			name:      "andZero",
+			text:      `include "stdgates.inc"; qubit[2] q; bit b=0; b &= measure q[0]; if(!b){x q[1];}`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "orOne",
+			text:      `include "stdgates.inc"; qubit[2] q; bit b=1; b |= measure q[0]; if(b){x q[1];}`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
+			name:      "mixedMask",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[2] b="10"; b &= measure q[0:1]; if(!b[1]){x q[1];}`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}, {1}},
+		},
+		{
+			name:      "reversedSlice",
+			text:      `include "stdgates.inc"; qubit[2] q; bit[3] b="100"; b[2:-1:1] &= measure q[0:1]; if(b[0] && !b[2]){x q[1];}`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}, {1}},
+		},
+		{
+			name:      "arrayRow",
+			text:      `include "stdgates.inc"; qubit[2] q; array[bit,2,2] b={{0,0},{1,1}}; b[1] |= measure q[0:1]; if(b[1,0]){x q[1];}`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}, {1}},
+		},
+		{
+			name:      "wordBit",
+			text:      `include "stdgates.inc"; qubit[2] q; uint[3] b=0; b[1] &= measure q[0]; if(b==0){x q[1];}`,
+			wantState: 1,
+			wantOps:   [][]ir.Qubit{{0}, {1}},
+		},
+		{
 			name: "independentSelectors",
 			text: `include "stdgates.inc"; qubit[2] q; bit b; bit c; array[int,2,3] a={{1,1,0},{1,1,0}};
 				x q[1]; b=measure q[0]; c=measure q[1]; x q[a[int(b)][0:1][int(c)]];`,

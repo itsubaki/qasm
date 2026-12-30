@@ -227,16 +227,14 @@ func (r *resolver) operation(op ir.Op) error {
 		return nil
 	case *ir.Assignment:
 		if measure, ok := op.Value.(*ir.MeasureExpr); ok {
-			// Compound assignments use the same wires. Conservatively
-			// invalidate the selected bits after the measurement.
-			return r.measure(measure, op.Target)
+			return r.measure(measure, op.Target, op.Operator)
 		}
 
 		return r.assign(op)
 	case *ir.ExpressionStatement:
 		switch expr := op.Expression.(type) {
 		case *ir.MeasureExpr:
-			return r.measure(expr, nil)
+			return r.measure(expr, nil, "=")
 		case *ir.CallExpr:
 			_, err := r.call(expr, false)
 			return err

@@ -3,6 +3,7 @@ package resolver
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/internal/semantic"
@@ -38,7 +39,7 @@ func (r *resolver) measurement(qubits []ir.Qubit, clbits []ir.Clbit) error {
 	return nil
 }
 
-func (r *resolver) measure(expr *ir.MeasureExpr, target ir.Expr) error {
+func (r *resolver) measure(expr *ir.MeasureExpr, target ir.Expr, operator string) error {
 	if target == nil {
 		reg, err := r.quantum(expr.Operand)
 		if err != nil {
@@ -48,14 +49,80 @@ func (r *resolver) measure(expr *ir.MeasureExpr, target ir.Expr) error {
 		return r.measurement(reg.qubits, nil)
 	}
 
-	return eval.Assign(target, expr.Operand, r.measureTarget, func(source ir.Expr, _ measurementTarget) (register, error) {
+	resolve := func(expr ir.Expr) (measurementTarget, error) {
+		dst, err := r.measureTarget(expr)
+		if err != nil {
+			return measurementTarget{}, err
+		}
+
+		// Capture the left operand before source indices can change it.
+		if operator == "&=" || operator == "|=" {
+			dst.capture(operator[:1])
+		}
+
+		return dst, nil
+	}
+
+	return eval.Assign(target, expr.Operand, resolve, func(source ir.Expr, _ measurementTarget) (register, error) {
 		return r.quantum(source)
 	}, r.writeMeasurement)
 }
 
 type measurementTarget struct {
-	wires register
-	ref   arrayRef
+	wires  register
+	ref    arrayRef
+	result bits
+}
+
+// A zero survives AND and a one survives OR for either measurement outcome.
+func (dst *measurementTarget) capture(op string) {
+	ref := dst.ref
+	if ref.base == nil {
+		return
+	}
+
+	src := runtimeOperand(ref.base.value)
+	dst.result = make(bits, len(dst.wires.clbits))
+	if src.array != nil && src.typ.ScalarBit() {
+		for i := range dst.result {
+			cell := src.cell(ref.path(i))
+			dst.result[i] = knownBits(cell).at(0).binary(op, unknownBit)
+		}
+
+		return
+	}
+
+	left := ref.base.load()
+	if src.array != nil {
+		left = src.cell(ref.path(0))
+	}
+
+	known := knownBits(left)
+	for i := range dst.result {
+		pos := i
+		if ref.bits != nil {
+			pos = int(ref.bits[i])
+		}
+
+		dst.result[i] = known.at(pos).binary(op, unknownBit)
+	}
+}
+
+// The destination is a single cell or a row with one varying axis.
+func (ref arrayRef) path(i int) []int {
+	if len(ref.axes) == 0 {
+		return nil
+	}
+
+	path := make([]int, len(ref.axes))
+	for j, axis := range ref.axes {
+		path[j] = int(axis.Start)
+		if axis.Step != 0 {
+			path[j] = int(axis.At(i))
+		}
+	}
+
+	return path
 }
 
 func (r *resolver) writeMeasurement(dst measurementTarget, src register) error {
@@ -63,8 +130,43 @@ func (r *resolver) writeMeasurement(dst measurementTarget, src register) error {
 		return err
 	}
 
-	dst.ref.invalidate()
-	return nil
+	if !slices.ContainsFunc(dst.result, func(b bit) bool { return b != unknownBit }) {
+		dst.ref.invalidate()
+		return nil
+	}
+
+	ref := dst.ref
+	typ := runtimeOperand(ref.base.value)
+	if typ.array != nil && typ.typ.ScalarBit() {
+		for i, b := range dst.result {
+			cell := destination{
+				binding: ref.base,
+				typ: runtimeValue{
+					typ: typ.typ,
+				},
+				path: ref.path(i),
+			}
+			if err := r.store(cell, b.scalar()); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+
+	target := destination{
+		binding:   ref.base,
+		typ:       runtimeScalar("bit", value.Unsized),
+		positions: ref.bits,
+		path:      ref.path(0),
+	}
+
+	if dst.wires.array {
+		target.typ = runtimeVector(len(dst.result))
+		return r.store(target, dst.result.pack())
+	}
+
+	return r.store(target, dst.result[0].scalar())
 }
 
 func (r *resolver) measureInto(reg, bits register) error {

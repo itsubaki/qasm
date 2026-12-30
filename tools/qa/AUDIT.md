@@ -213,7 +213,7 @@ Two scope and alias rules are now explicit. Input and output declarations requir
 | B56 | Hand-built IR could declare global-only names inside a block. | `TestValidate_invalid` covers input, output, arrays, qubits, gates and functions. |
 | B57 | A function could access a resolved outer wire by number. | `functionCapturesResolvedQubit` checks that functions must use their parameters. |
 
-`TestNewLayout_measurementOrder` checks that bitwise compound measurements use the same source and destination wires as plain measurements. The executor checks the resulting bits. Static resolution conservatively invalidates the written bits.
+`TestNewLayout_measurementOrder` checks that bitwise compound measurements use the same source and destination wires as plain measurements. The executor checks the resulting bits. Static resolution preserves zeros under AND and ones under OR. `TestNewLayout_bitViews` covers compound measurements on scalars, registers, slices, words and array rows. `TestResolve_invalid` checks branches that still depend on the measurement.
 
 ## Run history
 

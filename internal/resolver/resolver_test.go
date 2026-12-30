@@ -151,6 +151,21 @@ func TestResolve_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "andOne",
+			text: `qubit q; bit b=1; b &= measure q; if(b){reset q;}`,
+			want: "not statically known",
+		},
+		{
+			name: "orZero",
+			text: `qubit q; bit b=0; b |= measure q; if(b){reset q;}`,
+			want: "not statically known",
+		},
+		{
+			name: "xorZero",
+			text: `qubit q; bit b=0; b ^= measure q; if(b){reset q;}`,
+			want: "not statically known",
+		},
+		{
 			name: "recursiveParameterSize",
 			text: `def f(qubit a,qubit[f(a,a)] b)->int{return 1;} qubit[2] q; f(q[0],q[1:1]);`,
 			want: "recursion limit",
