@@ -1,4 +1,4 @@
-package svg
+package resolve
 
 import (
 	"fmt"
@@ -31,7 +31,7 @@ func (r *resolver) measurement(qubits []ir.Qubit, clbits []ir.Clbit) error {
 			}
 		}
 
-		r.ops = append(r.ops, m)
+		r.out.Ops = append(r.out.Ops, m)
 	}
 
 	return nil
@@ -97,13 +97,13 @@ func (r *resolver) measureTarget(target ir.Expr) (measurementTarget, error) {
 		return measurementTarget{wires: dest}, err
 	}
 
-	if reg, ok := r.registers[id.Name]; ok {
-		return r.registerTarget(target, id.Name, reg, len(chain) > 0)
+	v, err := r.writable(id.Name)
+	if err != nil {
+		return measurementTarget{}, err
 	}
 
-	v, ok := r.values[id.Name].(*variable)
-	if !ok {
-		return measurementTarget{}, fmt.Errorf("undefined register %q", id.Name)
+	if reg, ok := r.registers[id.Name]; ok {
+		return r.registerTarget(target, v, reg, len(chain) > 0)
 	}
 
 	src, ok := v.value.(runtimeValue)
@@ -125,9 +125,13 @@ func (r *resolver) measureTarget(target ir.Expr) (measurementTarget, error) {
 		return measurementTarget{}, fmt.Errorf("undefined register %q", id.Name)
 	}
 
-	offsets, multiple, err := r.measureOffsets(&ref, src, chain, row)
+	offsets, multiple, err := r.bitOffsets(&ref, src, chain, row)
 	if err != nil {
 		return measurementTarget{}, err
+	}
+
+	if src.isBitArray() && src.array.shape[0] > maxExpansion {
+		return measurementTarget{}, errExpansion
 	}
 
 	return measurementTarget{
@@ -136,14 +140,13 @@ func (r *resolver) measureTarget(target ir.Expr) (measurementTarget, error) {
 	}, nil
 }
 
-func (r *resolver) registerTarget(target ir.Expr, name string, reg register, indexed bool) (measurementTarget, error) {
+func (r *resolver) registerTarget(target ir.Expr, v *variable, reg register, indexed bool) (measurementTarget, error) {
 	dest, err := r.operand(target)
 	if err != nil {
 		return measurementTarget{}, err
 	}
 
-	var ref arrayRef
-	ref.base, _ = r.values[name].(*variable)
+	ref := arrayRef{base: v}
 	if indexed && len(reg.clbits) > 0 {
 		// Declared bit registers occupy consecutive classical wires.
 		for _, bit := range dest.clbits {
@@ -188,7 +191,7 @@ func (r *resolver) measureAxes(ref *arrayRef, src runtimeValue, chain []*ir.Inde
 	return chain, len(shape) > 0, nil
 }
 
-func (r *resolver) measureOffsets(ref *arrayRef, src runtimeValue, chain []*ir.IndexExpr, row bool) ([]int, bool, error) {
+func (r *resolver) bitOffsets(ref *arrayRef, src runtimeValue, chain []*ir.IndexExpr, row bool) ([]int, bool, error) {
 	word := src.isWord()
 	if src.typ.DynamicWidth || (word && len(chain) == 0) {
 		return nil, false, fmt.Errorf("measurement target must be a bit register")
@@ -282,9 +285,9 @@ func (r *resolver) measureWire(v *variable, name string, index int) ir.Clbit {
 		return wire
 	}
 
-	wire := ir.Clbit(len(r.clbits))
+	wire := ir.Clbit(len(r.out.Clbits))
 	v.wires[index] = wire
-	r.clbits = append(r.clbits, ir.Wire{
+	r.out.Clbits = append(r.out.Clbits, ir.Wire{
 		Name:  name,
 		Index: &index,
 	})

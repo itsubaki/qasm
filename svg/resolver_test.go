@@ -642,19 +642,44 @@ func TestNewLayout_invalidResolution(t *testing.T) {
 			want: "width mismatch",
 		},
 		{
-			name: "conditional",
-			text: `qubit q; if (true) { x q; }`,
-			want: "unsupported SVG operation",
+			name: "measuredCondition",
+			text: `qubit q; bit b=measure q; if (b) { x q; }`,
+			want: "not statically known",
+		},
+		{
+			name: "runtimeSwitch",
+			text: `input int k; qubit q; switch(k){case 1 { x q; }}`,
+			want: "not statically known",
+		},
+		{
+			name: "runtimeRange",
+			text: `input int n; qubit q; for int i in [0:n] { x q; }`,
+			want: "static number",
+		},
+		{
+			name: "nestedExpansionLimit",
+			text: `for int i in [1:101] { for int j in [1:100] {} }`,
+			want: "expansion exceeds",
+		},
+		{
+			name: "repeatedAssignmentTarget",
+			text: `bit[2] a; a[{0,0}]="01";`,
+			want: "duplicate assignment target",
+		},
+		{
+			name: "measuredIndexAfterAssignment",
+			text: `qubit[2] q; bit b=measure q[0]; int i=0; i+=int(b); x q[i];`,
+			want: "static number",
 		},
 		{
 			name: "whileLoop",
 			text: `qubit q; while (true) { x q; }`,
-			want: "unsupported SVG operation",
+			want: "while loops",
 		},
 		{
-			name: "classicalAssignment",
+			name: "mutableQubitSize",
 			text: `int n = 1; n = 2; qubit[n] q;`,
-			want: "classical assignments",
+			want: "qubit size requires a constant expression",
 		},
 		{
 			name: "zeroInt",

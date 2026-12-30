@@ -1,4 +1,4 @@
-package svg
+package resolve
 
 import (
 	"fmt"
@@ -112,7 +112,7 @@ func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
 
 	body, params := def.Body, def.Params
 	if info.target == "CU" && len(body) == 2 {
-		if len(params) != 4 || r.keepCase["P"] {
+		if len(params) != 4 || r.out.KeepCase["P"] {
 			return plain
 		}
 
@@ -186,7 +186,7 @@ func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
 
 func (r *resolver) gateCall(op *ir.GateCall) error {
 	if op.Duration != nil {
-		return fmt.Errorf("gate durations are unsupported in SVG")
+		return fmt.Errorf("gate durations are unsupported during static resolution")
 	}
 
 	for _, param := range op.Params {
@@ -276,6 +276,10 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 		})
 	}
 
+	if broadcast.Size() > maxExpansion-len(r.out.Ops)-len(r.out.Phases) {
+		return errExpansion
+	}
+
 	for i := range broadcast.Size() {
 		gate := &ir.Gate{
 			Name:      name,
@@ -335,9 +339,9 @@ func checkResolvedGate(op *ir.Gate) error {
 }
 
 func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
-	var display gateDisplay
+	var display GateDisplay
 	if info := standardGate(op.Name); source == nil && op.Body == nil && info.controls > 0 {
-		display.standardTarget = true
+		display.StandardTarget = true
 		gate := *op
 		gate.Name = info.target
 		gate.Modifiers = append(slices.Clone(op.Modifiers), ir.Modifier{
@@ -360,18 +364,18 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	if op.Name != "gphase" || op.Body != nil {
 		if source != nil {
 			info := r.gates[source.Name]
-			display.standardTarget = info.controls > 0
-			display.swap = info.swap
-			display.params = expressionList(source.Params)
+			display.StandardTarget = info.controls > 0
+			display.Swap = info.swap
+			display.Params = r.values.expressionList(source.Params)
 		} else {
-			display.swap = op.Body == nil && strings.EqualFold(op.Name, "swap")
+			display.Swap = op.Body == nil && strings.EqualFold(op.Name, "swap")
 		}
 
-		if display.standardTarget || display.swap || display.params != "" {
-			r.display[op] = display
+		if display.StandardTarget || display.Swap || display.Params != "" {
+			r.out.Display[op] = display
 		}
 
-		r.ops = append(r.ops, op)
+		r.out.Ops = append(r.out.Ops, op)
 		return nil
 	}
 
@@ -382,17 +386,17 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	if len(controls) == 0 {
 		var phase string
 		if source != nil {
-			phase = phaseText(source)
+			phase = r.values.phaseText(source)
 		} else {
 			params := make([]string, len(op.Params))
 			for i, value := range op.Params {
 				params[i] = fmt.Sprint(value)
 			}
 
-			phase = gateName(op, op.Name) + "(" + strings.Join(params, ",") + ")"
+			phase = GateName(op, op.Name) + "(" + strings.Join(params, ",") + ")"
 		}
 
-		r.phases = append(r.phases, phase)
+		r.out.Phases = append(r.out.Phases, phase)
 		return nil
 	}
 
@@ -400,12 +404,12 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	// control is represented by X P X, preserving the remaining controls.
 	gate := *op
 	gate.Name = "P"
-	display.phaseTarget = true
+	display.PhaseTarget = true
 	if source != nil {
-		display.params = expressionList(source.Params)
+		display.Params = r.values.expressionList(source.Params)
 	}
 
-	r.display[&gate] = display
+	r.out.Display[&gate] = display
 
 	gate.Modifiers = slices.Clone(op.Modifiers)
 	for i := len(gate.Modifiers) - 1; i >= 0; i-- {
@@ -431,18 +435,18 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 			Qubits: target,
 		}
 
-		r.display[x] = gateDisplay{
-			phaseTarget: true,
+		r.out.Display[x] = GateDisplay{
+			PhaseTarget: true,
 		}
 
-		r.ops = append(r.ops, x)
+		r.out.Ops = append(r.out.Ops, x)
 	}
 
 	if negative {
 		flip()
 	}
 
-	r.ops = append(r.ops, &gate)
+	r.out.Ops = append(r.out.Ops, &gate)
 	if negative {
 		flip()
 	}

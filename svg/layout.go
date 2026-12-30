@@ -5,16 +5,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/itsubaki/qasm/internal/semantic"
+	"github.com/itsubaki/qasm/internal/resolve"
 	"github.com/itsubaki/qasm/ir"
 )
-
-type gateDisplay struct {
-	standardTarget bool
-	phaseTarget    bool
-	params         string
-	swap           bool
-}
 
 type Layout struct {
 	Wires        []ir.Wire `json:"wires"`
@@ -23,7 +16,7 @@ type Layout struct {
 	numQubits    int
 	names        map[string]bool
 	keepCase     map[string]bool
-	display      map[*ir.Gate]gateDisplay
+	display      map[*ir.Gate]resolve.GateDisplay
 }
 
 func (l *Layout) wireIDs(op ir.Op) []int {
@@ -71,13 +64,13 @@ func (l *Layout) gateLabel(g *ir.Gate) string {
 	display := l.display[g]
 	name := g.Name
 
-	if display.phaseTarget && l.names[name] {
+	if display.PhaseTarget && l.names[name] {
 		if lower := strings.ToLower(name); l.names[lower] {
 			name += " [gphase]"
 		} else {
 			name = lower
 		}
-	} else if display.standardTarget && (l.names[name] || l.keepCase[name]) {
+	} else if display.StandardTarget && (l.names[name] || l.keepCase[name]) {
 		name = strings.ToLower(name)
 	}
 
@@ -89,8 +82,8 @@ func (l *Layout) gateLabel(g *ir.Gate) string {
 		}
 	}
 
-	name = gateName(g, name)
-	if params := display.params; params != "" {
+	name = resolve.GateName(g, name)
+	if params := display.Params; params != "" {
 		return name + "(" + params + ")"
 	}
 
@@ -144,38 +137,25 @@ func (l *Layer) Conflicts(cur ir.Op) bool {
 
 // NewLayout allocates wires and layers a structured or resolved circuit IR.
 // Register sizes, indices, and control counts must be statically known.
-// Classical updates and runtime control flow are unsupported. Subroutine
+// Static branches and bounded for loops are expanded. Subroutine
 // calls are drawn as boxes without evaluating their bodies.
 func NewLayout(circuit *ir.Circuit) (*Layout, error) {
-	if err := ir.Validate(circuit); err != nil {
-		return nil, err
-	}
-
-	r := newResolver(circuit)
-	scope := staticScope{
-		resolver: r,
-		symbols:  make(map[string]semantic.Symbol),
-	}
-
-	if err := semantic.Check(scope, circuit.Ops); err != nil {
-		return nil, err
-	}
-
-	if err := r.resolve(circuit.Ops); err != nil {
+	r, err := resolve.Resolve(circuit)
+	if err != nil {
 		return nil, err
 	}
 
 	layout := &Layout{
-		Wires:        slices.Concat(r.qubits, r.clbits),
+		Wires:        slices.Concat(r.Qubits, r.Clbits),
 		Layers:       []Layer{},
-		GlobalPhases: r.phases,
-		numQubits:    len(r.qubits),
-		display:      r.display,
-		names:        r.names,
-		keepCase:     r.keepCase,
+		GlobalPhases: r.Phases,
+		numQubits:    len(r.Qubits),
+		display:      r.Display,
+		names:        r.Names,
+		keepCase:     r.KeepCase,
 	}
 
-	for _, cur := range r.ops {
+	for _, cur := range r.Ops {
 		var separated bool
 		switch op := cur.(type) {
 		case *ir.Gate:
@@ -189,7 +169,7 @@ func NewLayout(circuit *ir.Circuit) (*Layout, error) {
 			}
 
 			separated = len(op.Qubits) > 1
-		case *subroutine, *ir.Barrier:
+		case *resolve.Subroutine, *ir.Barrier:
 			separated = true
 		case *ir.Measurement:
 			separated = len(op.Clbits) > 0
@@ -210,15 +190,4 @@ func NewLayout(circuit *ir.Circuit) (*Layout, error) {
 	}
 
 	return layout, nil
-}
-
-// subroutine is a display box for a structured function call. It does not
-// execute or inline the function body.
-type subroutine struct {
-	Name   string
-	Qubits []ir.Qubit
-}
-
-func (s *subroutine) QubitIDs() []ir.Qubit {
-	return s.Qubits
 }

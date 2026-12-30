@@ -1,0 +1,64 @@
+// Package resolve expands structured circuits into a static sequence of
+// operations with concrete wire IDs. It never samples a measurement.
+package resolve
+
+import (
+	"github.com/itsubaki/qasm/internal/semantic"
+	"github.com/itsubaki/qasm/ir"
+)
+
+// Result retains symbolic gate labels and opaque calls alongside the wire
+// operations. It is a circuit diagram plan, not an executable circuit.
+type Result struct {
+	Qubits, Clbits  []ir.Wire
+	Ops             []ir.Op
+	Phases          []string
+	Names, KeepCase map[string]bool
+	Display         map[*ir.Gate]GateDisplay
+}
+
+type GateDisplay struct {
+	StandardTarget bool
+	PhaseTarget    bool
+	Params         string
+	Swap           bool
+}
+
+// Subroutine is a display box for a structured function call. It does not
+// execute or inline the function body.
+type Subroutine struct {
+	Name   string
+	Qubits []ir.Qubit
+}
+
+func (s *Subroutine) QubitIDs() []ir.Qubit {
+	return s.Qubits
+}
+
+// Resolve validates the input and expands the statically determined path.
+func Resolve(circuit *ir.Circuit) (*Result, error) {
+	if err := ir.Validate(circuit); err != nil {
+		return nil, err
+	}
+
+	if len(circuit.Qubits)+len(circuit.Clbits) > maxExpansion {
+		return nil, errExpansion
+	}
+
+	r := newResolver(circuit)
+	scope := staticScope{
+		resolver: r,
+		symbols:  make(map[string]semantic.Symbol),
+	}
+
+	if err := semantic.Check(scope, circuit.Ops); err != nil {
+		return nil, err
+	}
+
+	if err := r.resolve(circuit.Ops); err != nil {
+		return nil, err
+	}
+
+	out := r.out
+	return &out, nil
+}

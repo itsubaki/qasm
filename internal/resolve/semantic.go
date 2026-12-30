@@ -1,4 +1,4 @@
-package svg
+package resolve
 
 import (
 	"maps"

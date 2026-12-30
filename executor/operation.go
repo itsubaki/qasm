@@ -3,9 +3,9 @@ package executor
 import (
 	"errors"
 	"fmt"
-	"math"
 
 	"github.com/itsubaki/q"
+	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
@@ -210,19 +210,9 @@ func (e *executor) operation(op ir.Op) error {
 			return err
 		}
 
-		key, err := semantic.SwitchKey(read(subject))
+		body, err := semantic.SwitchBody(staticScope{e}, op, read(subject))
 		if err != nil {
 			return err
-		}
-
-		cases, err := semantic.SwitchCases(staticScope{e}, op)
-		if err != nil {
-			return err
-		}
-
-		body, matched := cases[key]
-		if !matched {
-			body = cases[nil]
 		}
 
 		return e.enclosed().run(body)
@@ -285,22 +275,18 @@ func (e *executor) forLoop(op *ir.For) error {
 	}
 
 	if bounds, ok := op.Iterable.(*ir.RangeExpr); ok {
-		start, step, stopValue, err := e.loopBounds(bounds)
+		indices, err := eval.Range(bounds, e.operand)
 		if err != nil {
 			return err
 		}
 
-		for i := start; step > 0 && i <= stopValue || step < 0 && i >= stopValue; i += step {
+		for i := range indices {
 			if err := run(i); err != nil && !errors.Is(err, errContinue) {
 				if errors.Is(err, errBreak) {
 					return nil
 				}
 
 				return err
-			}
-
-			if step > 0 && i > math.MaxInt64-step || step < 0 && i < math.MinInt64-step {
-				break
 			}
 		}
 

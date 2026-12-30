@@ -1,14 +1,15 @@
-package svg
+package resolve
 
 import (
 	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
 )
 
-func gateName(gate *ir.Gate, name string) string {
+func GateName(gate *ir.Gate, name string) string {
 	var b strings.Builder
 	for _, mod := range gate.Modifiers {
 		switch mod.Kind {
@@ -23,13 +24,15 @@ func gateName(gate *ir.Gate, name string) string {
 	return b.String()
 }
 
-func phaseText(gate *ir.GateCall) string {
+type bindings map[string]any
+
+func (r bindings) phaseText(gate *ir.GateCall) string {
 	var b strings.Builder
 	for _, mod := range gate.Modifiers {
 		b.WriteString(string(mod.Kind))
 		if mod.Argument != nil {
 			b.WriteByte('(')
-			b.WriteString(expressionText(mod.Argument))
+			b.WriteString(r.expressionText(mod.Argument))
 			b.WriteByte(')')
 		}
 
@@ -37,33 +40,33 @@ func phaseText(gate *ir.GateCall) string {
 	}
 
 	b.WriteString("gphase(")
-	b.WriteString(expressionList(gate.Params))
+	b.WriteString(r.expressionList(gate.Params))
 	b.WriteByte(')')
 	return b.String()
 }
 
-func expressionList(exprs []ir.Expr) string {
+func (r bindings) expressionList(exprs []ir.Expr) string {
 	parts := make([]string, len(exprs))
 	for i, expr := range exprs {
-		parts[i] = expressionText(expr)
+		parts[i] = r.expressionText(expr)
 	}
 
 	return strings.Join(parts, ",")
 }
 
-func typeText(t ir.Type) string {
+func (r bindings) typeText(t ir.Type) string {
 	if t.Kind == "array" && t.Element != nil {
-		return "array[" + typeText(*t.Element) + "," + expressionList(t.Dimensions) + "]"
+		return "array[" + r.typeText(*t.Element) + "," + r.expressionList(t.Dimensions) + "]"
 	}
 
 	if t.Size != nil {
-		return t.Kind + "[" + expressionText(t.Size) + "]"
+		return t.Kind + "[" + r.expressionText(t.Size) + "]"
 	}
 
 	return t.Kind
 }
 
-func expressionText(expr ir.Expr) string {
+func (r bindings) expressionText(expr ir.Expr) string {
 	switch expr := expr.(type) {
 	case nil:
 		return ""
@@ -83,9 +86,22 @@ func expressionText(expr ir.Expr) string {
 
 		return fmt.Sprint(expr.Value)
 	case *ir.Identifier:
+		// Loop variables and assignments have no separate nodes in the diagram.
+		if v, ok := r[expr.Name].(*variable); ok && v.substituted {
+			switch n := value.Unwrap(v.load()).(type) {
+			case int, int64, uint, float64, bool:
+				text := r.expressionText(&ir.Literal{Value: n})
+				if strings.HasPrefix(text, "-") {
+					return "(" + text + ")"
+				}
+
+				return text
+			}
+		}
+
 		return expr.Name
 	case *ir.UnaryExpr:
-		text := expressionText(expr.Value)
+		text := r.expressionText(expr.Value)
 		switch expr.Value.(type) {
 		case *ir.BinaryExpr, *ir.UnaryExpr:
 			text = "(" + text + ")"
@@ -93,7 +109,7 @@ func expressionText(expr ir.Expr) string {
 
 		return expr.Operator + text
 	case *ir.BinaryExpr:
-		left, right := expressionText(expr.Left), expressionText(expr.Right)
+		left, right := r.expressionText(expr.Left), r.expressionText(expr.Right)
 		_, binary := expr.Left.(*ir.BinaryExpr)
 		_, unary := expr.Left.(*ir.UnaryExpr)
 		if binary || (unary && expr.Operator == "**") {
@@ -107,36 +123,36 @@ func expressionText(expr ir.Expr) string {
 
 		return left + expr.Operator + right
 	case *ir.IndexExpr:
-		base := expressionText(expr.Value)
+		base := r.expressionText(expr.Value)
 		switch expr.Value.(type) {
 		case *ir.BinaryExpr, *ir.UnaryExpr:
 			base = "(" + base + ")"
 		}
 
-		return base + "[" + expressionList(expr.Indices) + "]"
+		return base + "[" + r.expressionList(expr.Indices) + "]"
 	case *ir.RangeExpr:
 		step := ""
 		if expr.Step != nil {
-			step = expressionText(expr.Step) + ":"
+			step = r.expressionText(expr.Step) + ":"
 		}
 
-		return expressionText(expr.Start) + ":" + step + expressionText(expr.Stop)
+		return r.expressionText(expr.Start) + ":" + step + r.expressionText(expr.Stop)
 	case *ir.SetExpr:
-		return "{" + expressionList(expr.Values) + "}"
+		return "{" + r.expressionList(expr.Values) + "}"
 	case *ir.ArrayExpr:
-		return "{" + expressionList(expr.Values) + "}"
+		return "{" + r.expressionList(expr.Values) + "}"
 	case *ir.HardwareQubit:
 		return fmt.Sprintf("$%d", expr.Index)
 	case *ir.CastExpr:
-		return typeText(expr.Type) + "(" + expressionText(expr.Value) + ")"
+		return r.typeText(expr.Type) + "(" + r.expressionText(expr.Value) + ")"
 	case *ir.CallExpr:
-		return expr.Name + "(" + expressionList(expr.Args) + ")"
+		return expr.Name + "(" + r.expressionList(expr.Args) + ")"
 	case *ir.MeasureExpr:
-		return "measure " + expressionText(expr.Operand)
+		return "measure " + r.expressionText(expr.Operand)
 	case *ir.ConcatExpr:
 		var parts []string
 		for _, part := range expr.Values {
-			parts = append(parts, expressionText(part))
+			parts = append(parts, r.expressionText(part))
 		}
 
 		return strings.Join(parts, "++")

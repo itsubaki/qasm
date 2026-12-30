@@ -162,39 +162,3 @@ func (e *executor) condition(expr ir.Expr) (bool, error) {
 
 	return boolean(value)
 }
-
-func (e *executor) loopBounds(expr *ir.RangeExpr) (int64, int64, int64, error) {
-	start, step, stop := int64(0), int64(1), int64(0)
-	if expr.Start == nil || expr.Stop == nil {
-		return 0, 0, 0, fmt.Errorf("loop range requires both endpoints")
-	}
-
-	values := []*int64{&start, &step, &stop}
-	for i, item := range []ir.Expr{
-		expr.Start,
-		expr.Step,
-		expr.Stop,
-	} {
-		if item == nil {
-			continue
-		}
-
-		value, err := e.expr(item)
-		if err != nil {
-			return 0, 0, 0, err
-		}
-
-		n, err := integer(value)
-		if err != nil {
-			return 0, 0, 0, err
-		}
-
-		*values[i] = n
-	}
-
-	if step == 0 {
-		return 0, 0, 0, fmt.Errorf("range step must not be zero")
-	}
-
-	return start, step, stop, nil
-}

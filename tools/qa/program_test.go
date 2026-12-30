@@ -1337,3 +1337,203 @@ func TestNewLayout_arrayCastViews(t *testing.T) {
 		}
 	}
 }
+
+func TestNewLayout_staticControlFlow(t *testing.T) {
+	type want struct {
+		Wires []ir.Qubit
+		State int
+	}
+
+	cases := []struct {
+		name string
+		text string
+		want want
+	}{
+		{
+			name: "pureIndexFunction",
+			text: `def position(int n) -> int { return 2-n; } for int i in [0:1] { x q[position(i)]; }`,
+			want: want{
+				Wires: []ir.Qubit{2, 1},
+				State: 3,
+			},
+		},
+		{
+			name: "measuredCellThenWrite",
+			text: `array[bit,2] a={0,0}; a[0]=measure q[2]; a[0]=1; x q[int(a[0])];`,
+			want: want{
+				Wires: []ir.Qubit{2, 1},
+				State: 2,
+			},
+		},
+		{
+			name: "wholeArrayCopy",
+			text: `array[int,2] a={0,0}; array[int,2] b={1,2}; a=b; b[0]=0; x q[a[0]]; x q[b[0]];`,
+			want: want{
+				Wires: []ir.Qubit{1, 0},
+				State: 6,
+			},
+		},
+		{
+			name: "scopedAssignment",
+			text: `int i=0; if (true) { i+=1; int j=i; x q[j]; } else { x q[0]; } x q[i+1];`,
+			want: want{
+				Wires: []ir.Qubit{1, 2},
+				State: 3,
+			},
+		},
+		{
+			name: "reverseRange",
+			text: `for int i in [2:-1:0] { x q[i]; }`,
+			want: want{
+				Wires: []ir.Qubit{2, 1, 0},
+				State: 7,
+			},
+		},
+		{
+			name: "loopControl",
+			text: `int i=2; for int i in {0,1,2} { if(i==0){continue;} x q[i]; if(i==1){break;} } x q[i];`,
+			want: want{
+				Wires: []ir.Qubit{1, 2},
+				State: 3,
+			},
+		},
+		{
+			name: "nestedLoops",
+			text: `for int i in [0:1] { for int j in [0:1] { x q[i+j]; break; } }`,
+			want: want{
+				Wires: []ir.Qubit{0, 1},
+				State: 6,
+			},
+		},
+		{
+			name: "switchAndDefault",
+			text: `const int k=1; int i=0; for int j in [1:2] { switch(j){case k { i+=1; } default { i*=2; }} x q[i]; }`,
+			want: want{
+				Wires: []ir.Qubit{1, 2},
+				State: 3,
+			},
+		},
+		{
+			name: "arraySnapshot",
+			text: `array[int,2] a={0,1}; for int i in a { a[1]=2; x q[i]; } x q[a[1]];`,
+			want: want{
+				Wires: []ir.Qubit{0, 1, 2},
+				State: 7,
+			},
+		},
+		{
+			name: "indexedWrites",
+			text: `array[uint[2],2] a={0,1}; a[1][1]^=true; a[0]+=2; bit[2] b="00"; b[1:1]="1"; x q[a[0]]; x q[a[1]]; x q[int(b)];`,
+			want: want{
+				Wires: []ir.Qubit{2, 0, 1},
+				State: 7,
+			},
+		},
+		{
+			name: "loopEnd",
+			text: `for int i in [0:2] { x q[i]; if(i==0){end;} } x q[1];`,
+			want: want{
+				Wires: []ir.Qubit{0},
+				State: 4,
+			},
+		},
+		{
+			name: "overwriteMeasuredBit",
+			text: `bit b=measure q[0]; b=1; if (b) { x q[2]; }`,
+			want: want{
+				Wires: []ir.Qubit{0, 2},
+				State: 1,
+			},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			circuit, original := checkIR(t, `include "stdgates.inc"; qubit[3] q; `+c.text, false)
+
+			layout, err := svg.NewLayout(circuit)
+			if err != nil {
+				t.Fatalf("NewLayout(%q): %v", c.text, err)
+			}
+
+			ops := layout.Ops()
+			if len(ops) != len(c.want.Wires) {
+				t.Fatalf("NewLayout(%q) operation count = %d, want %d", c.text, len(ops), len(c.want.Wires))
+			}
+
+			for i, op := range ops {
+				if got := op.QubitIDs(); !slices.Equal(got, []ir.Qubit{c.want.Wires[i]}) {
+					t.Errorf("NewLayout(%q) operation[%d] wires = %v, want [%d]", c.text, i, got, c.want.Wires[i])
+				}
+			}
+
+			if !ir.Equal(circuit, original) {
+				t.Fatalf("NewLayout(%q) changed the input circuit", c.text)
+			}
+
+			result, err := executor.Execute(circuit)
+			if err != nil {
+				t.Fatalf("Execute(%q): %v", c.text, err)
+			}
+
+			if p := result.Q.Probability(); len(p) != 8 || !(p[c.want.State] > 1-1e-12) {
+				t.Errorf("Execute(%q) probabilities = %v, want 8 states with probability 1 at %d", c.text, p, c.want.State)
+			}
+		})
+	}
+}
+
+func TestExecute_readOnlyMeasurement(t *testing.T) {
+	cases := []struct {
+		name     string
+		text     string
+		constant bool
+		input    bool
+		options  []executor.Option
+	}{
+		{
+			name:     "constant",
+			text:     `bit b=0; qubit q; b=measure q;`,
+			constant: true,
+		},
+		{
+			name:  "input",
+			text:  `bit[2] b; qubit q; b[0]=measure q;`,
+			input: true,
+			options: []executor.Option{
+				executor.WithInputs(map[string]any{
+					"b": []bool{false, false},
+				}),
+			},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			circuit, original := checkIR(t, c.text, false)
+
+			// Set the flags after compilation to exercise both consumers of hand-built IR.
+			for _, program := range []*ir.Circuit{circuit, original} {
+				decl := program.Ops[0].(*ir.Declaration)
+				decl.Constant = c.constant
+				decl.Input = c.input
+			}
+
+			if _, err := executor.Execute(circuit, c.options...); err == nil || !strings.Contains(err.Error(), "cannot assign") {
+				t.Errorf("Execute(%q) error = %v, want error containing %q", c.text, err, "cannot assign")
+			}
+
+			if !ir.Equal(circuit, original) {
+				t.Fatalf("Execute(%q) changed the input circuit", c.text)
+			}
+
+			if _, err := svg.NewLayout(circuit); err == nil || !strings.Contains(err.Error(), "cannot assign") {
+				t.Errorf("NewLayout(%q) error = %v, want error containing %q", c.text, err, "cannot assign")
+			}
+
+			if !ir.Equal(circuit, original) {
+				t.Errorf("NewLayout(%q) changed the input circuit", c.text)
+			}
+		})
+	}
+}

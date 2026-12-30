@@ -111,6 +111,28 @@ subroutine: []
 
 ![circuit](https://raw.githubusercontent.com/itsubaki/qasm/refs/heads/main/testdata/svg/shor15.svg)
 
+### Static circuit diagrams
+
+`qasm -svg`, `svg.SVG` and `svg.NewLayout` resolve the circuit without running the simulator. Both Go functions accept the same `*ir.Circuit` as the executor. A diagram shows the operations on the selected path, including measurements, resets (`|0⟩`) and barriers. A `nop` has no visible symbol.
+
+```qasm
+include "stdgates.inc";
+input float theta;
+qubit[3] q;
+int offset = 0;
+offset += 1;
+for int i in [0:1] {
+    rx(theta / (i + 1)) q[i + offset];
+}
+```
+
+This draws two rotations on `q[1]` and `q[2]`. The angle can stay symbolic because it does not affect the wiring.
+
+- The resolver tracks scalar assignments, compound assignments, bit selections, whole arrays and individual array elements. Array slice destinations for ordinary assignments are unsupported. Initialize scalar values explicitly when using them to choose a wire or branch.
+- A known `if` or `switch` selects one body. Bounded `for` loops over inclusive ranges, sets and one-dimensional arrays expand in order, including `break`, `continue` and `end`. The diagram has separate limits of 10,000 loop iterations across all loops, 10,000 operations including global phases and 10,000 wires. A sparse array write that requires copying more than 10,000 cells is rejected.
+- Quantum subroutine calls appear as named boxes. A classical function with a single pure return expression can supply a static value. Other function results may remain unknown.
+- Measurement outcomes are unknown. If a branch, loop bound, wire or control count cannot be determined, resolution returns an error. For example, `bit b = measure q[0]; x q[int(b)];` has no fixed target. The resolver may conservatively reject expressions it cannot prove constant. It never chooses a sample path. `while` loops are unsupported.
+
 ## Verification
 
 Run `make qa` for the full test suite, static checks, and bounded fuzzing.

@@ -896,14 +896,29 @@ func TestSVG_elements(t *testing.T) {
 			},
 		},
 		{
+			name: "expandedParameters",
+			text: `include "stdgates.inc"; input float theta; qubit q; for int i in [1:2] { rx(i*theta) q; }`,
+			want: want{
+				Contains: []string{">RX(1*theta)</text>", ">RX(2*theta)</text>"},
+				Excludes: "RX(i*theta)",
+			},
+		},
+		{
+			name: "selectedBranch",
+			text: `include "stdgates.inc"; qubit q; int n=1; n+=1; if(n==1){x q;}else{ry(n) q;}`,
+			want: want{
+				Contains: []string{">RY(2)</text>"},
+				Excludes: ">X</text>",
+			},
+		},
+		{
 			name: "subroutineAndReset",
 			text: `
 				def oracle(float theta, qubit[2] q) { U(theta, 0, 0) q[0]; }
 				qubit[2] q; reset q; oracle(pi, q);
 			`,
 			want: want{
-				Contains: []string{">oracle(pi)</text>"},
-				Excludes: "|0⟩",
+				Contains: []string{">oracle(pi)</text>", ">|0⟩</text>"},
 			},
 		},
 		{

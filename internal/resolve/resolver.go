@@ -1,8 +1,7 @@
-package svg
+package resolve
 
 import (
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -17,13 +16,13 @@ type register struct {
 	array  bool
 }
 
-func (r register) size() int {
-	return len(r.qubits) + len(r.clbits)
+func (reg register) size() int {
+	return len(reg.qubits) + len(reg.clbits)
 }
 
 type functionInfo struct {
 	*ir.FunctionDefinition
-	values    map[string]any
+	values    bindings
 	registers map[string]register
 }
 
@@ -37,40 +36,39 @@ type gateInfo struct {
 
 // Block scopes share mutable values and the wires allocated on first measurement.
 type variable struct {
-	projection *arraySource
-	readOnly   bool
-	value      any
-	wires      map[int]ir.Clbit
+	declared    runtimeValue
+	substituted bool
+	projection  *arraySource
+	readOnly    bool
+	value       any
+	wires       map[int]ir.Clbit
 }
 
 type resolver struct {
-	names     map[string]bool
-	keepCase  map[string]bool
-	display   map[*ir.Gate]gateDisplay
-	qubits    []ir.Wire
-	clbits    []ir.Wire
-	ops       []ir.Op
-	phases    []string
-	registers map[string]register
-	values    map[string]any
-	functions map[string]functionInfo
-	gates     map[string]gateInfo
-	hardware  map[int64]ir.Qubit
-	calls     int
-	ended     bool
+	out        Result
+	registers  map[string]register
+	values     bindings
+	functions  map[string]functionInfo
+	gates      map[string]gateInfo
+	hardware   map[int64]ir.Qubit
+	calls      int
+	ended      bool
+	iterations int
 }
 
 func newResolver(circuit *ir.Circuit) *resolver {
 	r := &resolver{
-		names:     make(map[string]bool),
-		keepCase:  make(map[string]bool),
-		display:   make(map[*ir.Gate]gateDisplay),
-		qubits:    slices.Clone(circuit.Qubits),
-		clbits:    slices.Clone(circuit.Clbits),
+		out: Result{
+			Names:    make(map[string]bool),
+			KeepCase: make(map[string]bool),
+			Display:  make(map[*ir.Gate]GateDisplay),
+			Qubits:   slices.Clone(circuit.Qubits),
+			Clbits:   slices.Clone(circuit.Clbits),
+		},
 		registers: make(map[string]register),
 		functions: make(map[string]functionInfo),
 		hardware:  make(map[int64]ir.Qubit),
-		values:    make(map[string]any),
+		values:    make(bindings),
 		gates:     make(map[string]gateInfo),
 	}
 
@@ -95,7 +93,15 @@ func (r *resolver) resolve(ops []ir.Op) error {
 		}
 
 		if err := r.operation(op); err != nil {
+			if err == errBreak || err == errContinue {
+				return err
+			}
+
 			return fmt.Errorf("operation[%d]: %w", i, err)
+		}
+
+		if len(r.out.Ops)+len(r.out.Phases) > maxExpansion || len(r.out.Qubits)+len(r.out.Clbits) > maxExpansion {
+			return errExpansion
 		}
 	}
 
@@ -107,9 +113,9 @@ func (r *resolver) operation(op ir.Op) error {
 	case *ir.Declaration:
 		return r.declaration(op)
 	case *ir.GateDefinition:
-		r.names[op.Name] = true
+		r.out.Names[op.Name] = true
 		if (op.Name == "p" || op.Name == "x") && !isPhasePrimitive(op) {
-			r.keepCase[strings.ToUpper(op.Name)] = true
+			r.out.KeepCase[strings.ToUpper(op.Name)] = true
 		}
 
 		info := r.gateInfo(op)
@@ -117,7 +123,7 @@ func (r *resolver) operation(op ir.Op) error {
 		r.gates[op.Name] = info
 		return nil
 	case *ir.FunctionDefinition:
-		r.names[op.Name] = true
+		r.out.Names[op.Name] = true
 		r.functions[op.Name] = functionInfo{
 			FunctionDefinition: op,
 			values:             r.values,
@@ -126,10 +132,10 @@ func (r *resolver) operation(op ir.Op) error {
 
 		return nil
 	case *ir.GateCall:
-		r.names[op.Name] = true
+		r.out.Names[op.Name] = true
 		return r.gateCall(op)
 	case *ir.Gate:
-		r.names[op.Name] = true
+		r.out.Names[op.Name] = true
 		if err := checkResolvedGate(op); err != nil {
 			return err
 		}
@@ -138,14 +144,23 @@ func (r *resolver) operation(op ir.Op) error {
 	case *ir.Measurement:
 		return r.measurement(op.Qubits, op.Clbits)
 	case *ir.Reset:
-		// Resets are omitted from the diagram, as in the original renderer.
+		qubits := op.Qubits
 		if op.Operand != nil {
 			reg, err := r.quantum(op.Operand)
 			if err != nil {
 				return err
 			}
+			qubits = reg.qubits
+		}
 
-			return uniqueQubits(reg.qubits)
+		if err := uniqueQubits(qubits); err != nil {
+			return err
+		}
+
+		for _, id := range qubits {
+			r.out.Ops = append(r.out.Ops, &ir.Reset{
+				Qubits: []ir.Qubit{id},
+			})
 		}
 
 		return nil
@@ -169,7 +184,7 @@ func (r *resolver) operation(op ir.Op) error {
 		}
 
 		if len(op.Operands) == 0 && len(op.Qubits) == 0 {
-			for i := range r.qubits {
+			for i := range r.out.Qubits {
 				qubits = append(qubits, ir.Qubit(i))
 			}
 		}
@@ -179,8 +194,9 @@ func (r *resolver) operation(op ir.Op) error {
 				return err
 			}
 
-			r.ops = append(r.ops, &ir.Barrier{
-				Qubits: qubits})
+			r.out.Ops = append(r.out.Ops, &ir.Barrier{
+				Qubits: qubits,
+			})
 		}
 
 		return nil
@@ -202,7 +218,7 @@ func (r *resolver) operation(op ir.Op) error {
 			return r.measure(measure, op.Target)
 		}
 
-		return fmt.Errorf("classical assignments are unsupported in SVG")
+		return r.assign(op)
 	case *ir.ExpressionStatement:
 		switch expr := op.Expression.(type) {
 		case *ir.MeasureExpr:
@@ -211,24 +227,27 @@ func (r *resolver) operation(op ir.Op) error {
 			_, err := r.call(expr, false)
 			return err
 		default:
-			return fmt.Errorf("unsupported SVG expression %T", expr)
+			return fmt.Errorf("unsupported circuit expression %T", expr)
 		}
 	case *ir.Block:
-		registers, values, functions, gates := r.registers, r.values, r.functions, r.gates
-		defer func() {
-			r.registers, r.values, r.functions, r.gates = registers, values, functions, gates
-		}()
-
-		r.registers = maps.Clone(r.registers)
-		r.values = maps.Clone(r.values)
-		r.functions = maps.Clone(r.functions)
-		r.gates = maps.Clone(r.gates)
-		return r.resolve(op.Body)
+		return r.block(op.Body, "", nil)
+	case *ir.If:
+		return r.branch(op)
+	case *ir.Switch:
+		return r.switchBlock(op)
+	case *ir.While:
+		return fmt.Errorf("while loops cannot be statically expanded")
+	case *ir.For:
+		return r.forLoop(op)
+	case *ir.Break:
+		return errBreak
+	case *ir.Continue:
+		return errContinue
 	case *ir.End:
 		r.ended = true
 		return nil
 	default:
-		return fmt.Errorf("unsupported SVG operation %T", op)
+		return fmt.Errorf("unsupported circuit operation %T", op)
 	}
 }
 
@@ -300,6 +319,10 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 			return fmt.Errorf("invalid register size %d", n)
 		}
 
+		if n > int64(maxExpansion-len(r.out.Qubits)-len(r.out.Clbits)) {
+			return errExpansion
+		}
+
 		size = n
 		typ.Size = &ir.Literal{
 			Value: size,
@@ -321,9 +344,15 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 		return err
 	}
 
+	var declared runtimeValue
 	switch typ.Kind {
 	case "int", "uint", "float", "angle", "bool", "bit":
-		v, err := r.cast(initial, typ)
+		declared, err = r.scalarType(typ)
+		if err != nil {
+			return err
+		}
+
+		v, err := declared.convert(initial)
 		if err != nil {
 			return err
 		}
@@ -336,6 +365,7 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 		if !op.Constant {
 			initial = &variable{
 				value:    initial,
+				declared: declared,
 				readOnly: op.Input,
 			}
 		}
@@ -355,6 +385,7 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 
 			r.values[op.Name] = &variable{
 				value:    initial,
+				declared: declared,
 				readOnly: op.Input,
 			}
 		}
@@ -369,8 +400,8 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 		}
 
 		if op.Type.Kind == "qubit" {
-			qubits = append(qubits, ir.Qubit(len(r.qubits)))
-			r.qubits = append(r.qubits, ir.Wire{
+			qubits = append(qubits, ir.Qubit(len(r.out.Qubits)))
+			r.out.Qubits = append(r.out.Qubits, ir.Wire{
 				Name:  op.Name,
 				Index: index,
 			})
@@ -378,8 +409,8 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 			continue
 		}
 
-		clbits = append(clbits, ir.Clbit(len(r.clbits)))
-		r.clbits = append(r.clbits, ir.Wire{
+		clbits = append(clbits, ir.Clbit(len(r.out.Clbits)))
+		r.out.Clbits = append(r.out.Clbits, ir.Wire{
 			Name:  op.Name,
 			Index: index,
 		})

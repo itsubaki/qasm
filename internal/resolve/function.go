@@ -1,9 +1,11 @@
-package svg
+package resolve
 
 import (
 	"fmt"
 	"maps"
+	"strings"
 
+	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
@@ -92,7 +94,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	r.registers = maps.Clone(function.registers)
 
 	var qubits []ir.Qubit
-	var params []ir.Expr
+	var params []string
 
 	seen := make(map[ir.Qubit]bool)
 	for i, param := range function.Params {
@@ -121,7 +123,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 				}
 			}
 
-			params = append(params, expr.Args[i])
+			params = append(params, values.expressionText(expr.Args[i]))
 			delete(r.registers, param.Name)
 			r.values[param.Name] = binding
 			continue
@@ -167,7 +169,20 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 		return nil, fmt.Errorf("void function %q used as a value", expr.Name)
 	}
 
-	// The function body is not executed. Do not reuse values that it may
+	// A single return using only arguments, constants and builtins has no
+	// observable effects. All other calls remain opaque.
+	if len(qubits) == 0 && len(refs) == 0 && len(function.Body) == 1 {
+		if ret, ok := function.Body[0].(*ir.Return); ok && ret.Value != nil && constant.Lookup(r.expressionInput).Expr(ret.Value) {
+			v, err := r.readOperand(ret.Value)
+			if err != nil {
+				return nil, err
+			}
+
+			return result.convert(v)
+		}
+	}
+
+	// Do not reuse values that an opaque function may
 	// have changed through a mutable array or one of its slices.
 	for _, ref := range refs {
 		ref.invalidate()
@@ -176,15 +191,15 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	if len(qubits) > 0 {
 		label := expr.Name
 		if len(params) > 0 {
-			label += "(" + expressionList(params) + ")"
+			label += "(" + strings.Join(params, ",") + ")"
 		}
 
-		r.ops = append(r.ops, &subroutine{
+		r.out.Ops = append(r.out.Ops, &Subroutine{
 			Name:   label,
 			Qubits: qubits,
 		})
 	} else if !asValue {
-		return nil, fmt.Errorf("SVG subroutine %q has no quantum operands", expr.Name)
+		return nil, fmt.Errorf("subroutine %q has no quantum operands", expr.Name)
 	}
 
 	if !asValue {
@@ -192,4 +207,14 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	}
 
 	return result, nil
+}
+
+// A parameter is available for folding but is not a compile-time constant
+// for width and control-count checks.
+func (r *resolver) expressionInput(name string) (bool, bool) {
+	if v, ok := r.values[name].(*variable); ok {
+		return isStatic(v.load()), true
+	}
+
+	return r.lookupConstant(name)
 }

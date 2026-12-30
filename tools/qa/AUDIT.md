@@ -9,13 +9,18 @@ The original baseline is `de31a2b`. This audit covers behavior agreed upon by th
 - Coverage includes qubits, bits, legacy registers, classical variables and constants, inputs and outputs, arrays, aliases, casts, functions, and gates. Execution also checks constant widths and operand types. As documented in the README, index 0 denotes the most significant bit. Ranges include both endpoints. Negative array and integer-word indices and negative range endpoints count from the end. A single negative register index and a zero step are invalid.
 - Control-flow coverage includes blocks, `if`, `switch`, `for`, `while`, `break`, `continue`, `return`, and `end`. Circuit coverage includes modifiers, broadcasting, measurement, reset, barrier, and nop. A session rolls back a failed fragment. It cannot restore randomness consumed from an external source. Compare SVG output where the wiring can be resolved statically.
 
+### Static diagram contract (U3 resolved)
+
+The [static diagram contract](../../README.md#static-circuit-diagrams) requires fixed wiring and a statically selected path. Measurement outcomes must never be sampled for layout. Reject an unresolved path, even if a particular execution happens to take a drawable path. A conservative rejection outside the supported cases is a limitation. A successful diagram with incorrect targets, missing resets or an incorrectly selected branch is a defect.
+
+`TestNewLayout_staticControlFlow` checks ordered wire IDs against independent expectations, checks the final executor state and verifies that the IR is unchanged. `TestResolve` checks selected gate names. Rendering tests cover reset symbols and loop-dependent labels.
+
 ### Open specification questions
 
 | ID | Question |
 |---|---|
 | U1 | Should the internal helper `value.Pow(0, 0)`, which returns 0, agree with the language expression `0**0`, which returns 1? |
 | U2 | Which syntax restrictions, if any, should depend on the declared version? |
-| U3 | How closely should SVG output match the executed path through dynamic branches? |
 
 Keep these questions open until a decision is made. Current behavior alone does not establish a rule.
 
@@ -40,7 +45,8 @@ The evidence lives in package-level `*_test.go` files and [tools/qa](./).
 - [x] `internal/index` and `internal/semantic` — selections, broadcasting, array shapes, static checks
 - [x] `internal/eval` and `internal/gatecheck` — evaluation order, sizes, control counts, gate arity through callers
 - [x] `executor` — control flow, arrays, measurement, modifiers, matrices, resource limits, session rollback
-- [x] `svg` — arrays, operands, name resolution, layout, themes, output
+- [x] `internal/resolve` — arrays, operands, scopes, assignments, bounded expansion, static branches and read-only targets
+- [x] `svg` — layout, themes, labels, resets and output
 - [x] `tools/qa` — comparisons across processing stages, independent calculations, generated programs, regressions
 
 ## Findings
@@ -60,7 +66,7 @@ got, err := value.Number(bits)
 - This affected callers of `value.Number` with large `[]bool` values and dependent numeric operations. The executor rejects direct register-to-float casts, so the audit did not establish a direct QASM cast failure.
 - Before the fix, `go test ./internal/value -run TestNumberBitRounding -count=1` failed six cases across widths 64, 65, and 128. All passed afterward. `TestNumberWideBits` also checks 2^64, 2^1023, and 2^1024.
 
-The initial iteration closed with no unresolved B or S findings. The generator's expectation for `b[-1]` was corrected to match the register-index rule in `executor.indices`. U1–U3 remain open. The documentation for `executor.Execute` excludes complex numbers, timing types, and explicit gate durations.
+The initial iteration closed with no unresolved B or S findings. The generator's expectation for `b[-1]` was corrected to match the register-index rule in `executor.indices`. U1–U2 remain open. The documentation for `executor.Execute` excludes complex numbers, timing types, and explicit gate durations.
 
 ### Follow-up findings from fc44bd9
 
@@ -148,6 +154,10 @@ The [equivalent expression cases](program_test.go) check executor probabilities 
 | B31 | Identity operations lost nonzero information. | Preserve it through safe masks, zero shifts and negation, and resolve integer zero comparisons. | `nonzeroExpressions`, `maskedCandidate` |
 | B32 | Ordering a scalar bit against a one-bit register or word subscript produced a type error. | Promote the scalar to a one-bit register in either operand position, as for bitwise operations. | `mixedBitComparison`, `compareBitWithSingleBitRegister`, `compareWordSubscriptWithBit` |
 
+### B33 — Read-only measurement destinations in structured IR (fixed)
+
+A producer can mark the first declaration of `bit b=0; qubit q; b=measure q;` as constant, or mark a measured register as an input. The compiler rejects such source writes. Direct IR bypassed that check and the resolver drew the measurement while execution rejected it. Ordinary assignments and measurements now share a writable-binding check. `TestExecute_readOnlyMeasurement` covers both consumers.
+
 ## Run history
 
 ### Initial iteration from de31a2b
@@ -209,4 +219,4 @@ Go's execution counts include seeds and may slightly exceed the requested budget
 
 1. The checklist covers representative cases only. A separate initial `go test -cover ./...` run measured package-local statement coverage of 25.1% for the root, 52.5% for constant, 56.1% for ir, and 77.8% for value. These figures exclude execution through other packages and subprocesses. Prioritize CLI read errors, nested types, and invalid hand-built IR.
 2. The generator implements a subset of the grammar. Remaining areas include malformed syntax, deep recursion, very large inputs, measurement statistics, visual overlap in SVG, and interoperability with other implementations. Consumers that share code can agree on an incorrect result. Use independent expected states and wire IDs when possible.
-3. The initial run did not exercise the race detector, Linux CI, or other architectures. Later macOS runs include race detection. Linux CI and other architectures remain outside the local audit. Add positive and negative tests for U1–U3 once their contracts are settled.
+3. The initial run did not exercise the race detector, Linux CI, or other architectures. Later macOS runs include race detection. Linux CI and other architectures remain outside the local audit. Add positive and negative tests for U1–U2 once their contracts are settled.

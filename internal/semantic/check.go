@@ -482,3 +482,23 @@ func SwitchKey(v any) (any, error) {
 
 	return nil, fmt.Errorf("switch requires an integer")
 }
+
+// SwitchBody validates the labels and selects the matching or default body.
+func SwitchBody(scope Scope, op *ir.Switch, subject any) ([]ir.Op, error) {
+	key, err := SwitchKey(subject)
+	if err != nil {
+		return nil, err
+	}
+
+	cases, err := SwitchCases(scope, op)
+	if err != nil {
+		return nil, err
+	}
+
+	body, matched := cases[key]
+	if !matched {
+		body = cases[nil]
+	}
+
+	return body, nil
+}

@@ -1,4 +1,4 @@
-package svg
+package resolve
 
 import (
 	"fmt"
@@ -41,7 +41,7 @@ func staticCondition(v any) (bool, error) {
 	}
 
 	if !known {
-		return false, fmt.Errorf("runtime short-circuit evaluation is unsupported in SVG")
+		return false, fmt.Errorf("runtime short-circuit evaluation is unsupported during static resolution")
 	}
 
 	return b, nil
@@ -208,7 +208,7 @@ func (r *resolver) numericArgument(expr ir.Expr) (any, error) {
 func (r *resolver) number(expr ir.Expr) (any, error) {
 	v, err := r.eval(expr)
 	if err == nil && !isStatic(v) {
-		return nil, fmt.Errorf("expression %s is not a static number", expressionText(expr))
+		return nil, fmt.Errorf("expression %s is not a static number", r.values.expressionText(expr))
 	}
 
 	return v, err
@@ -321,7 +321,7 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 	src = runtimeOperand(v)
 	first := src.isWord()
 	if !first && !src.isBitVector() {
-		return nil, false, fmt.Errorf("cannot index %s", expressionText(expr.Value))
+		return nil, false, fmt.Errorf("cannot index %s", r.values.expressionText(expr.Value))
 	}
 
 	word = word || first

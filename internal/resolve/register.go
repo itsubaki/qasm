@@ -1,4 +1,4 @@
-package svg
+package resolve
 
 import (
 	"fmt"
@@ -18,9 +18,9 @@ func (r *resolver) operand(expr ir.Expr) (register, error) {
 	case *ir.HardwareQubit:
 		id, ok := r.hardware[expr.Index]
 		if !ok {
-			id = ir.Qubit(len(r.qubits))
+			id = ir.Qubit(len(r.out.Qubits))
 			r.hardware[expr.Index] = id
-			r.qubits = append(r.qubits, ir.Wire{
+			r.out.Qubits = append(r.out.Qubits, ir.Wire{
 				Name: fmt.Sprintf("$%d", expr.Index),
 			})
 		}
@@ -75,7 +75,7 @@ func (r *resolver) operand(expr ir.Expr) (register, error) {
 			array:  true,
 		}, nil
 	default:
-		return register{}, fmt.Errorf("unsupported SVG operand %T", expr)
+		return register{}, fmt.Errorf("unsupported circuit operand %T", expr)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/itsubaki/qasm/internal/resolve"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -49,7 +50,7 @@ func textWidth(text string, fontSize int) int {
 
 func (l *Layout) argumentWidth(op ir.Op, qubits []ir.Qubit, fontSize int) int {
 	// Swapping the two targets has the same effect in either order.
-	if gate, ok := op.(*ir.Gate); ok && l.display[gate].swap {
+	if gate, ok := op.(*ir.Gate); ok && l.display[gate].Swap {
 		return 0
 	}
 
@@ -114,6 +115,9 @@ func Render(layout *Layout, config Config) (string, error) {
 
 				arrows += len(op.Clbits)
 				continue
+			case *ir.Reset:
+				label = "|0⟩"
+				qubits = op.Qubits
 			case *ir.Gate:
 				targets, err := op.Targets()
 				if err != nil {
@@ -122,7 +126,7 @@ func Render(layout *Layout, config Config) (string, error) {
 
 				qubits = targets
 				label = layout.gateLabel(op)
-			case *subroutine:
+			case *resolve.Subroutine:
 				label = op.Name
 				qubits = op.Qubits
 			default:
@@ -198,6 +202,11 @@ func Render(layout *Layout, config Config) (string, error) {
 		var arrows int
 		for _, op := range layer.Ops {
 			switch o := op.(type) {
+			case *ir.Reset:
+				for _, id := range o.Qubits {
+					y := config.WireStartY + int(id)*config.WireGap
+					operationBox(&b, config, x, y, opWidth, 0, 0, "|0⟩")
+				}
 			case *ir.Gate:
 				controls, err := o.Controls()
 				if err != nil {
@@ -228,28 +237,9 @@ func Render(layout *Layout, config Config) (string, error) {
 				for index, t := range targets {
 					y := config.WireStartY + int(t)*config.WireGap
 
-					fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" rx="%d" fill="%s" stroke="%s" stroke-width="2"/>`,
-						x,
-						y-config.OpHeight/2,
-						opWidth,
-						config.OpHeight,
-						config.OpRX,
-						config.Theme.GateFill,
-						config.Theme.GateStroke,
-					)
-
-					if padding > 0 {
-						argumentLabel(&b, x, y, index, config.FontSize, config.Theme.GateStroke)
-					}
-
-					fmt.Fprintf(&b, `<text x="%d" y="%d" text-anchor="middle" fill="%s" class="gate-label">%s</text>`,
-						x+(opWidth+padding)/2,
-						y+config.OpHeight/2-13,
-						config.Theme.Text,
-						escapeXML(layout.gateLabel(o)),
-					)
+					operationBox(&b, config, x, y, opWidth, padding, index, layout.gateLabel(o))
 				}
-			case *subroutine:
+			case *resolve.Subroutine:
 				// operation box
 				minY, maxY := o.Qubits[0], o.Qubits[0]
 				for _, t := range o.Qubits {
@@ -371,4 +361,27 @@ func Render(layout *Layout, config Config) (string, error) {
 
 	b.WriteString(`</svg>`)
 	return b.String(), nil
+}
+
+func operationBox(b *strings.Builder, config Config, x, y, opWidth, padding, index int, label string) {
+	fmt.Fprintf(b, `<rect x="%d" y="%d" width="%d" height="%d" rx="%d" fill="%s" stroke="%s" stroke-width="2"/>`,
+		x,
+		y-config.OpHeight/2,
+		opWidth,
+		config.OpHeight,
+		config.OpRX,
+		config.Theme.GateFill,
+		config.Theme.GateStroke,
+	)
+
+	if padding > 0 {
+		argumentLabel(b, x, y, index, config.FontSize, config.Theme.GateStroke)
+	}
+
+	fmt.Fprintf(b, `<text x="%d" y="%d" text-anchor="middle" fill="%s" class="gate-label">%s</text>`,
+		x+(opWidth+padding)/2,
+		y+config.OpHeight/2-13,
+		config.Theme.Text,
+		escapeXML(label),
+	)
 }

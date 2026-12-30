@@ -525,7 +525,7 @@ func TestNewLayout_resolved(t *testing.T) {
 		ClassicalWire int
 		Phases        []string
 	}{
-		Layers:        3,
+		Layers:        4,
 		ClassicalWire: 2,
 		Phases:        []string{"gphase(0.5)"},
 	}
