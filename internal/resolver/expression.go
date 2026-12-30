@@ -1,11 +1,13 @@
 package resolver
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/internal/eval"
+	"github.com/itsubaki/qasm/internal/exprtext"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
 )
@@ -34,6 +36,8 @@ func knownBoolean(v any) (bool, bool, error) {
 	return false, false, nil
 }
 
+var errUnknownCondition = errors.New("runtime short-circuit evaluation is unsupported during static resolution")
+
 func staticCondition(v any) (bool, error) {
 	b, known, err := knownBoolean(v)
 	if err != nil {
@@ -41,7 +45,7 @@ func staticCondition(v any) (bool, error) {
 	}
 
 	if !known {
-		return false, fmt.Errorf("runtime short-circuit evaluation is unsupported during static resolution")
+		return false, errUnknownCondition
 	}
 
 	return b, nil
@@ -208,7 +212,7 @@ func (r *resolver) numericArgument(expr ir.Expr) (any, error) {
 func (r *resolver) number(expr ir.Expr) (any, error) {
 	v, err := r.eval(expr)
 	if err == nil && !isStatic(v) {
-		return nil, fmt.Errorf("expression %T is not a static number", expr)
+		return nil, fmt.Errorf("expression %s is not a static number", exprtext.Text(expr))
 	}
 
 	return v, err
@@ -223,7 +227,14 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 	case *ir.Identifier:
 		v, ok := r.values[expr.Name]
 		if variable, mutable := v.(*variable); mutable {
-			return variable.load(), nil
+			n := variable.load()
+			if variable.substituted && isStatic(n) {
+				r.record(expr, n)
+			} else if variable.label != "" {
+				r.record(expr, exprtext.Reference(variable.label))
+			}
+
+			return n, nil
 		}
 
 		if !ok && len(r.registers[expr.Name].qubits) > 0 {
@@ -262,7 +273,14 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 		return value.Unary(expr.Operator, v)
 	case *ir.BinaryExpr:
 		// semantic.Check has inspected cast widths even on skipped operands.
-		return eval.Binary(expr, r.readOperand, staticCondition, binary)
+		v, err := eval.Binary(expr, r.readOperand, staticCondition, binary)
+		if err == nil && r.loopDepth > 0 && (expr.Operator == "&&" || expr.Operator == "||") && isStatic(v) {
+			// A skipped operand may contain a loop name that has no binding
+			// outside this iteration. Never visit it just to construct a label.
+			r.record(expr, v)
+		}
+
+		return v, err
 	case *ir.CallExpr:
 		return r.call(expr, true)
 	case *ir.ArrayExpr:
@@ -311,6 +329,10 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 	src, dynamic := v.(runtimeValue)
 	if dynamic && src.array != nil {
 		out, err := r.indexArray(src, expr.Indices, ref)
+		if err == nil && ref.base != nil && ref.base.substituted && isStatic(out) {
+			r.record(expr, out)
+		}
+
 		return out, false, err
 	}
 
@@ -321,7 +343,7 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 	src = runtimeOperand(v)
 	first := src.isWord()
 	if !first && !src.isBitVector() {
-		return nil, false, fmt.Errorf("cannot index %T", expr.Value)
+		return nil, false, fmt.Errorf("cannot index %s", exprtext.Text(expr.Value))
 	}
 
 	word = word || first

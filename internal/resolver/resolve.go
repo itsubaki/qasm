@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/itsubaki/qasm/internal/exprtext"
 	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/ir"
 )
@@ -23,14 +24,14 @@ type Result struct {
 type Phase struct {
 	Gate   *ir.Gate
 	Source *ir.GateCall
-	Values map[string]any
+	Values exprtext.Values
 }
 
 type GateDisplay struct {
 	StandardTarget bool
 	PhaseTarget    bool
 	Params         []ir.Expr
-	Values         map[string]any
+	Values         exprtext.Values
 	Swap           bool
 }
 
@@ -38,8 +39,8 @@ type GateDisplay struct {
 // execute or inline the function body.
 type Subroutine struct {
 	Name   string
-	Params []ir.Expr      `json:"-"`
-	Values map[string]any `json:"-"`
+	Params []ir.Expr       `json:"-"`
+	Values exprtext.Values `json:"-"`
 	Qubits []ir.Qubit
 }
 

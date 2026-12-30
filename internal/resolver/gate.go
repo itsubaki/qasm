@@ -189,9 +189,7 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 		return fmt.Errorf("gate durations are unsupported during static resolution")
 	}
 
-	var values bindings
 	for _, param := range op.Params {
-		values = r.values.capture(values, param)
 		if _, err := r.numericArgument(param); err != nil {
 			return err
 		}
@@ -200,7 +198,6 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 	var modifiers []ir.Modifier
 	var controlCount int
 	for _, modifier := range op.Modifiers {
-		values = r.values.capture(values, modifier.Argument)
 		mod := ir.Modifier{
 			Kind: modifier.Kind,
 		}
@@ -298,7 +295,7 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 			gate.Qubits = append(gate.Qubits, operand.qubits[index])
 		}
 
-		if err := r.gate(gate, op, values); err != nil {
+		if err := r.gate(gate, op); err != nil {
 			return err
 		}
 	}
@@ -341,7 +338,7 @@ func checkResolvedGate(op *ir.Gate) error {
 	return gatecheck.Operands(op.Name, len(operands), targets, 0)
 }
 
-func (r *resolver) gate(op *ir.Gate, source *ir.GateCall, values bindings) error {
+func (r *resolver) gate(op *ir.Gate, source *ir.GateCall) error {
 	var display GateDisplay
 	if info := standardGate(op.Name); source == nil && op.Body == nil && info.controls > 0 {
 		display.StandardTarget = true
@@ -370,7 +367,7 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall, values bindings) error
 			display.StandardTarget = info.controls > 0
 			display.Swap = info.swap
 			display.Params = source.Params
-			display.Values = values
+			display.Values = r.labels
 		} else {
 			display.Swap = op.Body == nil && strings.EqualFold(op.Name, "swap")
 		}
@@ -391,7 +388,7 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall, values bindings) error
 		r.out.Phases = append(r.out.Phases, Phase{
 			Gate:   op,
 			Source: source,
-			Values: values,
+			Values: r.labels,
 		})
 		return nil
 	}
@@ -403,7 +400,7 @@ func (r *resolver) gate(op *ir.Gate, source *ir.GateCall, values bindings) error
 	display.PhaseTarget = true
 	if source != nil {
 		display.Params = source.Params
-		display.Values = values
+		display.Values = r.labels
 	}
 
 	r.out.Display[&gate] = display

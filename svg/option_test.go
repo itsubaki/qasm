@@ -34,6 +34,17 @@ func TestWithMaxExpansion(t *testing.T) {
 		wantErr string
 	}{
 		{
+			name:    "pureCallsExceeded",
+			text:    `def f(int n)->int{return n;} def g(int n)->int{return f(n)+f(n);} qubit q; int i=g(0);`,
+			options: []svg.Option{svg.WithMaxExpansion(2)},
+			wantErr: "pure call expansion exceeds 2",
+		},
+		{
+			name:    "pureCallsInclusive",
+			text:    `def f(int n)->int{return n;} def g(int n)->int{return f(n)+f(n);} qubit q; int i=g(0);`,
+			options: []svg.Option{svg.WithMaxExpansion(3)},
+		},
+		{
 			name:    "independentCounts",
 			text:    `qubit[2] q; for int i in [0:1] { reset q[i]; }`,
 			options: []svg.Option{svg.WithMaxExpansion(2)},

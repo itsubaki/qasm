@@ -84,7 +84,7 @@ func (l *Layout) gateLabel(g *ir.Gate) string {
 
 	name = modifiedName(g, name)
 	if len(display.Params) > 0 {
-		params := bindings(display.Values).expressionList(display.Params)
+		params := display.Values.List(display.Params)
 		return name + "(" + params + ")"
 	}
 

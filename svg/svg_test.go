@@ -609,6 +609,51 @@ func TestSVG_elements(t *testing.T) {
 		want want
 	}{
 		{
+			name: "constantWire",
+			text: `include "stdgates.inc"; qubit q; const bit b=1; rx(int(b)*pi) q;`,
+			want: want{
+				Contains: []string{">b</text>"},
+				Excludes: "b#2",
+			},
+		},
+		{
+			name: "measuredWordWires",
+			text: `include "stdgates.inc"; qubit q;for int i in [0:1]{uint[2] n=0;n[0]=measure q;rx(int(n)*pi) q;}`,
+			want: want{
+				Contains: []string{">n[0]</text>", ">n#2[0]</text>", ">RX(int(n#2)*pi)</text>"},
+			},
+		},
+		{
+			name: "measuredLoopLocal",
+			text: `include "stdgates.inc"; qubit q; bit[2] a="01";a[0]=measure q; for bit b in a{int j=b;rx(j*pi) q;}`,
+			want: want{
+				Contains: []string{">RX(int(a[0])*pi)</text>", ">RX(1*pi)</text>"},
+				Excludes: "RX(j*pi)",
+			},
+		},
+		{
+			name: "measuredSetPrecedence",
+			text: `include "stdgates.inc"; qubit q; bit m=measure q;for int b in {int(m)+1}{rx(b*pi) q;}`,
+			want: want{
+				Contains: []string{">RX(int(int(m)+1)*pi)</text>"},
+			},
+		},
+		{
+			name: "measuredLoopSource",
+			text: `include "stdgates.inc"; qubit q; bit[2] a="01";a[0]=measure q; for bit b in a{rx(int(b)*pi) q;}`,
+			want: want{
+				Contains: []string{">RX(int(a[0])*pi)</text>", ">RX(int(bit(true))*pi)</text>"},
+				Excludes: "RX(int(b)*pi)",
+			},
+		},
+		{
+			name: "repeatedMeasurementWire",
+			text: `include "stdgates.inc"; qubit[2] q; for int i in [0:1]{bit b=measure q[i];rx(int(b)*pi) q[i];}`,
+			want: want{
+				Contains: []string{">b</text>", ">b#2</text>", ">RX(int(b)*pi)</text>", ">RX(int(b#2)*pi)</text>"},
+			},
+		},
+		{
 			name: "typedLoopParameters",
 			text: `def f(uint[2] n,qubit a){} qubit q; for uint[2] i in [1:2]{ f(i,q);gphase(i*pi); }`,
 			want: want{
@@ -922,10 +967,10 @@ func TestSVG_elements(t *testing.T) {
 			name: "subroutineAndReset",
 			text: `
 				def oracle(float theta, qubit[2] q) { U(theta, 0, 0) q[0]; }
-				qubit[2] q; reset q; oracle(pi, q);
+				qubit[2] q; oracle(pi, q); reset q;
 			`,
 			want: want{
-				Contains: []string{">oracle(pi)</text>", ">|0⟩</text>"},
+				Contains: []string{">oracle(pi)</text>", ">RESET</text>"},
 			},
 		},
 		{

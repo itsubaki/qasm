@@ -24,6 +24,7 @@ func WithMaxExpansion(n int) Option {
 type limits struct {
 	max        int
 	iterations int
+	pureCalls  int
 }
 
 func (l limits) check(category string, used, add int) error {
@@ -31,6 +32,15 @@ func (l limits) check(category string, used, add int) error {
 		return fmt.Errorf("%s expansion exceeds %d", category, l.max)
 	}
 
+	return nil
+}
+
+func (l *limits) pureCall() error {
+	if err := l.check("pure call", l.pureCalls, 1); err != nil {
+		return err
+	}
+
+	l.pureCalls++
 	return nil
 }
 

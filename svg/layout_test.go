@@ -565,6 +565,16 @@ func TestNewLayout_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "unknownWireExpression",
+			text: `qubit[2] q;bit b=measure q[0];reset q[int(b)];`,
+			want: "expression int(b) is not a static number",
+		},
+		{
+			name: "scalarIndex",
+			text: `qubit q; int j=1; if(j[0]){reset q;}`,
+			want: "cannot index j",
+		},
+		{
 			name: "conditionalEnd",
 			text: `def stop(bit b,qubit a){if(b){end;}} qubit q; bit b=measure q; stop(b,q); reset q;`,
 			want: "not statically known",

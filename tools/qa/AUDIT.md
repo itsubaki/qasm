@@ -160,7 +160,7 @@ A producer can mark the first declaration of `bit b=0; qubit q; b=measure q;` as
 
 ### B34 — Early exit from an array loop (fixed)
 
-With an expansion limit of one, `qubit q; array[int,3] a={0,1,2}; for int i in a { reset q; break; }` should draw one reset. The resolver rejected the array length before entering the loop. It now checks the iteration budget when entering each iteration. `TestWithMaxExpansion` covers both early exit and exhaustion, and `TestCLI` checks the flag.
+With an expansion limit of one, `qubit q; array[int,3] a={0,1,2}; for int i in a { reset q; break; }` should resolve one reset. The SVG renderer omits this initial reset. The resolver rejected the array length before entering the loop. It now checks the iteration budget when entering each iteration. `TestWithMaxExpansion` covers both early exit and exhaustion, and `TestCLI` checks the flag.
 
 ### B35–B39 — Static resolution and diagram labels (fixed)
 
@@ -173,6 +173,23 @@ With an expansion limit of one, `qubit q; array[int,3] a={0,1,2}; for int i in a
 | B39 | Loop-local identifiers survived expansion with no binding in the diagram. | `TestSVG_rotationParameters` replays each iteration separately for integers, bits, vectors and angles. |
 
 `TestCLI` exercises the array reshape limit. `TestWithMaxExpansion` checks the inclusive cell bound and counts a terminal subroutine box against the operation limit. The static control-flow table also checks nested pure calls and readonly array lookups.
+
+### B40–B47 — Function effects and expression provenance (fixed)
+
+| ID | Failure | Regression coverage |
+| --- | --- | --- |
+| B40 | An opaque caller missed `end` in nested parameter sizes. | `endInNestedQubitSize` and `endInNestedArraySize` check the last visible operation and the executor state. |
+| B41 | A cast dimension could terminate the program inside a subroutine. | `endInCastDimension` checks that no later gate appears. |
+| B42 | A pure function rejected a measured left operand of a logical operator even with fixed wiring. | `pureUnknownAnd` and `pureUnknownOr` exercise both deterministic input states. |
+| B43 | Static conditions in opaque functions produced ambiguous termination. | `constantFalseEnd`, `constantTrueEnd`, `constantSwitchEnd` and `boundedLoopEnd` cover path selection. |
+| B44 | A rotation referenced stale array contents after a write. | `updatedArray`, `updatedArrayWord` and `updatedReadonlyArgument` replay the extracted rotation labels. |
+| B45 | A measured loop item had no visible source. | `measuredLoopSource` and `measuredLoopLocal` check source indices and known elements. |
+| B46 | Local measurement wires shared an ambiguous name. | `repeatedMeasurementWire`, `measuredWordWires` and `constantWire` check labels and references. |
+| B47 | Errors printed internal Go types instead of expressions. | `unknownWireExpression` and `scalarIndex` check the source expression in diagnostics. |
+
+`TestWithMaxExpansion` and `TestCLI` check the independent call budget using a pure function with two nested calls. The three calls fit a budget of three and exceed a budget of two.
+
+The follow-up cases `singleSubscriptEvaluation` and `skippedCastEnd` guard evaluation order. `skippedLoopOperand` checks that a short-circuited operand does not leave an unbound name in the label. `measuredSetPrecedence` checks parentheses when substituting a dynamic set element into a rotation.
 
 ## Run history
 

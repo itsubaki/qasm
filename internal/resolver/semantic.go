@@ -14,6 +14,8 @@ type staticScope struct {
 
 func (s staticScope) Child() semantic.Scope {
 	r := *s.resolver
+	// Validation must not reserve names in the rendered diagram.
+	r.wireNames = make(map[string]int)
 	r.values = maps.Clone(r.values)
 	r.registers = maps.Clone(r.registers)
 	return staticScope{

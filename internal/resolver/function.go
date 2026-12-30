@@ -1,6 +1,7 @@
 package resolver
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 
@@ -42,18 +43,19 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	// Evaluate all arguments in the caller before any signature expressions.
 	args := make([]variable, len(expr.Args))
 	var refs []arrayRef
-	var captured bindings
+	var updatedArray bool
 	for i, arg := range expr.Args {
 		var err error
 		param := function.Params[i]
-		if param.Type.Kind != "qubit" {
-			captured = r.values.capture(captured, arg)
-		}
 		switch param.Type.Kind {
 		case "array":
 			src, err := r.arrayArgument(arg, param.Type.ReadOnly)
 			if err != nil {
 				return nil, fmt.Errorf("array parameter %q: %w", param.Name, err)
+			}
+
+			if src.ref.base != nil && src.ref.base.substituted {
+				updatedArray = true
 			}
 
 			if src.projected && src.ref.base != nil {
@@ -172,12 +174,31 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	}
 
 	if function.pure != nil {
+		if err := r.limits.pureCall(); err != nil {
+			return nil, err
+		}
+
 		v, err := r.readOperand(function.pure)
+		if errors.Is(err, errUnknownCondition) {
+			// Neither branch can change the circuit. Preserve the declared type
+			// without guessing a measurement or evaluating the skipped operand.
+			return result, nil
+		}
+
 		if err != nil {
 			return nil, err
 		}
 
-		return result.convert(v)
+		converted, err := result.convert(v)
+		if err != nil {
+			return nil, err
+		}
+
+		if updatedArray && isStatic(converted) {
+			r.record(expr, converted)
+		}
+
+		return converted, nil
 	}
 
 	// Do not reuse values that an opaque function may
@@ -190,7 +211,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 		r.out.Ops = append(r.out.Ops, &Subroutine{
 			Name:   expr.Name,
 			Params: params,
-			Values: captured,
+			Values: r.labels,
 			Qubits: qubits,
 		})
 	}

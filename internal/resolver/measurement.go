@@ -232,16 +232,18 @@ func (r *resolver) bitOffsets(ref *arrayRef, src runtimeValue, chain []*ir.Index
 func (r *resolver) measureWires(v *variable, name string, src runtimeValue, offsets []int, multiple bool) register {
 	if v.wires == nil {
 		v.wires = make(map[int]ir.Clbit)
+		v.label = r.wireName(name)
+
 		if src.isBitArray() {
 			for i := range src.array.shape[0] {
-				r.measureWire(v, name, i)
+				r.measureWire(v, v.label, i)
 			}
 		}
 	}
 
 	out := register{array: multiple}
 	for _, index := range offsets {
-		out.clbits = append(out.clbits, r.measureWire(v, name, index))
+		out.clbits = append(out.clbits, r.measureWire(v, v.label, index))
 	}
 
 	return out

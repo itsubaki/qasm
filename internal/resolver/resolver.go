@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/itsubaki/qasm/internal/constant"
+	"github.com/itsubaki/qasm/internal/exprtext"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -26,6 +27,7 @@ type functionInfo struct {
 	*ir.FunctionDefinition
 	pure      ir.Expr
 	flow      flow
+	callFlow  flow
 	values    bindings
 	registers map[string]register
 }
@@ -42,6 +44,7 @@ type gateInfo struct {
 type variable struct {
 	declared    runtimeValue
 	substituted bool
+	label       string
 	projection  *arraySource
 	readOnly    bool
 	value       any
@@ -58,6 +61,8 @@ type resolver struct {
 	calls     int
 	loopDepth int
 	limits    limits
+	labels    exprtext.Values
+	wireNames map[string]int
 }
 
 func newResolver() *resolver {
@@ -70,6 +75,7 @@ func newResolver() *resolver {
 			KeepCase: make(map[string]bool),
 			Display:  make(map[*ir.Gate]GateDisplay),
 		},
+		wireNames: make(map[string]int),
 		registers: make(map[string]register),
 		functions: make(map[string]functionInfo),
 		hardware:  make(map[int64]ir.Qubit),
@@ -93,6 +99,7 @@ func newResolver() *resolver {
 
 func (r *resolver) resolve(ops []ir.Op) error {
 	for i, op := range ops {
+		r.labels = nil
 		err := r.operation(op)
 		if limit := r.operations(0); limit != nil {
 			return limit
@@ -130,14 +137,10 @@ func (r *resolver) operation(op ir.Op) error {
 		return nil
 	case *ir.FunctionDefinition:
 		r.out.Names[op.Name] = true
-		r.functions[op.Name] = functionInfo{
-			FunctionDefinition: op,
-			pure:               r.pureReturn(op),
-			flow:               r.bodyFlow(op.Body),
-			values:             r.values,
-			registers:          r.registers,
-		}
 
+		// Mark recursive calls as opaque while analyzing the definition.
+		r.functions[op.Name] = functionInfo{FunctionDefinition: op}
+		r.functions[op.Name] = r.functionInfo(op)
 		return nil
 	case *ir.GateCall:
 		r.out.Names[op.Name] = true
@@ -148,7 +151,7 @@ func (r *resolver) operation(op ir.Op) error {
 			return err
 		}
 
-		return r.gate(op, nil, nil)
+		return r.gate(op, nil)
 	case *ir.Measurement:
 		return r.measurement(op.Qubits, op.Clbits)
 	case *ir.Reset:
@@ -370,7 +373,16 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 	if typ.Kind != "qubit" && typ.Kind != "bit" {
 		delete(r.registers, op.Name)
 		if !op.Constant {
+			var label string
+			if r.loopDepth > 0 && op.Value != nil && typ.Kind != "array" && !isStatic(initial) {
+				label = r.labels.Text(&ir.CastExpr{
+					Type:  typ,
+					Value: op.Value,
+				})
+			}
+
 			initial = &variable{
+				label:       label,
 				value:       initial,
 				substituted: r.loopDepth > 0,
 				declared:    declared,
@@ -400,6 +412,14 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 		}
 	}
 
+	wireName := op.Name
+	if typ.Kind == "bit" {
+		wireName = r.wireName(op.Name)
+		if v, ok := r.values[op.Name].(*variable); ok && wireName != op.Name {
+			v.label = wireName
+		}
+	}
+
 	var qubits []ir.Qubit
 	var clbits []ir.Clbit
 	for i := range int(size) {
@@ -420,7 +440,7 @@ func (r *resolver) declaration(op *ir.Declaration) error {
 
 		clbits = append(clbits, ir.Clbit(len(r.out.Clbits)))
 		r.out.Clbits = append(r.out.Clbits, ir.Wire{
-			Name:  op.Name,
+			Name:  wireName,
 			Index: index,
 		})
 	}

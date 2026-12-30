@@ -1351,6 +1351,94 @@ func TestNewLayout_staticControlFlow(t *testing.T) {
 		want want
 	}{
 		{
+			name: "singleSubscriptEvaluation",
+			text: `def idx(qubit a)->bit[1]{x a;return "0";} array[int,1] arr={0}; arr[0]=1;rx(arr[int(idx(q[0]) & "0")]*pi) q[1];`,
+			want: want{
+				Wires: []ir.Qubit{0, 1},
+				State: 6,
+			},
+		},
+		{
+			name: "skippedCastEnd",
+			text: `def stop()->int{end;return 1;} def f(readonly array[int,1] a,qubit b){bool n=(1==0) && bool(array[int,stop()](a)[0]);} array[int,1] arr={0}; f(arr,q[0]); x q[2];`,
+			want: want{
+				Wires: []ir.Qubit{0, 2},
+				State: 1,
+			},
+		},
+		{
+			name: "endInNestedQubitSize",
+			text: `def stop()->int{end;return 1;} def g(qubit[stop()] a){} def f(qubit[1] a){g(a);} f(q[0:0]); x q[2];`,
+			want: want{
+				Wires: []ir.Qubit{0},
+				State: 0,
+			},
+		},
+		{
+			name: "endInNestedArraySize",
+			text: `def stop()->int{end;return 1;} def g(readonly array[int,stop()] a){} def f(readonly array[int,1] a,qubit b){g(a);} array[int,1] arr; f(arr,q[0]); x q[2];`,
+			want: want{
+				Wires: []ir.Qubit{0},
+				State: 0,
+			},
+		},
+		{
+			name: "endInCastDimension",
+			text: `def stop()->int{end;return 1;} def f(readonly array[int,1] arr,qubit a){int n=array[int,stop()](arr)[0];} array[int,1] arr={0}; f(arr,q[0]);x q[2];`,
+			want: want{
+				Wires: []ir.Qubit{0},
+				State: 0,
+			},
+		},
+		{
+			name: "constantFalseEnd",
+			text: `def f(qubit a){if(1==0){end;}} f(q[0]);x q[2];`,
+			want: want{
+				Wires: []ir.Qubit{0, 2},
+				State: 1,
+			},
+		},
+		{
+			name: "constantTrueEnd",
+			text: `def f(qubit a){if(2*3==6){end;}} f(q[0]);x q[2];`,
+			want: want{
+				Wires: []ir.Qubit{0},
+				State: 0,
+			},
+		},
+		{
+			name: "constantSwitchEnd",
+			text: `def f(qubit a){switch(1){case 1{end;}default{x a;}}} f(q[0]);x q[2];`,
+			want: want{
+				Wires: []ir.Qubit{0},
+				State: 0,
+			},
+		},
+		{
+			name: "boundedLoopEnd",
+			text: `def f(qubit a){for int i in [0:0]{end;}} f(q[0]);x q[2];`,
+			want: want{
+				Wires: []ir.Qubit{0},
+				State: 0,
+			},
+		},
+		{
+			name: "pureUnknownAnd",
+			text: `def f(bit b)->bool{return b && true;} bit b=measure q[0];rx(int(f(b))*pi) q[1];`,
+			want: want{
+				Wires: []ir.Qubit{0, 1},
+				State: 0,
+			},
+		},
+		{
+			name: "pureUnknownOr",
+			text: `def f(bit b)->bool{return b || false;} x q[0];bit b=measure q[0];rx(int(f(b))*pi) q[1];`,
+			want: want{
+				Wires: []ir.Qubit{0, 0, 1},
+				State: 6,
+			},
+		},
+		{
 			name: "measuredBitComparison",
 			text: `bit b=measure q[0]; bit[1] v="1"; rx(int(b<v)*pi) q[1]; rx(int(v<=b)*pi) q[2];`,
 			want: want{
@@ -1633,6 +1721,26 @@ func TestSVG_rotationParameters(t *testing.T) {
 		text string
 		want []int
 	}{
+		{
+			name: "skippedLoopOperand",
+			text: `for int i in [0:1]{rx(int(true || i==1)*pi) q;}`,
+			want: []int{1, 1},
+		},
+		{
+			name: "updatedReadonlyArgument",
+			text: `def getval(readonly array[int,1] a)->int{return a[0];} array[int,1] arr={0}; for int i in [0:1]{arr[0]=i;rx(getval(arr)*pi) q;}`,
+			want: []int{0, 1},
+		},
+		{
+			name: "updatedArray",
+			text: `array[int,1] arr={0}; for int i in [0:1]{arr[0]=i;rx(arr[0]*pi) q;}`,
+			want: []int{0, 1},
+		},
+		{
+			name: "updatedArrayWord",
+			text: `array[uint[2],1] arr={0}; arr[0]=2; rx(int(arr[0][0])*pi) q;`,
+			want: []int{1},
+		},
 		{
 			name: "fixedWidthSum",
 			text: `uint[2] i=0; i=2; rx((i+i)*pi/4) q;`,

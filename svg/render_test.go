@@ -1,8 +1,11 @@
 package svg_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,6 +99,119 @@ func TestRender_parameterLabels(t *testing.T) {
 
 	if got := circuit.Ops[1].(*ir.Gate); got.Name != "CX" || len(got.Modifiers) != 0 {
 		t.Errorf("Render changed the original CX gate: %+v", got)
+	}
+}
+
+func TestRender_reset(t *testing.T) {
+	type want struct {
+		Width  int
+		ResetY []int
+	}
+
+	cases := []struct {
+		name string
+		text string
+		want want
+	}{
+		{
+			name: "register",
+			text: "reset q; h q; cx q[0],q[1];",
+			want: want{
+				Width: 220,
+			},
+		},
+		{
+			name: "usedAndUnused",
+			text: "h q[0]; reset q;",
+			want: want{
+				Width:  242,
+				ResetY: []int{47},
+			},
+		},
+		{
+			name: "mixedLayer",
+			text: "reset q[0]; h q[1];",
+			want: want{
+				Width: 164,
+			},
+		},
+		{
+			name: "resetOnly",
+			text: "reset q;",
+			want: want{
+				Width: 108,
+			},
+		},
+		{
+			name: "afterMeasurement",
+			text: "reset q; measure q; reset q;",
+			want: want{
+				Width:  242,
+				ResetY: []int{47, 103},
+			},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			circuit, err := compiler.Compile(`include "stdgates.inc"; qubit[2] q; ` + c.text)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			layout, err := svg.NewLayout(circuit)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			before, err := json.Marshal(layout)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			diagram, err := svg.Render(layout, svg.DefaultConfig)
+			if err != nil {
+				t.Fatalf("Render(%q): %v", c.text, err)
+			}
+
+			var root struct {
+				Width int `xml:"width,attr"`
+				Text  []struct {
+					Y     int    `xml:"y,attr"`
+					Label string `xml:",chardata"`
+				} `xml:"text"`
+			}
+			if err := xml.Unmarshal([]byte(diagram), &root); err != nil {
+				t.Fatal(err)
+			}
+
+			if root.Width != c.want.Width {
+				t.Errorf("Render(%q) width = %d, want %d", c.text, root.Width, c.want.Width)
+			}
+
+			var positions []int
+			for _, text := range root.Text {
+				switch text.Label {
+				case "RESET":
+					positions = append(positions, text.Y)
+				case "|0⟩":
+					t.Errorf("Render(%q) has an unexpected |0⟩ label", c.text)
+				}
+			}
+
+			if !slices.Equal(positions, c.want.ResetY) {
+				t.Errorf("Render(%q) RESET y = %v, want %v", c.text, positions, c.want.ResetY)
+			}
+
+			after, err := json.Marshal(layout)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !bytes.Equal(after, before) {
+				t.Errorf("Render(%q) changed layout from %s to %s", c.text, before, after)
+			}
+		})
 	}
 }
 

@@ -53,6 +53,13 @@ func TestCLI(t *testing.T) {
 	run("int x=;", 1, "-validate")
 	run(bell, 1, "-max-qubits", "1")
 
+	const calls = `def f(int n)->int{return n;} def g(int n)->int{return f(n)+f(n);} qubit q; int i=g(0);`
+	if out := run(calls, 1, "-svg", "-svg-max-expansion", "2"); !strings.Contains(out, "pure call expansion exceeds 2") {
+		t.Errorf("qasm -svg: got %q, want pure call expansion error", out)
+	}
+
+	run(calls, 0, "-svg", "-svg-max-expansion", "3")
+
 	const reshape = `qubit q; array[bit[2],3] a; a[0][0]=measure q; array[bit,3,2] b; b=array[bit,3,2](a);`
 	if out := run(reshape, 1, "-svg", "-svg-max-expansion", "2"); !strings.Contains(out, "array expansion exceeds 2") {
 		t.Errorf("qasm -svg: got %q, want array expansion error", out)
@@ -65,8 +72,8 @@ func TestCLI(t *testing.T) {
 		t.Errorf("qasm -svg-max-expansion 2: got %q, want expansion limit error", out)
 	}
 
-	if out := run(loop, 0, "-svg", "-svg-max-expansion", "3"); strings.Count(out, "|0⟩") != 3 {
-		t.Errorf("qasm -svg-max-expansion 3: got %q, want three resets", out)
+	if out := run(loop, 0, "-svg", "-svg-max-expansion", "3"); strings.Count(out, "RESET") != 2 {
+		t.Errorf("qasm -svg-max-expansion 3: got %q, want two visible resets after initialization", out)
 	}
 
 	run(`qubit q; array[int,3] a={0,1,2}; for int i in a { reset q; break; }`, 0, "-svg", "-svg-max-expansion", "1")

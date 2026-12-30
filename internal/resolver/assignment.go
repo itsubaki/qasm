@@ -167,6 +167,7 @@ func (r *resolver) store(dst destination, rhs any) error {
 		}
 
 		element.array = out
+		v.substituted = true
 		v.value = element
 		return nil
 	}
@@ -215,6 +216,7 @@ func (r *resolver) store(dst destination, rhs any) error {
 		}
 
 		items[dst.path[len(dst.path)-1]] = converted
+		v.substituted = true
 		src.array.nonzeroRow = false
 		return nil
 	}

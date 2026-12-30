@@ -52,7 +52,7 @@ func (r *resolver) branch(op *ir.If) error {
 	}
 
 	if !known {
-		return fmt.Errorf("if condition is not statically known")
+		return fmt.Errorf("if condition %s is not statically known", r.labels.Text(op.Condition))
 	}
 
 	if yes {
@@ -69,7 +69,7 @@ func (r *resolver) switchBlock(op *ir.Switch) error {
 	}
 
 	if !isStatic(v) {
-		return fmt.Errorf("switch value is not statically known")
+		return fmt.Errorf("switch value %s is not statically known", r.labels.Text(op.Value))
 	}
 
 	body, err := semantic.SwitchBody(staticScope{resolver: r}, op, v)
@@ -86,7 +86,7 @@ func (r *resolver) forLoop(op *ir.For) error {
 		return err
 	}
 
-	run := func(v any) (bool, error) {
+	run := func(v any, source string) (bool, error) {
 		if err := r.limits.iteration(); err != nil {
 			return false, err
 		}
@@ -97,6 +97,7 @@ func (r *resolver) forLoop(op *ir.For) error {
 		}
 
 		err = r.block(op.Body, op.Variable, &variable{
+			label:       source,
 			declared:    typ,
 			value:       item,
 			substituted: true,
@@ -118,7 +119,7 @@ func (r *resolver) forLoop(op *ir.For) error {
 		}
 
 		for i := range indices {
-			if more, err := run(i); err != nil || !more {
+			if more, err := run(i, ""); err != nil || !more {
 				return err
 			}
 		}
@@ -131,8 +132,16 @@ func (r *resolver) forLoop(op *ir.For) error {
 		return err
 	}
 
-	for _, item := range items {
-		if more, err := run(item); err != nil || !more {
+	// A block starts a fresh set of expression substitutions for every
+	// operation. Retain the iterable as it was read before the first block.
+	labels := r.labels
+	for i, item := range items {
+		var source string
+		if !isStatic(item) {
+			source = loopSource(labels, op, i, runtimeOperand(item).scalar() != typ.scalar())
+		}
+
+		if more, err := run(item, source); err != nil || !more {
 			return err
 		}
 	}
