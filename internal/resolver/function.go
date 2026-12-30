@@ -13,74 +13,15 @@ import (
 func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	function, ok := r.functions[expr.Name]
 	if !ok {
-		args := make([]any, len(expr.Args))
-		static := true
-		for i, arg := range expr.Args {
-			v, err := r.numericArgument(arg)
-			if err != nil {
-				return nil, err
-			}
-
-			args[i] = v
-			static = static && isStatic(v)
-		}
-
-		if !static {
-			if expr.Name == "mod" && len(args) == 2 {
-				return runtimeBinary("mod", args[0], args[1])
-			}
-
-			return runtimeScalar("float", value.Unsized), nil
-		}
-
-		return value.Builtin(expr.Name, args...)
+		return r.callBuiltin(expr)
 	}
-
 	if len(expr.Args) != len(function.Params) {
 		return nil, fmt.Errorf("%s argument count mismatch", expr.Name)
 	}
 
-	// Evaluate all arguments in the caller before any signature expressions.
-	args := make([]variable, len(expr.Args))
-	var refs []arrayRef
-	var updatedArray bool
-	for i, arg := range expr.Args {
-		var err error
-		param := function.Params[i]
-		switch param.Type.Kind {
-		case "array":
-			src, err := r.arrayArgument(arg, param.Type.ReadOnly)
-			if err != nil {
-				return nil, fmt.Errorf("array parameter %q: %w", param.Name, err)
-			}
-
-			if src.ref.base != nil && src.ref.base.substituted {
-				updatedArray = true
-			}
-
-			if src.projected && src.ref.base != nil {
-				args[i].projection = &src
-			} else {
-				args[i].value = src.load()
-			}
-
-			if !param.Type.ReadOnly {
-				if src.ref.overlaps(refs) {
-					return nil, fmt.Errorf("overlapping mutable array argument %q", param.Name)
-				}
-
-				refs = append(refs, src.ref)
-			}
-		case "qubit":
-			args[i].value, err = r.quantum(arg)
-		default:
-			args[i].value, err = r.eval(arg)
-			args[i].value = readBits(args[i].value)
-		}
-
-		if err != nil {
-			return nil, err
-		}
+	args, err := r.evaluateArguments(expr.Args, function.Params)
+	if err != nil {
+		return nil, err
 	}
 
 	if r.calls >= semantic.MaxCallDepth {
@@ -97,11 +38,142 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 	r.values = maps.Clone(function.values)
 	r.registers = maps.Clone(function.registers)
 
-	var qubits []ir.Qubit
-	var params []ir.Expr
+	box, err := r.bindArguments(expr, function.Params, args.values)
+	if err != nil {
+		return nil, err
+	}
 
-	seen := make(map[ir.Qubit]bool)
-	for i, param := range function.Params {
+	var result runtimeValue
+	if function.ReturnType != nil {
+		typ, err := r.scalarType(*function.ReturnType)
+		if err != nil {
+			return nil, err
+		}
+
+		result = typ
+	} else if asValue {
+		return nil, fmt.Errorf("void function %q used as a value", expr.Name)
+	}
+
+	if function.pure != nil {
+		return r.evaluatePure(expr, function.pure, result, args.updatedArray)
+	}
+
+	// Do not reuse values that an opaque function may
+	// have changed through a mutable array or one of its slices.
+	for _, ref := range args.mutable {
+		ref.invalidate()
+	}
+
+	if len(box.Qubits) > 0 {
+		r.out.Ops = append(r.out.Ops, box)
+	}
+
+	if function.flow&ends != 0 {
+		if function.flow != ends {
+			return nil, fmt.Errorf("end in %q is not statically known", expr.Name)
+		}
+
+		return nil, errEnd
+	}
+
+	if len(box.Qubits) == 0 && !asValue {
+		return nil, fmt.Errorf("subroutine %q has no quantum operands", expr.Name)
+	}
+
+	if !asValue {
+		return nil, nil
+	}
+
+	return result, nil
+}
+
+func (r *resolver) callBuiltin(expr *ir.CallExpr) (any, error) {
+	args := make([]any, len(expr.Args))
+	static := true
+	for i, arg := range expr.Args {
+		v, err := r.numericArgument(arg)
+		if err != nil {
+			return nil, err
+		}
+
+		args[i] = v
+		static = static && isStatic(v)
+	}
+
+	if !static {
+		if expr.Name == "mod" && len(args) == 2 {
+			return runtimeBinary("mod", args[0], args[1])
+		}
+
+		return runtimeScalar("float", value.Unsized), nil
+	}
+
+	return value.Builtin(expr.Name, args...)
+}
+
+type callArguments struct {
+	values       []variable
+	mutable      []arrayRef
+	updatedArray bool
+}
+
+// Evaluate all arguments in the caller before any signature expressions.
+func (r *resolver) evaluateArguments(expressions []ir.Expr, params []ir.Parameter) (callArguments, error) {
+	args := callArguments{
+		values: make([]variable, len(expressions)),
+	}
+
+	for i, arg := range expressions {
+		var err error
+		param := params[i]
+		switch param.Type.Kind {
+		case "array":
+			src, err := r.arrayArgument(arg, param)
+			if err != nil {
+				return callArguments{}, err
+			}
+
+			if src.ref.base != nil && src.ref.base.substituted {
+				args.updatedArray = true
+			}
+
+			if src.projected && src.ref.base != nil {
+				args.values[i].projection = &src
+			} else {
+				args.values[i].value = src.load()
+			}
+
+			if !param.Type.ReadOnly {
+				if src.ref.overlaps(args.mutable) {
+					return callArguments{}, fmt.Errorf("overlapping mutable array argument %q", param.Name)
+				}
+
+				args.mutable = append(args.mutable, src.ref)
+			}
+		case "qubit":
+			args.values[i].value, err = r.quantum(arg)
+		default:
+			args.values[i].value, err = r.eval(arg)
+			args.values[i].value = readBits(args.values[i].value)
+		}
+
+		if err != nil {
+			return callArguments{}, err
+		}
+	}
+
+	return args, nil
+}
+
+func (r *resolver) bindArguments(expr *ir.CallExpr, params []ir.Parameter, args []variable) (*Subroutine, error) {
+	box := &Subroutine{
+		Name:   expr.Name,
+		Values: r.labels,
+	}
+
+	seen := make(semantic.QubitSet[ir.Qubit])
+	for i, param := range params {
 		if param.Type.Kind != "qubit" {
 			binding := &args[i]
 			binding.readOnly = param.Type.ReadOnly
@@ -127,7 +199,7 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 				}
 			}
 
-			params = append(params, expr.Args[i])
+			box.Params = append(box.Params, expr.Args[i])
 			delete(r.registers, param.Name)
 			r.values[param.Name] = binding
 			continue
@@ -151,86 +223,40 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 
 		delete(r.values, param.Name)
 		r.registers[param.Name] = reg
-		for _, id := range reg.qubits {
-			if seen[id] {
-				return nil, fmt.Errorf("duplicate qubit %d in call to %q", id, expr.Name)
-			}
-
-			seen[id] = true
-			qubits = append(qubits, id)
-		}
-	}
-
-	var result runtimeValue
-	if function.ReturnType != nil {
-		typ, err := r.scalarType(*function.ReturnType)
-		if err != nil {
-			return nil, err
+		if id, ok := seen.Add(reg.qubits); !ok {
+			return nil, fmt.Errorf("duplicate qubit %d in call to %q", id, expr.Name)
 		}
 
-		result = typ
-	} else if asValue {
-		return nil, fmt.Errorf("void function %q used as a value", expr.Name)
+		box.Qubits = append(box.Qubits, reg.qubits...)
 	}
 
-	if function.pure != nil {
-		if err := r.limits.pureCall(); err != nil {
-			return nil, err
-		}
+	return box, nil
+}
 
-		v, err := r.readOperand(function.pure)
-		if errors.Is(err, errUnknownCondition) {
-			// Neither branch can change the circuit. Preserve the declared type
-			// without guessing a measurement or evaluating the skipped operand.
-			return result, nil
-		}
-
-		if err != nil {
-			return nil, err
-		}
-
-		converted, err := result.convert(v)
-		if err != nil {
-			return nil, err
-		}
-
-		if updatedArray && isStatic(converted) {
-			r.record(expr, converted)
-		}
-
-		return converted, nil
+func (r *resolver) evaluatePure(expr *ir.CallExpr, body ir.Expr, result runtimeValue, updatedArray bool) (any, error) {
+	if err := r.limits.pureCall(); err != nil {
+		return nil, err
 	}
 
-	// Do not reuse values that an opaque function may
-	// have changed through a mutable array or one of its slices.
-	for _, ref := range refs {
-		ref.invalidate()
+	v, err := r.readOperand(body)
+	if errors.Is(err, errUnknownCondition) {
+		// Neither branch can change the circuit. Preserve the declared type
+		// without guessing a measurement or evaluating the skipped operand.
+		return result, nil
 	}
 
-	if len(qubits) > 0 {
-		r.out.Ops = append(r.out.Ops, &Subroutine{
-			Name:   expr.Name,
-			Params: params,
-			Values: r.labels,
-			Qubits: qubits,
-		})
+	if err != nil {
+		return nil, err
 	}
 
-	if function.flow&ends != 0 {
-		if function.flow != ends {
-			return nil, fmt.Errorf("end in %q is not statically known", expr.Name)
-		}
-
-		return nil, errEnd
+	converted, err := result.convert(v)
+	if err != nil {
+		return nil, err
 	}
 
-	if len(qubits) == 0 && !asValue {
-		return nil, fmt.Errorf("subroutine %q has no quantum operands", expr.Name)
+	if updatedArray && isStatic(converted) {
+		r.record(expr, converted)
 	}
 
-	if !asValue {
-		return nil, nil
-	}
-
-	return result, nil
+	return converted, nil
 }

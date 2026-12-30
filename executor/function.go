@@ -12,155 +12,173 @@ import (
 )
 
 func (e *executor) call(expr *ir.CallExpr, asValue bool) (any, error) {
-	if sym, ok := e.env.get(expr.Name); ok {
-		def, ok := sym.value.(*definition)
-		if !ok || def.function == nil {
-			return nil, fmt.Errorf("%q is not a function", expr.Name)
-		}
+	sym, ok := e.env.get(expr.Name)
+	if !ok {
+		return e.callBuiltin(expr)
+	}
+	def, ok := sym.value.(*definition)
+	if !ok || def.function == nil {
+		return nil, fmt.Errorf("%q is not a function", expr.Name)
+	}
 
-		if asValue && def.function.ReturnType == nil {
-			return nil, fmt.Errorf("void function %q used as a value", expr.Name)
-		}
+	if asValue && def.function.ReturnType == nil {
+		return nil, fmt.Errorf("void function %q used as a value", expr.Name)
+	}
 
-		if e.calls >= semantic.MaxCallDepth {
-			return nil, fmt.Errorf("function recursion limit exceeded")
-		}
+	if e.calls >= semantic.MaxCallDepth {
+		return nil, fmt.Errorf("function recursion limit exceeded")
+	}
 
-		if len(expr.Args) != len(def.function.Params) {
-			return nil, fmt.Errorf("%q argument count mismatch", expr.Name)
-		}
+	if len(expr.Args) != len(def.function.Params) {
+		return nil, fmt.Errorf("%q argument count mismatch", expr.Name)
+	}
 
-		args := make([]any, len(expr.Args))
-		for i, arg := range expr.Args {
-			param := def.function.Params[i]
-			if param.Type.Kind == "array" {
-				base, err := semantic.ArrayBase(arg, param.Type.ReadOnly)
-				if err != nil {
-					return nil, fmt.Errorf("array parameter %q %w", param.Name, err)
-				}
+	args, err := e.evaluateArguments(expr.Args, def.function.Params)
+	if err != nil {
+		return nil, err
+	}
 
-				if !param.Type.ReadOnly {
-					sym, ok := e.env.get(base.Name)
-					if ok && (sym.constant || sym.typ.ReadOnly) {
-						return nil, fmt.Errorf("cannot pass a readonly array to mutable parameter %q", param.Name)
-					}
-				}
-			}
+	child := *e
+	child.env = newScope(def.env)
+	child.inGateFunction = e.collect != nil
+	child.calls++
 
-			val, err := e.expr(arg)
+	if err := child.bindArguments(def.function, args); err != nil {
+		return nil, err
+	}
+
+	return child.runFunction(def.function)
+}
+
+func (e *executor) evaluateArguments(expressions []ir.Expr, params []ir.Parameter) ([]any, error) {
+	args := make([]any, len(expressions))
+	for i, arg := range expressions {
+		param := params[i]
+		if param.Type.Kind == "array" {
+			err := semantic.CheckArrayAccess(arg, param, func(name string) bool {
+				sym, ok := e.env.get(name)
+				return ok && (sym.constant || sym.typ.ReadOnly)
+			})
 			if err != nil {
 				return nil, err
 			}
-
-			// Classical register parameters are passed by value; arrays and
-			// quantum registers retain their references.
-			if param.Type.Kind == "array" {
-				if reg, ok := val.(register); ok && reg.qubits == nil && reg.array {
-					val = reg.bitArray()
-				}
-
-				args[i] = val
-			} else {
-				args[i] = read(val)
-			}
 		}
 
-		child := *e
-		child.env = newScope(def.env)
-		child.inGateFunction = e.collect != nil
-		child.calls++
-		seen := make(map[q.Qubit]bool)
-		mutable := make(map[any]bool)
-		for i, param := range def.function.Params {
-			typ, err := child.resolveType(param.Type)
-			if err != nil {
-				return nil, err
-			}
-
-			var val any
-			if typ.Kind == "array" {
-				arr, ok := args[i].(*array)
-				if !ok {
-					return nil, fmt.Errorf("array parameter %q requires an array reference", param.Name)
-				}
-
-				if err := child.arrayArgument(arr, typ); err != nil {
-					return nil, err
-				}
-
-				if !typ.ReadOnly && !arr.claim(mutable) {
-					return nil, fmt.Errorf("overlapping mutable array argument %q", param.Name)
-				}
-
-				val = arr
-			} else {
-				converted, err := child.cast(args[i], typ)
-				if err != nil {
-					return nil, err
-				}
-
-				val = converted
-				if typ.Kind == "qubit" {
-					for _, id := range converted.(register).qubits {
-						if seen[id] {
-							return nil, fmt.Errorf("duplicate qubit %d in call to %q", id, expr.Name)
-						}
-
-						seen[id] = true
-					}
-				}
-
-				if typ.Kind == "bit" {
-					val = classical(converted, typ.Size != nil)
-				}
-			}
-
-			child.env.symbols[param.Name] = &binding{
-				value:    val,
-				typ:      typ,
-				constant: typ.ReadOnly || typ.Kind == "qubit",
-			}
-		}
-
-		// Resolve the signature before local declarations can shadow its constants.
-		child.returnType = ir.Type{}
-		if def.function.ReturnType != nil {
-			typ, err := child.resolveType(*def.function.ReturnType)
-			if err != nil {
-				return nil, err
-			}
-
-			child.returnType = typ
-		}
-
-		err := child.run(def.function.Body)
-		if ret, ok := errors.AsType[*returned](err); ok {
-			if def.function.ReturnType == nil {
-				if ret.value != nil {
-					return nil, fmt.Errorf("void function returned a value")
-				}
-
-				return nil, nil
-			}
-
-			if ret.value == nil {
-				return nil, fmt.Errorf("missing return value")
-			}
-
-			return child.cast(ret.value, child.returnType)
-		}
-
+		val, err := e.expr(arg)
 		if err != nil {
 			return nil, err
 		}
 
-		if def.function.ReturnType != nil {
-			return nil, fmt.Errorf("function %q did not return a value", expr.Name)
-		}
+		// Classical register parameters are passed by value; arrays and
+		// quantum registers retain their references.
+		if param.Type.Kind == "array" {
+			if reg, ok := val.(register); ok && reg.qubits == nil && reg.array {
+				val = reg.bitArray()
+			}
 
-		return nil, nil
+			args[i] = val
+		} else {
+			args[i] = read(val)
+		}
 	}
 
+	return args, nil
+}
+
+func (e *executor) bindArguments(fn *ir.FunctionDefinition, args []any) error {
+	seen := make(semantic.QubitSet[q.Qubit])
+	mutable := make(map[any]bool)
+	for i, param := range fn.Params {
+		typ, err := e.resolveType(param.Type)
+		if err != nil {
+			return err
+		}
+
+		var val any
+		if typ.Kind == "array" {
+			arr, ok := args[i].(*array)
+			if !ok {
+				return fmt.Errorf("array parameter %q requires an array reference", param.Name)
+			}
+
+			if err := e.arrayArgument(arr, typ); err != nil {
+				return err
+			}
+
+			if !typ.ReadOnly && !arr.claim(mutable) {
+				return fmt.Errorf("overlapping mutable array argument %q", param.Name)
+			}
+
+			val = arr
+		} else {
+			converted, err := e.cast(args[i], typ)
+			if err != nil {
+				return err
+			}
+
+			val = converted
+			if typ.Kind == "qubit" {
+				if id, ok := seen.Add(converted.(register).qubits); !ok {
+					return fmt.Errorf("duplicate qubit %d in call to %q", id, fn.Name)
+				}
+			}
+
+			if typ.Kind == "bit" {
+				val = classical(converted, typ.Size != nil)
+			}
+		}
+
+		e.env.symbols[param.Name] = &binding{
+			value:    val,
+			typ:      typ,
+			constant: typ.ReadOnly || typ.Kind == "qubit",
+		}
+	}
+
+	// Resolve the signature before local declarations can shadow its constants.
+	e.returnType = ir.Type{}
+	if fn.ReturnType != nil {
+		typ, err := e.resolveType(*fn.ReturnType)
+		if err != nil {
+			return err
+		}
+
+		e.returnType = typ
+	}
+
+	return nil
+}
+
+func (e *executor) runFunction(fn *ir.FunctionDefinition) (any, error) {
+	err := e.run(fn.Body)
+	if ret, ok := errors.AsType[*returned](err); ok {
+		if fn.ReturnType == nil {
+			if ret.value != nil {
+				return nil, fmt.Errorf("void function returned a value")
+			}
+
+			return nil, nil
+		}
+
+		if ret.value == nil {
+			return nil, fmt.Errorf("missing return value")
+		}
+
+		return e.cast(ret.value, e.returnType)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	if fn.ReturnType != nil {
+		return nil, fmt.Errorf("function %q did not return a value", fn.Name)
+	}
+
+	return nil, nil
+}
+
+func (e *executor) callBuiltin(expr *ir.CallExpr) (any, error) {
 	args, err := e.values(expr.Args)
 	if err != nil {
 		return nil, err

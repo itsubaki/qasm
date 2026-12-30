@@ -213,17 +213,13 @@ func indexChain(expr ir.Expr) (ir.Expr, []*ir.IndexExpr) {
 	}
 }
 
-func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (arraySource, error) {
-	root, err := semantic.ArrayBase(expr, readonly)
+func (r *resolver) arrayArgument(expr ir.Expr, param ir.Parameter) (arraySource, error) {
+	err := semantic.CheckArrayAccess(expr, param, func(name string) bool {
+		base, _ := r.values[name].(*variable)
+		return base == nil || base.readOnly
+	})
 	if err != nil {
 		return arraySource{}, err
-	}
-
-	if !readonly {
-		base, _ := r.values[root.Name].(*variable)
-		if base == nil || base.readOnly {
-			return arraySource{}, fmt.Errorf("cannot pass a readonly array to a mutable parameter")
-		}
 	}
 
 	var ref arrayRef

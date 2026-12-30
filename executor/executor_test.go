@@ -4406,6 +4406,21 @@ func TestExecute_variables(t *testing.T) {
 		want string
 	}{
 		{
+			name: "argumentSnapshotAndArrayView",
+			text: `
+				def update(mutable array[int,2] a)->int {
+					a[0]=7;
+					return 2;
+				}
+				def combine(int before, readonly array[int,2] a, int after)->int {
+					return 100*before+10*a[0]+after;
+				}
+				array[int,2] v={1,2};
+				int n=combine(v[0],v,update(v));
+			`,
+			want: "map[n:172 v:[7 2]]",
+		},
+		{
 			name: "maskedModBit",
 			text: `uint[4] v=5; uint[4] w=2; int n=int((mod(v,w) & uint[4](3))[3]);`,
 			want: "map[n:1 v:5 w:2]",
@@ -5589,6 +5604,19 @@ func TestExecute_broadcast(t *testing.T) {
 		text string
 		want int
 	}{
+		{
+			name: "stackedControlsWithReversedTargets",
+			text: `
+				qubit[2] a;
+				qubit[2] b;
+				qubit c;
+				qubit[2] t;
+				U(pi,0,pi) a[0];
+				U(pi,0,pi) b[0];
+				ctrl(2) @ negctrl @ pow(1) @ U(pi,0,pi) a,b,c,t[1:-1:0];
+			`,
+			want: 0b1010001,
+		},
 		{
 			name: "register control and scalar target",
 			text: `qubit[2] c; qubit t; U(pi,0,pi) c[0]; ctrl @ U(pi,0,pi) c,t;`,

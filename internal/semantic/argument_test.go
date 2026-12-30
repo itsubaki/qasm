@@ -53,3 +53,41 @@ func TestBroadcast(t *testing.T) {
 		}
 	}
 }
+
+func TestQubitSet_Add(t *testing.T) {
+	cases := []struct {
+		name string
+		ids  []int
+		want int
+		ok   bool
+	}{
+		{
+			name: "distinct",
+			ids:  []int{2, 3},
+			ok:   true,
+		},
+		{
+			name: "firstRepeatedOperand",
+			ids:  []int{2, 2, 0},
+			want: 2,
+			ok:   false,
+		},
+		{
+			name: "previousOperand",
+			ids:  []int{3, 0, 1},
+			want: 0,
+			ok:   false,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			seen := semantic.QubitSet[int]{0: true, 1: true}
+
+			got, ok := seen.Add(c.ids)
+			if ok != c.ok || (!ok && got != c.want) {
+				t.Errorf("Add(%v) = (%d, %t), want (%d, %t)", c.ids, got, ok, c.want, c.ok)
+			}
+		})
+	}
+}

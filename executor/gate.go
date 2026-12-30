@@ -22,6 +22,24 @@ func (e *executor) emit(plan *unitary) error {
 	return plan.apply(e.state.result.Q, nil, e.tick)
 }
 
+func (e *executor) gateNumber(expr ir.Expr) (float64, error) {
+	v, err := e.expr(expr)
+	if err != nil {
+		return 0, err
+	}
+
+	return number(v)
+}
+
+func (e *executor) controlCount(expr ir.Expr) (int64, error) {
+	v, err := e.expr(expr)
+	if err != nil {
+		return 0, err
+	}
+
+	return integer(v)
+}
+
 func (e *executor) gateCall(op *ir.GateCall) error {
 	if op.Duration != nil {
 		return fmt.Errorf("gate durations are not supported by the state-vector executor")
@@ -29,12 +47,7 @@ func (e *executor) gateCall(op *ir.GateCall) error {
 
 	params := make([]float64, len(op.Params))
 	for i, expr := range op.Params {
-		val, err := e.expr(expr)
-		if err != nil {
-			return err
-		}
-
-		n, err := number(val)
+		n, err := e.gateNumber(expr)
 		if err != nil {
 			return err
 		}
@@ -42,40 +55,9 @@ func (e *executor) gateCall(op *ir.GateCall) error {
 		params[i] = n
 	}
 
-	mods := make([]ir.Modifier, len(op.Modifiers))
-	var count int
-	for i, mod := range op.Modifiers {
-		mods[i].Kind = mod.Kind
-		if mod.Kind == ir.Inv {
-			continue
-		}
-
-		val, err := e.expr(mod.Argument)
-		if err != nil {
-			return err
-		}
-
-		if mod.Kind == ir.Pow {
-			n, err := number(val)
-			if err != nil {
-				return err
-			}
-
-			mods[i].Power = n
-			continue
-		}
-
-		n, err := integer(val)
-		if err != nil {
-			return err
-		}
-
-		mods[i].Count, err = gatecheck.Control(n, len(op.Operands)-count)
-		if err != nil {
-			return err
-		}
-
-		count += mods[i].Count
+	mods, count, err := semantic.GateModifiers(op, e.controlCount, e.gateNumber)
+	if err != nil {
+		return err
 	}
 
 	build, err := e.resolveGate(op.Name, params, len(op.Operands)-count)
@@ -83,39 +65,27 @@ func (e *executor) gateCall(op *ir.GateCall) error {
 		return err
 	}
 
-	registers := make([]register, len(op.Operands))
-	var broadcast semantic.Broadcast
-	for i, operand := range op.Operands {
+	var operands semantic.GateOperands[q.Qubit]
+	for _, operand := range op.Operands {
 		reg, err := e.quantum(operand)
 		if err != nil {
 			return err
 		}
 
-		registers[i] = reg
-		if !reg.array {
-			continue
-		}
-
-		if !broadcast.Add(len(reg.qubits)) {
+		if !operands.Add(reg.qubits, reg.array) {
 			return fmt.Errorf("gate broadcast size mismatch")
 		}
 	}
 
-	for i := range broadcast.Size() {
-		qubits := make([]q.Qubit, len(registers))
+	for i := range operands.Size() {
+		qubits := operands.At(i)
 		seen := make(map[q.Qubit]bool)
-		for j, reg := range registers {
-			index := 0
-			if reg.array {
-				index = i
+		for _, id := range qubits {
+			if seen[id] {
+				return fmt.Errorf("duplicate gate operand %d", id)
 			}
 
-			qubits[j] = reg.qubits[index]
-			if seen[qubits[j]] {
-				return fmt.Errorf("duplicate gate operand %d", qubits[j])
-			}
-
-			seen[qubits[j]] = true
+			seen[id] = true
 		}
 
 		plan, err := build(qubits[count:])

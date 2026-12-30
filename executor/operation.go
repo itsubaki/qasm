@@ -76,50 +76,9 @@ func (e *executor) operation(op ir.Op) error {
 
 		return e.emit(plan)
 	case *ir.Measurement:
-		if e.collect != nil {
-			return fmt.Errorf("measurement in a gate")
-		}
-
-		qubits := make([]q.Qubit, len(op.Qubits))
-		for i, id := range op.Qubits {
-			qubits[i] = q.Qubit(id)
-		}
-
-		if err := semantic.UniqueQubits(qubits); err != nil {
-			return err
-		}
-
-		bits := e.measure(qubits)
-		for i, bit := range op.Clbits {
-			*e.state.clbits[bit] = bits[i]
-		}
-
-		return nil
+		return e.measureOp(op)
 	case *ir.Reset:
-		if e.collect != nil {
-			return fmt.Errorf("reset in a gate")
-		}
-
-		var qubits []q.Qubit
-		if op.Operand != nil {
-			reg, err := e.quantum(op.Operand)
-			if err != nil {
-				return err
-			}
-
-			qubits = reg.qubits
-		} else {
-			for _, id := range op.Qubits {
-				qubits = append(qubits, q.Qubit(id))
-			}
-		}
-
-		if err := semantic.UniqueQubits(qubits); err != nil {
-			return err
-		}
-
-		e.state.result.Q.Reset(qubits...)
-		return nil
+		return e.reset(op)
 	case *ir.Nop:
 		for _, operand := range op.Operands {
 			if _, err := e.quantum(operand); err != nil {
@@ -129,38 +88,9 @@ func (e *executor) operation(op ir.Op) error {
 
 		return nil
 	case *ir.Barrier:
-		var qubits []q.Qubit
-		for _, operand := range op.Operands {
-			reg, err := e.quantum(operand)
-			if err != nil {
-				return err
-			}
-
-			qubits = append(qubits, reg.qubits...)
-		}
-
-		return semantic.UniqueQubits(qubits)
+		return e.barrier(op)
 	case *ir.Alias:
-		if e.env.outer == nil && e.state.result.Qubits[op.Name] != nil {
-			return fmt.Errorf("alias %q conflicts with resolved qubit", op.Name)
-		}
-
-		reg, err := e.quantum(op.Value)
-		if err != nil {
-			return err
-		}
-
-		if err := semantic.UniqueQubits(reg.qubits); err != nil {
-			return err
-		}
-
-		return e.env.declare(op.Name, &binding{
-			value:    reg,
-			constant: true,
-			typ: ir.Type{
-				Kind: "qubit",
-			},
-		})
+		return e.alias(op)
 	case *ir.Assignment:
 		return e.assignment(op)
 	case *ir.ExpressionStatement:
@@ -177,49 +107,13 @@ func (e *executor) operation(op ir.Op) error {
 	case *ir.Block:
 		return e.enclosed().run(op.Body)
 	case *ir.If:
-		condition, err := e.condition(op.Condition)
-		if err != nil {
-			return err
-		}
-
-		if condition {
-			return e.enclosed().run(op.Then)
-		}
-
-		return e.enclosed().run(op.Else)
+		return e.branch(op)
 	case *ir.While:
-		for {
-			if err := e.tick(); err != nil {
-				return err
-			}
-
-			condition, err := e.condition(op.Condition)
-			if err != nil || !condition {
-				return err
-			}
-
-			if err := e.enclosed().run(op.Body); err != nil && !errors.Is(err, errContinue) {
-				if errors.Is(err, errBreak) {
-					return nil
-				}
-
-				return err
-			}
-		}
+		return e.whileLoop(op)
 	case *ir.For:
 		return e.forLoop(op)
 	case *ir.Switch:
-		subject, err := e.expr(op.Value)
-		if err != nil {
-			return err
-		}
-
-		body, err := semantic.SwitchBody(staticScope{e}, op, read(subject))
-		if err != nil {
-			return err
-		}
-
-		return e.enclosed().run(body)
+		return e.switchStatement(op)
 	case *ir.Return:
 		var value any
 		if op.Value != nil {
@@ -330,4 +224,138 @@ func (e *executor) forLoop(op *ir.For) error {
 	}
 
 	return nil
+}
+
+func (e *executor) measureOp(op *ir.Measurement) error {
+	if e.collect != nil {
+		return fmt.Errorf("measurement in a gate")
+	}
+
+	qubits := make([]q.Qubit, len(op.Qubits))
+	for i, id := range op.Qubits {
+		qubits[i] = q.Qubit(id)
+	}
+
+	if err := semantic.UniqueQubits(qubits); err != nil {
+		return err
+	}
+
+	bits := e.measure(qubits)
+	for i, bit := range op.Clbits {
+		*e.state.clbits[bit] = bits[i]
+	}
+
+	return nil
+}
+
+func (e *executor) reset(op *ir.Reset) error {
+	if e.collect != nil {
+		return fmt.Errorf("reset in a gate")
+	}
+
+	var qubits []q.Qubit
+	if op.Operand != nil {
+		reg, err := e.quantum(op.Operand)
+		if err != nil {
+			return err
+		}
+
+		qubits = reg.qubits
+	} else {
+		for _, id := range op.Qubits {
+			qubits = append(qubits, q.Qubit(id))
+		}
+	}
+
+	if err := semantic.UniqueQubits(qubits); err != nil {
+		return err
+	}
+
+	e.state.result.Q.Reset(qubits...)
+	return nil
+}
+
+func (e *executor) barrier(op *ir.Barrier) error {
+	var qubits []q.Qubit
+	for _, operand := range op.Operands {
+		reg, err := e.quantum(operand)
+		if err != nil {
+			return err
+		}
+
+		qubits = append(qubits, reg.qubits...)
+	}
+
+	return semantic.UniqueQubits(qubits)
+}
+
+func (e *executor) alias(op *ir.Alias) error {
+	if e.env.outer == nil && e.state.result.Qubits[op.Name] != nil {
+		return fmt.Errorf("alias %q conflicts with resolved qubit", op.Name)
+	}
+
+	reg, err := e.quantum(op.Value)
+	if err != nil {
+		return err
+	}
+
+	if err := semantic.UniqueQubits(reg.qubits); err != nil {
+		return err
+	}
+
+	return e.env.declare(op.Name, &binding{
+		value:    reg,
+		constant: true,
+		typ: ir.Type{
+			Kind: "qubit",
+		},
+	})
+}
+
+func (e *executor) branch(op *ir.If) error {
+	condition, err := e.condition(op.Condition)
+	if err != nil {
+		return err
+	}
+
+	if condition {
+		return e.enclosed().run(op.Then)
+	}
+
+	return e.enclosed().run(op.Else)
+}
+
+func (e *executor) whileLoop(op *ir.While) error {
+	for {
+		if err := e.tick(); err != nil {
+			return err
+		}
+
+		condition, err := e.condition(op.Condition)
+		if err != nil || !condition {
+			return err
+		}
+
+		if err := e.enclosed().run(op.Body); err != nil && !errors.Is(err, errContinue) {
+			if errors.Is(err, errBreak) {
+				return nil
+			}
+
+			return err
+		}
+	}
+}
+
+func (e *executor) switchStatement(op *ir.Switch) error {
+	subject, err := e.expr(op.Value)
+	if err != nil {
+		return err
+	}
+
+	body, err := semantic.SwitchBody(staticScope{e}, op, read(subject))
+	if err != nil {
+		return err
+	}
+
+	return e.enclosed().run(body)
 }

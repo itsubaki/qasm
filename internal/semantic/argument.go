@@ -9,15 +9,41 @@ import (
 
 const MaxCallDepth = 256
 
-// UniqueQubits rejects repeated wires within one operand list or alias.
-func UniqueQubits[T ~int](qubits []T) error {
-	seen := make(map[T]bool, len(qubits))
-	for _, id := range qubits {
+// QubitSet tracks wires across successive operands of a single operation.
+type QubitSet[T ~int] map[T]bool
+
+// Add stops at the first duplicate, including repeats within one operand.
+func (seen QubitSet[T]) Add(ids []T) (T, bool) {
+	for _, id := range ids {
 		if seen[id] {
-			return fmt.Errorf("duplicate qubit %d", id)
+			return id, false
 		}
 
 		seen[id] = true
+	}
+
+	return 0, true
+}
+
+// UniqueQubits rejects repeated wires within one operand list or alias.
+func UniqueQubits[T ~int](qubits []T) error {
+	seen := make(QubitSet[T], len(qubits))
+	if id, ok := seen.Add(qubits); !ok {
+		return fmt.Errorf("duplicate qubit %d", id)
+	}
+
+	return nil
+}
+
+// CheckArrayAccess validates the reference before evaluating its indices.
+func CheckArrayAccess(expr ir.Expr, param ir.Parameter, readOnly func(string) bool) error {
+	base, err := ArrayBase(expr, param.Type.ReadOnly)
+	if err != nil {
+		return fmt.Errorf("array parameter %q %w", param.Name, err)
+	}
+
+	if !param.Type.ReadOnly && readOnly(base.Name) {
+		return fmt.Errorf("cannot pass a readonly array to mutable parameter %q", param.Name)
 	}
 
 	return nil

@@ -184,6 +184,27 @@ func (r *resolver) gateInfo(def *ir.GateDefinition) gateInfo {
 	return info
 }
 
+func (r *resolver) controlCount(expr ir.Expr) (int64, error) {
+	if !constant.Lookup(r.lookupConstant).Expr(expr) {
+		return 0, fmt.Errorf("control count requires a constant expression")
+	}
+
+	return r.integer(expr)
+}
+
+func (r *resolver) gatePower(expr ir.Expr) (float64, error) {
+	power, err := r.number(expr)
+	if err != nil {
+		return 0, err
+	}
+
+	if runtimeOperand(power).typ.Kind == "bit" {
+		return 0, fmt.Errorf("bit register is not a numeric argument")
+	}
+
+	return value.Number(power)
+}
+
 func (r *resolver) gateCall(op *ir.GateCall) error {
 	if op.Duration != nil {
 		return fmt.Errorf("gate durations are unsupported during static resolution")
@@ -195,63 +216,21 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 		}
 	}
 
-	var modifiers []ir.Modifier
-	var controlCount int
-	for _, modifier := range op.Modifiers {
-		mod := ir.Modifier{
-			Kind: modifier.Kind,
-		}
-
-		switch modifier.Kind {
-		case ir.Ctrl, ir.NegCtrl:
-			if !constant.Lookup(r.lookupConstant).Expr(modifier.Argument) {
-				return fmt.Errorf("control count requires a constant expression")
-			}
-
-			count, err := r.integer(modifier.Argument)
-			if err != nil {
-				return err
-			}
-
-			mod.Count, err = gatecheck.Control(count, len(op.Operands)-controlCount)
-			if err != nil {
-				return err
-			}
-
-			controlCount += mod.Count
-		case ir.Pow:
-			power, err := r.number(modifier.Argument)
-			if err != nil {
-				return err
-			}
-
-			if runtimeOperand(power).typ.Kind == "bit" {
-				return fmt.Errorf("bit register is not a numeric argument")
-			}
-
-			mod.Power, err = value.Number(power)
-			if err != nil {
-				return err
-			}
-		}
-
-		modifiers = append(modifiers, mod)
+	modifiers, controlCount, err := semantic.GateModifiers(op, r.controlCount, r.gatePower)
+	if err != nil {
+		return err
 	}
 
-	var operands []register
-	var broadcast semantic.Broadcast
-
+	var operands semantic.GateOperands[ir.Qubit]
 	for _, operand := range op.Operands {
 		reg, err := r.quantum(operand)
 		if err != nil {
 			return err
 		}
 
-		if reg.array && !broadcast.Add(reg.size()) {
-			return fmt.Errorf("gate operand size mismatch: %d and %d", broadcast.Size(), reg.size())
+		if !operands.Add(reg.qubits, reg.array) {
+			return fmt.Errorf("gate operand size mismatch: %d and %d", operands.Size(), reg.size())
 		}
-
-		operands = append(operands, reg)
 	}
 
 	info, ok := r.gates[op.Name]
@@ -263,7 +242,7 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 		return err
 	}
 
-	if err := gatecheck.Operands(op.Name, len(operands), info.arity, controlCount); err != nil {
+	if err := gatecheck.Operands(op.Name, len(op.Operands), info.arity, controlCount); err != nil {
 		return err
 	}
 
@@ -276,23 +255,15 @@ func (r *resolver) gateCall(op *ir.GateCall) error {
 		})
 	}
 
-	if err := r.operations(broadcast.Size()); err != nil {
+	if err := r.operations(operands.Size()); err != nil {
 		return err
 	}
 
-	for i := range broadcast.Size() {
+	for i := range operands.Size() {
 		gate := &ir.Gate{
-			Name:      name,
+			Name: name,
 			Modifiers: modifiers,
-		}
-
-		for _, operand := range operands {
-			var index int
-			if operand.array {
-				index = i
-			}
-
-			gate.Qubits = append(gate.Qubits, operand.qubits[index])
+			Qubits: operands.At(i),
 		}
 
 		if err := r.gate(gate, op); err != nil {

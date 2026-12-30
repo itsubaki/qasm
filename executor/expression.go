@@ -5,6 +5,7 @@ import (
 
 	"github.com/itsubaki/q"
 	"github.com/itsubaki/qasm/internal/eval"
+	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
 )
@@ -75,21 +76,18 @@ func (e *executor) expr(expr ir.Expr) (any, error) {
 		return e.values(expr.Values)
 	case *ir.ConcatExpr:
 		qubits := make([]q.Qubit, 0)
-		seen := make(map[q.Qubit]bool)
+		seen := make(semantic.QubitSet[q.Qubit])
 		for _, item := range expr.Values {
 			reg, err := e.quantum(item)
 			if err != nil {
 				return nil, err
 			}
 
-			for _, id := range reg.qubits {
-				if seen[id] {
-					return nil, fmt.Errorf("duplicate qubit %d in register concatenation", id)
-				}
-
-				seen[id] = true
-				qubits = append(qubits, id)
+			if id, ok := seen.Add(reg.qubits); !ok {
+				return nil, fmt.Errorf("duplicate qubit %d in register concatenation", id)
 			}
+
+			qubits = append(qubits, reg.qubits...)
 		}
 
 		return register{
