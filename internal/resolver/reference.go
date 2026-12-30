@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/itsubaki/qasm/internal/index"
+	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -213,19 +214,16 @@ func indexChain(expr ir.Expr) (ir.Expr, []*ir.IndexExpr) {
 }
 
 func (r *resolver) arrayArgument(expr ir.Expr, readonly bool) (arraySource, error) {
-	root, _ := indexChain(expr)
-	switch root := root.(type) {
-	case *ir.CastExpr:
-		if root.Type.Kind != "array" {
-			return arraySource{}, fmt.Errorf("requires an array reference")
-		}
-	case *ir.Identifier:
+	root, err := semantic.ArrayBase(expr, readonly)
+	if err != nil {
+		return arraySource{}, err
+	}
+
+	if !readonly {
 		base, _ := r.values[root.Name].(*variable)
-		if !readonly && (base == nil || base.readOnly) {
+		if base == nil || base.readOnly {
 			return arraySource{}, fmt.Errorf("cannot pass a readonly array to a mutable parameter")
 		}
-	default:
-		return arraySource{}, fmt.Errorf("requires an array reference")
 	}
 
 	var ref arrayRef

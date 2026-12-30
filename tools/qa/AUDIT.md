@@ -88,7 +88,7 @@ The cases in [TestNewLayout_bitViews](program_test.go) check the final executor 
 | ID | Observation | Expected behavior | Representative cases |
 |---|---|---|---|
 | B8 | A cast dimension mutated the source register after SVG had read it. The same issue affected slices and forwarded parameters. | Evaluate indices once and read the original storage after the dimension expressions. Reject an unknown target and retain known bits outside the write. | castRegisterAfterWrite, castReverseAfterWrite, castDisjointBit, castForwardedSlice |
-| B9 | A mutable parameter referred to a row of a temporary array. Writes invalidated an empty variable. | Invalidate the temporary array's row and preserve the original array. | temporaryArrayRow, temporaryRowCopy |
+| B9 | A mutable parameter referred to a row of a temporary array. Writes invalidated an empty variable. | B58 supersedes the original copy behavior. Mutable parameters now require a backing variable. | temporaryArrayRow, temporaryRowCopy |
 | B10 | SVG discarded an initialized scalar bit, including one copied from a partially measured register. | Keep its value until it is written. | scalarBit, scalarCopy, measuredScalar |
 | B11 | Measuring one bit of a sized integer or angle discarded all positions. | Use the word's encoding to retain the other positions. | signedWord, unsignedWord, angleWord |
 
@@ -214,6 +214,10 @@ Two scope and alias rules are now explicit. Input and output declarations requir
 | B57 | A function could access a resolved outer wire by number. | `functionCapturesResolvedQubit` checks that functions must use their parameters. |
 
 `TestNewLayout_measurementOrder` checks that bitwise compound measurements use the same source and destination wires as plain measurements. The executor checks the resulting bits. Static resolution preserves zeros under AND and ones under OR. `TestNewLayout_bitViews` covers compound measurements on scalars, registers, slices, words and array rows. `TestResolve_invalid` checks branches that still depend on the measurement.
+
+### B58 — Mutable array arguments bound to temporary casts (fixed)
+
+A write through `f(array[int,2](a))` changed only a temporary copy. Both execution and SVG resolution now check the base expression before evaluating the argument. `TestExecute_staticErrors` covers direct casts, sliced casts and bit arrays. `TestConformance` checks write-through on a named slice and reading a readonly cast.
 
 ## Run history
 

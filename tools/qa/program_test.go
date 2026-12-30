@@ -81,6 +81,9 @@ func checkProgram(t *testing.T, src string, want uint) {
 }
 
 func TestConformance(t *testing.T) {
+	checkProgram(t, `def setFirst(mutable array[int,2] a){a[0]=7;} array[int,3] a={1,2,3}; setFirst(a[1:2]); uint answer=uint(a[1]);`, 7)
+	checkProgram(t, `def first(readonly array[int,2] a)->int{return a[0];} array[int,2] a={3,4}; uint answer=uint(first(array[int,2](a)));`, 3)
+
 	checkProgram(t, `include 'stdgates.inc'; qubit q; x q; bit b=measure q; uint answer=uint(b);`, 1)
 
 	for _, version := range []string{"", "OPENQASM 3;", "OPENQASM 3.0;", "OPENQASM 3.1;"} {
@@ -230,6 +233,30 @@ func TestExecute_staticErrors(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "temporaryArrayRow",
+			text: `include "stdgates.inc";
+				def setbit(mutable array[bit,2] a,qubit c)->int{a[1]=1;return 1;}
+				def flip(qubit t)->int{x t;return 1;}
+				def g(mutable array[bit,2] a,qubit[2] c,qubit[setbit(a,c[0])+flip(c[int(a)])-1] t){}
+				qubit[3] q; array[bit[2],1] a; g(array[bit[2],1](a)[0],q[0:1],q[2:2]);`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableCast",
+			text: `def f(mutable array[int,2] a)->int{a[0]=77;return a[0];} array[int,2] a={1,2}; int n=f(array[int,2](a));`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableCastSlice",
+			text: `def f(mutable array[int,2] a){a[0]=77;} array[int,2] a={1,2}; f(array[int,2](a)[0:1]);`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableBitCast",
+			text: `def f(mutable array[bit,2] a){a[0]=1;} bit[2] b="00"; f(array[bit,2](b));`,
+			want: "requires an array reference",
+		},
 		{
 			name: "voidReturnWithEnd",
 			text: `def stop()->int{end;} def run(){if(true){return stop();}} run();`,
@@ -892,16 +919,6 @@ func TestNewLayout_bitViews(t *testing.T) {
 				def flip(qubit t)->int{x t;return 1;}
 				def g(mutable array[bit,2] a,qubit[2] c,qubit[flip(c[int(array[bit,setbit(a,c[0])](a[1:-1:0])[0])])] t){}
 				qubit[3] q; bit[2] b="00"; g(b,q[0:1],q[2:2]);`,
-			wantState: 2,
-			wantErr:   "static number",
-		},
-		{
-			name: "temporaryArrayRow",
-			text: `include "stdgates.inc";
-				def setbit(mutable array[bit,2] a,qubit c)->int{a[1]=1;return 1;}
-				def flip(qubit t)->int{x t;return 1;}
-				def g(mutable array[bit,2] a,qubit[2] c,qubit[setbit(a,c[0])+flip(c[int(a)])-1] t){}
-				qubit[3] q; array[bit[2],1] a; g(array[bit[2],1](a)[0],q[0:1],q[2:2]);`,
 			wantState: 2,
 			wantErr:   "static number",
 		},

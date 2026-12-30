@@ -170,18 +170,6 @@ func (e *executor) measure(qubits []q.Qubit) []bool {
 	return bits
 }
 
-func (e *executor) readOnly(expr ir.Expr) bool {
-	switch expr := expr.(type) {
-	case *ir.Identifier:
-		sym, ok := e.env.get(expr.Name)
-		return ok && (sym.constant || sym.typ.ReadOnly)
-	case *ir.IndexExpr:
-		return e.readOnly(expr.Value)
-	default:
-		return false
-	}
-}
-
 func read(v any) any {
 	if a, ok := v.(*array); ok && isBitArray(a.typ) {
 		return a.bitRegister().bits()

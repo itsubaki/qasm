@@ -2562,6 +2562,21 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "mutableCast",
+			text: `def f(mutable array[int,2] a)->int{a[0]=77;return a[0];} array[int,2] a={1,2}; int n=f(array[int,2](a));`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableCastSlice",
+			text: `def f(mutable array[int,2] a){a[0]=77;} array[int,2] a={1,2}; f(array[int,2](a)[0:1]);`,
+			want: "requires an array reference",
+		},
+		{
+			name: "mutableBitCast",
+			text: `def f(mutable array[bit,2] a){a[0]=1;} bit[2] b="00"; f(array[bit,2](b));`,
+			want: "requires an array reference",
+		},
+		{
 			name: "voidReturnWithEnd",
 			text: `def stop()->int{end;} def run(){if(true){return stop();}} run();`,
 			want: "void function returned a value",

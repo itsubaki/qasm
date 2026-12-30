@@ -32,6 +32,21 @@ func (e *executor) call(expr *ir.CallExpr, asValue bool) (any, error) {
 
 		args := make([]any, len(expr.Args))
 		for i, arg := range expr.Args {
+			param := def.function.Params[i]
+			if param.Type.Kind == "array" {
+				base, err := semantic.ArrayBase(arg, param.Type.ReadOnly)
+				if err != nil {
+					return nil, fmt.Errorf("array parameter %q %w", param.Name, err)
+				}
+
+				if !param.Type.ReadOnly {
+					sym, ok := e.env.get(base.Name)
+					if ok && (sym.constant || sym.typ.ReadOnly) {
+						return nil, fmt.Errorf("cannot pass a readonly array to mutable parameter %q", param.Name)
+					}
+				}
+			}
+
 			val, err := e.expr(arg)
 			if err != nil {
 				return nil, err
@@ -39,7 +54,7 @@ func (e *executor) call(expr *ir.CallExpr, asValue bool) (any, error) {
 
 			// Classical register parameters are passed by value; arrays and
 			// quantum registers retain their references.
-			if def.function.Params[i].Type.Kind == "array" {
+			if param.Type.Kind == "array" {
 				if reg, ok := val.(register); ok && reg.qubits == nil && reg.array {
 					val = reg.bitArray()
 				}
@@ -67,10 +82,6 @@ func (e *executor) call(expr *ir.CallExpr, asValue bool) (any, error) {
 				arr, ok := args[i].(*array)
 				if !ok {
 					return nil, fmt.Errorf("array parameter %q requires an array reference", param.Name)
-				}
-
-				if !typ.ReadOnly && e.readOnly(expr.Args[i]) {
-					return nil, fmt.Errorf("cannot pass a readonly array to mutable parameter %q", param.Name)
 				}
 
 				if err := child.arrayArgument(arr, typ); err != nil {

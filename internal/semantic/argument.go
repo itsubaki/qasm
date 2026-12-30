@@ -23,6 +23,27 @@ func UniqueQubits[T ~int](qubits []T) error {
 	return nil
 }
 
+// ArrayBase follows slices and subscripts to their backing variable.
+// An array cast creates temporary storage suitable only for readonly arguments.
+func ArrayBase(expr ir.Expr, readonly bool) (*ir.Identifier, error) {
+	for {
+		switch x := expr.(type) {
+		case *ir.IndexExpr:
+			expr = x.Value
+		case *ir.Identifier:
+			return x, nil
+		case *ir.CastExpr:
+			if readonly && x.Type.Kind == "array" {
+				return nil, nil
+			}
+
+			return nil, fmt.Errorf("requires an array reference")
+		default:
+			return nil, fmt.Errorf("requires an array reference")
+		}
+	}
+}
+
 // CheckShape checks an array argument against a rank or explicit dimensions.
 // Dimensions unknown until execution are checked by the executor.
 func CheckShape(typ ir.Type, shape []int, sizeOf func(ir.Expr) (int, error)) error {
