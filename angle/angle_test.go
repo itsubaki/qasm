@@ -200,6 +200,16 @@ func TestBitwise(t *testing.T) {
 	}
 }
 
+func TestNewAndResizeRounding(t *testing.T) {
+	// At two bits, π/4 is halfway between K=0 and K=1.
+	if got := angle.New(2, math.Pi/4); *got != *angle.FromK(2, 1) {
+		t.Errorf("New got %v, want K=1", got)
+	}
+	if got := angle.New(3, math.Pi/4).Resize(2); *got != *angle.FromK(2, 0) {
+		t.Errorf("Resize got %v, want K=0", got)
+	}
+}
+
 func TestResize(t *testing.T) {
 	for _, tc := range []struct {
 		k, width, want uint

@@ -12,6 +12,7 @@ type Angle struct {
 	K         uint
 }
 
+// New converts radians to an angle, rounding halfway cases up after normalization.
 func New(bits uint, radian float64) *Angle {
 	k := math.Ldexp(Mod2Pi(radian)/(2*math.Pi), int(bits))
 	rounded := math.Round(k)
@@ -19,12 +20,7 @@ func New(bits uint, radian float64) *Angle {
 		rounded = 0
 	}
 
-	kr := uint(rounded)
-	return &Angle{
-		Bits:      bits,
-		BitString: fmt.Sprintf("%0*b", bits, kr),
-		K:         kr,
-	}
+	return FromK(bits, uint(rounded))
 }
 
 func (a *Angle) Radian() float64 {
@@ -156,7 +152,8 @@ func (a *Angle) ShiftRight(n uint64) *Angle {
 	return FromK(a.Bits, a.K>>n)
 }
 
-// Resize returns a at the requested width, rounding ties to even when narrowing.
+// Resize returns a at the requested width. When narrowing, it rounds ties
+// to even, whereas New rounds ties up.
 func (a *Angle) Resize(bits uint) *Angle {
 	if bits == a.Bits {
 		return a
