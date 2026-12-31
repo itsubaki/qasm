@@ -14,7 +14,7 @@ func ExampleAngle() {
 	fmt.Println(a.Radian())
 
 	fmt.Println("bits:", a.Bits)
-	fmt.Println("bit string:", a.BitString)
+	fmt.Println("bit string:", a.BitString())
 	fmt.Println("k:", a.K)
 	fmt.Println(a)
 
@@ -107,7 +107,7 @@ func TestNew(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		if a := angle.New(c.bits, c.radian); a.K != c.want.K || a.BitString != c.want.BitString || a.Radian() != c.want.Radian {
+		if a := angle.New(c.bits, c.radian); a.K != c.want.K || a.BitString() != c.want.BitString || a.Radian() != c.want.Radian {
 			t.Errorf("%s: bits=%d radian=%v: got=%v, want K=%d bits=%s radian=%v", c.name, c.bits, c.radian, a, c.want.K, c.want.BitString, c.want.Radian)
 		}
 	}
@@ -135,9 +135,9 @@ func TestArithmetic(t *testing.T) {
 		"mul": a.MulInt(-2),
 	} {
 		want := map[string]angle.Angle{
-			"add": {Bits: 4, K: 1, BitString: "0001"},
-			"sub": {Bits: 4, K: 9, BitString: "1001"},
-			"mul": {Bits: 2, K: 2, BitString: "10"},
+			"add": {Bits: 4, K: 1},
+			"sub": {Bits: 4, K: 9},
+			"mul": {Bits: 2, K: 2},
 		}
 		if *got != want[op] {
 			t.Errorf("%s: got %v, want %v", op, got, want[op])

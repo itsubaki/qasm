@@ -36,9 +36,8 @@ func TestCast(t *testing.T) {
 			kind:  "angle",
 			width: 1,
 			want: &angle.Angle{
-				Bits:      1,
-				K:         1,
-				BitString: "1",
+				Bits: 1,
+				K:    1,
 			},
 		},
 		{
@@ -82,9 +81,8 @@ func TestCast(t *testing.T) {
 			kind:  "angle",
 			width: 4,
 			want: &angle.Angle{
-				Bits:      4,
-				K:         8,
-				BitString: "1000",
+				Bits: 4,
+				K:    8,
 			},
 		},
 	}

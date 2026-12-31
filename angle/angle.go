@@ -7,9 +7,8 @@ import (
 )
 
 type Angle struct {
-	Bits      uint
-	BitString string
-	K         uint
+	Bits uint
+	K    uint
 }
 
 // New converts radians to an angle, rounding halfway cases up after normalization.
@@ -27,8 +26,13 @@ func (a *Angle) Radian() float64 {
 	return 2 * math.Pi * math.Ldexp(float64(a.K), -int(a.Bits))
 }
 
+// BitString returns the binary encoding padded to the angle's width.
+func (a *Angle) BitString() string {
+	return fmt.Sprintf("%0*b", a.Bits, a.K)
+}
+
 func (a *Angle) String() string {
-	return fmt.Sprintf("%v(%d,%s)", a.Radian(), a.K, a.BitString)
+	return fmt.Sprintf("%v(%d,%s)", a.Radian(), a.K, a.BitString())
 }
 
 func Mod2Pi(radian float64) float64 {
@@ -44,9 +48,8 @@ func Mod2Pi(radian float64) float64 {
 func FromK(width, k uint) *Angle {
 	k &= (1 << width) - 1
 	return &Angle{
-		Bits:      width,
-		K:         k,
-		BitString: fmt.Sprintf("%0*b", width, k),
+		Bits: width,
+		K:    k,
 	}
 }
 

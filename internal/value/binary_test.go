@@ -92,9 +92,8 @@ func TestBinary(t *testing.T) {
 			left:  angle.New(4, 5*math.Pi/4),
 			right: angle.New(4, 3*math.Pi/2),
 			want: &angle.Angle{
-				Bits:      4,
-				K:         8,
-				BitString: "1000",
+				Bits: 4,
+				K:    8,
 			},
 		},
 		{
@@ -103,9 +102,8 @@ func TestBinary(t *testing.T) {
 			left:  angle.New(4, 5*math.Pi/4),
 			right: angle.New(4, 3*math.Pi/2),
 			want: &angle.Angle{
-				Bits:      4,
-				K:         14,
-				BitString: "1110",
+				Bits: 4,
+				K:    14,
 			},
 		},
 		{
@@ -114,9 +112,8 @@ func TestBinary(t *testing.T) {
 			left:  angle.New(4, 5*math.Pi/4),
 			right: angle.New(4, 3*math.Pi/2),
 			want: &angle.Angle{
-				Bits:      4,
-				K:         6,
-				BitString: "0110",
+				Bits: 4,
+				K:    6,
 			},
 		},
 		{
@@ -153,9 +150,8 @@ func TestBinary(t *testing.T) {
 			left:  angle.New(2, math.Pi),
 			right: angle.New(4, math.Pi),
 			want: &angle.Angle{
-				Bits:      4,
-				K:         0,
-				BitString: "0000",
+				Bits: 4,
+				K:    0,
 			},
 		},
 		{
@@ -164,9 +160,8 @@ func TestBinary(t *testing.T) {
 			left:  uint(3),
 			right: angle.New(2, math.Pi/2),
 			want: &angle.Angle{
-				Bits:      2,
-				K:         3,
-				BitString: "11",
+				Bits: 2,
+				K:    3,
 			},
 		},
 		{
@@ -196,9 +191,8 @@ func TestBinary(t *testing.T) {
 			left:  angle.New(4, 7*math.Pi/8),
 			right: uint(2),
 			want: &angle.Angle{
-				Bits:      4,
-				K:         3,
-				BitString: "0011",
+				Bits: 4,
+				K:    3,
 			},
 		},
 		{

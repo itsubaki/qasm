@@ -27,7 +27,7 @@ func literal(v any) string {
 	case Reference:
 		return string(n)
 	case *angle.Angle:
-		return fmt.Sprintf("angle[%d](%q)", n.Bits, n.BitString)
+		return fmt.Sprintf("angle[%d](%q)", n.Bits, n.BitString())
 	case value.Bit:
 		return fmt.Sprintf("bit(%t)", n)
 	case []bool:
