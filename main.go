@@ -278,11 +278,12 @@ func repl(in io.Reader, out io.Writer, signals <-chan os.Signal, includeStdgates
 
 				continue
 			case ":print", ":p":
-				result := session.Result()
 				_, _ = fmt.Fprintln(out, "--- STATE ---")
-				print(out, result, -1)
+				print(out, session.Result(), -1)
+				continue
+			case ":debug", ":d":
 				_, _ = fmt.Fprintln(out, "--- ENVIRONMENT ---")
-				Verbose(out, result, ops)
+				Verbose(out, session.Result(), ops)
 				continue
 			}
 

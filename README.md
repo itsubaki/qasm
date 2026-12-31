@@ -75,6 +75,7 @@ qasm> :print
 --- STATE ---
 [00] ( 0.7071 0.0000i): 0.5000
 [11] ( 0.7071 0.0000i): 0.5000
+qasm> :debug
 --- ENVIRONMENT ---
 const     : map[]
 variable  : map[]
@@ -94,8 +95,7 @@ qasm> const float ratio = pi;
 qasm> float n = 2;
 qasm> if (n > 0) { n = n*ratio; }
 qasm> 
-qasm> :print
---- STATE ---
+qasm> :debug
 --- ENVIRONMENT ---
 const     : map[ratio:3.141592653589793]
 variable  : map[n:6.283185307179586]
