@@ -8,8 +8,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/itsubaki/qasm/internal/resolver"
 	"github.com/itsubaki/qasm/ir"
+	"github.com/itsubaki/qasm/svg/internal/resolver"
 )
 
 const resetLabel = "RESET"

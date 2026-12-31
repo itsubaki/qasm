@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/itsubaki/qasm/internal/exprtext"
-	"github.com/itsubaki/qasm/internal/resolver"
 	"github.com/itsubaki/qasm/ir"
+	"github.com/itsubaki/qasm/svg/internal/resolver"
 )
 
 func modifiedName(gate *ir.Gate, name string) string {

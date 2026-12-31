@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/itsubaki/qasm/listener"
 	"github.com/itsubaki/qasm/parser"
 )
 
@@ -135,9 +134,9 @@ func TestParse_syntaxError(t *testing.T) {
 			t.Errorf("%s: Parse(%q) returned a partial result: %v", c.name, c.text, got)
 		}
 
-		var syntaxErr *listener.SyntaxError
+		var syntaxErr *parser.SyntaxError
 		if !errors.As(err, &syntaxErr) {
-			t.Errorf("%s: Parse(%q) error = %v, want *listener.SyntaxError", c.name, c.text, err)
+			t.Errorf("%s: Parse(%q) error = %v, want *parser.SyntaxError", c.name, c.text, err)
 			continue
 		}
 
@@ -194,9 +193,9 @@ func TestStringTree_syntaxError(t *testing.T) {
 			t.Errorf("%s: StringTree(%q) returned a partial result: %v", c.name, c.text, got)
 		}
 
-		var syntaxErr *listener.SyntaxError
+		var syntaxErr *parser.SyntaxError
 		if !errors.As(err, &syntaxErr) {
-			t.Errorf("%s: StringTree(%q) error = %v, want *listener.SyntaxError", c.name, c.text, err)
+			t.Errorf("%s: StringTree(%q) error = %v, want *parser.SyntaxError", c.name, c.text, err)
 			continue
 		}
 

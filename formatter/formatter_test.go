@@ -9,7 +9,6 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/itsubaki/qasm/formatter"
 	"github.com/itsubaki/qasm/gen/parser"
-	"github.com/itsubaki/qasm/listener"
 	xparser "github.com/itsubaki/qasm/parser"
 )
 
@@ -533,7 +532,7 @@ func TestFormat_syntaxError(t *testing.T) {
 
 	for _, c := range cases {
 		formatted, err := formatter.Format(c.text)
-		if _, ok := errors.AsType[*listener.SyntaxError](err); !ok {
+		if _, ok := errors.AsType[*xparser.SyntaxError](err); !ok {
 			t.Errorf("%s: got=%v, want SyntaxError", c.name, err)
 			continue
 		}

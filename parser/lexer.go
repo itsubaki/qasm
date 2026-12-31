@@ -3,10 +3,9 @@ package parser
 import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/itsubaki/qasm/gen/parser"
-	"github.com/itsubaki/qasm/listener"
 )
 
-func lex(text string, errs *listener.ErrorListener) interface {
+func lex(text string, errs *ErrorListener) interface {
 	antlr.Lexer
 	GetAllTokens() []antlr.Token
 } {
@@ -19,7 +18,7 @@ func lex(text string, errs *listener.ErrorListener) interface {
 // Lex returns all tokens or the first lexical error.
 // It does not check whether the tokens form a valid program.
 func Lex(text string) ([]antlr.Token, error) {
-	errs := &listener.ErrorListener{}
+	errs := &ErrorListener{}
 	lexer := lex(text, errs)
 
 	tokens := lexer.GetAllTokens()

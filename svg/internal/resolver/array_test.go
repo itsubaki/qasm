@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/itsubaki/qasm/compiler"
-	"github.com/itsubaki/qasm/internal/resolver"
 	"github.com/itsubaki/qasm/ir"
+	"github.com/itsubaki/qasm/svg/internal/resolver"
 )
 
 func TestResolve_array(t *testing.T) {

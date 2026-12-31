@@ -1,6 +1,6 @@
 package svg
 
-import "github.com/itsubaki/qasm/internal/resolver"
+import "github.com/itsubaki/qasm/svg/internal/resolver"
 
 // DefaultMaxExpansion is the default limit for each expansion category.
 const DefaultMaxExpansion = resolver.DefaultMaxExpansion

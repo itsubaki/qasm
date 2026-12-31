@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/itsubaki/qasm/listener"
 	"github.com/itsubaki/qasm/parser"
 )
 
@@ -101,9 +100,9 @@ func TestLex_syntaxError(t *testing.T) {
 
 	for _, c := range cases {
 		tokens, err := parser.Lex(c.text)
-		var syntaxErr *listener.SyntaxError
+		var syntaxErr *parser.SyntaxError
 		if !errors.As(err, &syntaxErr) {
-			t.Errorf("%s: Lex(%q) error = %v, want *listener.SyntaxError", c.name, c.text, err)
+			t.Errorf("%s: Lex(%q) error = %v, want *parser.SyntaxError", c.name, c.text, err)
 			continue
 		}
 

@@ -1,11 +1,11 @@
-package listener_test
+package parser_test
 
 import (
 	"fmt"
 
 	"github.com/antlr4-go/antlr/v4"
-	"github.com/itsubaki/qasm/gen/parser"
-	"github.com/itsubaki/qasm/listener"
+	gen "github.com/itsubaki/qasm/gen/parser"
+	"github.com/itsubaki/qasm/parser"
 )
 
 func ExampleErrorListener() {
@@ -14,9 +14,9 @@ OPENQASM 3.0;
 qubit q0 q1;
 `
 
-	l := parser.Newqasm3Lexer(antlr.NewInputStream(text))
-	p := parser.Newqasm3Parser(antlr.NewCommonTokenStream(l, antlr.TokenDefaultChannel))
-	listener := &listener.ErrorListener{}
+	l := gen.Newqasm3Lexer(antlr.NewInputStream(text))
+	p := gen.Newqasm3Parser(antlr.NewCommonTokenStream(l, antlr.TokenDefaultChannel))
+	listener := &parser.ErrorListener{}
 	p.RemoveErrorListeners()     // remove default error listeners
 	p.AddErrorListener(listener) // add custom error listener
 

@@ -3,7 +3,6 @@ package parser
 import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/itsubaki/qasm/gen/parser"
-	"github.com/itsubaki/qasm/listener"
 )
 
 // Program keeps the syntax tree and original tokens together for source tools.
@@ -14,7 +13,7 @@ type Program struct {
 }
 
 func ParseProgram(text string) (*Program, error) {
-	errs := &listener.ErrorListener{}
+	errs := &ErrorListener{}
 	stream := antlr.NewCommonTokenStream(lex(text, errs), antlr.TokenDefaultChannel)
 	p := parser.Newqasm3Parser(stream)
 	p.RemoveErrorListeners()
