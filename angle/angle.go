@@ -44,11 +44,11 @@ func Mod2Pi(radian float64) float64 {
 	return mod
 }
 
-// FromK keeps the low width bits without converting through radians.
-func FromK(width, k uint) *Angle {
-	k &= (1 << width) - 1
+// FromK keeps the low bits of k at the requested width without converting through radians.
+func FromK(bits, k uint) *Angle {
+	k &= (1 << bits) - 1
 	return &Angle{
-		Bits: width,
+		Bits: bits,
 		K:    k,
 	}
 }
@@ -155,13 +155,9 @@ func (a *Angle) ShiftRight(n uint64) *Angle {
 	return FromK(a.Bits, a.K>>n)
 }
 
-// Resize returns a at the requested width. When narrowing, it rounds ties
+// Resize returns a new angle at the requested width. When narrowing, it rounds ties
 // to even, whereas New rounds ties up.
 func (a *Angle) Resize(bits uint) *Angle {
-	if bits == a.Bits {
-		return a
-	}
-
 	return FromK(bits, a.scaledK(bits))
 }
 

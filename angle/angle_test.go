@@ -210,6 +210,19 @@ func TestNewAndResizeRounding(t *testing.T) {
 	}
 }
 
+func TestResizeSameWidth(t *testing.T) {
+	a := angle.FromK(4, 5)
+	b := a.Resize(a.Bits)
+	if *b != *a {
+		t.Fatalf("Resize got %v, want %v", b, a)
+	}
+
+	b.K = 0
+	if a.K != 5 {
+		t.Error("changing the resized angle changed the original")
+	}
+}
+
 func TestResize(t *testing.T) {
 	for _, tc := range []struct {
 		k, width, want uint
