@@ -52,22 +52,20 @@ func Binary(operator string, left, right any) (any, error) {
 
 	if a, ok := l.(*angle.Angle); ok {
 		if b, ok := r.(*angle.Angle); ok {
-			width := max(a.Bits, b.Bits)
-			x := a.K << (width - a.Bits)
-			y := b.K << (width - b.Bits)
 			switch operator {
 			case "+":
-				return encodedAngle(width, x+y), nil
+				return a.Add(b), nil
 			case "-":
-				return encodedAngle(width, x-y), nil
+				return a.Sub(b), nil
 			case "/":
-				if y == 0 {
-					return nil, fmt.Errorf("division by zero")
+				q, err := a.Div(b)
+				if err != nil {
+					return nil, err
 				}
 
-				return CastOperand(x/y, "uint", int(width))
+				return CastOperand(q, "uint", int(max(a.Bits, b.Bits)))
 			case "<", "<=", ">", ">=", "==", "!=":
-				return binary(operator, x, y)
+				return binary(operator, a.Cmp(b), 0)
 			}
 		}
 
@@ -82,11 +80,7 @@ func Binary(operator string, left, right any) (any, error) {
 				divisor = uint(n)
 			}
 
-			if divisor == 0 {
-				return nil, fmt.Errorf("division by zero")
-			}
-
-			return encodedAngle(a.Bits, a.K/divisor), nil
+			return a.DivUint(divisor)
 		}
 	}
 
@@ -99,13 +93,17 @@ func Binary(operator string, left, right any) (any, error) {
 	width := max(lw, rw)
 	if operator == "<<" || operator == ">>" {
 		width = lw
-		if phase, ok := l.(*angle.Angle); ok {
-			k, err := binary(operator, phase.K, r)
+		if a, ok := l.(*angle.Angle); ok {
+			count, err := ShiftCount(r)
 			if err != nil {
 				return nil, err
 			}
 
-			return encodedAngle(phase.Bits, k.(uint)), nil
+			if operator == "<<" {
+				return a.ShiftLeft(count), nil
+			}
+
+			return a.ShiftRight(count), nil
 		}
 	} else if lw > 0 && rw > 0 {
 		if u, ok := l.(uint); ok {
@@ -175,16 +173,14 @@ func binary(operator string, left, right any) (any, error) {
 		a, leftAngle := left.(*angle.Angle)
 		b, rightAngle := right.(*angle.Angle)
 		if leftAngle && rightAngle {
-			if a.Bits != b.Bits {
-				return nil, fmt.Errorf("angle width mismatch: %d and %d", a.Bits, b.Bits)
+			switch operator {
+			case "&":
+				return a.And(b)
+			case "|":
+				return a.Or(b)
+			default:
+				return a.Xor(b)
 			}
-
-			k, err := binary(operator, a.K, b.K)
-			if err != nil {
-				return nil, err
-			}
-
-			return encodedAngle(a.Bits, k.(uint)), nil
 		}
 	}
 
@@ -331,11 +327,11 @@ func binaryAngle(op string, left, right any) *angle.Angle {
 
 	switch n := right.(type) {
 	case int:
-		return encodedAngle(a.Bits, a.K*uint(n))
+		return a.MulInt(int(n))
 	case int64:
-		return encodedAngle(a.Bits, a.K*uint(n))
+		return a.MulInt(int(n))
 	case uint:
-		return encodedAngle(a.Bits, a.K*uint(n))
+		return a.MulInt(int(n))
 	}
 
 	return nil

@@ -309,12 +309,7 @@ func castBit(val any, width int) (any, error) {
 			return nil, fmt.Errorf("angle to bit width mismatch: got=%d, want=%d", phase.Bits, width)
 		}
 
-		bits := make([]bool, width)
-		for i := range width {
-			bits[width-1-i] = phase.K>>i&1 != 0
-		}
-
-		return bits, nil
+		return phase.Bools(), nil
 	}
 
 	if width == Unsized {
@@ -380,33 +375,11 @@ func castAngle(val any, width int) (any, error) {
 			return nil, fmt.Errorf("bit to angle width mismatch: got=%d, want=%d", len(bits), width)
 		}
 
-		encoded, err := bitInteger(bits)
-		if err != nil {
-			return nil, err
-		}
-
-		return encodedAngle(uint(width), encoded), nil
+		return angle.FromBools(bits)
 	}
 
 	if phase, ok := val.(*angle.Angle); ok {
-		bits := uint(width)
-		if bits == phase.Bits {
-			return phase, nil
-		}
-
-		if bits > phase.Bits {
-			return encodedAngle(bits, phase.K<<(bits-phase.Bits)), nil
-		}
-
-		shift := phase.Bits - bits
-		k := phase.K >> shift
-		rest := phase.K - (k << shift)
-		half := uint(1) << (shift - 1)
-		if rest > half || rest == half && k&1 != 0 {
-			k++
-		}
-
-		return encodedAngle(bits, k), nil
+		return phase.Resize(uint(width)), nil
 	}
 
 	n, err := Number(val)
@@ -484,14 +457,4 @@ func bitInteger(bits []bool) (uint, error) {
 	}
 
 	return n, nil
-}
-
-// encodedAngle keeps the low width bits without converting through radians.
-func encodedAngle(width, k uint) *angle.Angle {
-	k &= (1 << width) - 1
-	return &angle.Angle{
-		Bits:      width,
-		K:         k,
-		BitString: fmt.Sprintf("%0*b", width, k),
-	}
 }
