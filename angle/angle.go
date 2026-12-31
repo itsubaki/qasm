@@ -22,17 +22,30 @@ func New(bits uint, radian float64) *Angle {
 	return FromK(bits, uint(rounded))
 }
 
-func (a *Angle) Radian() float64 {
-	return 2 * math.Pi * math.Ldexp(float64(a.K), -int(a.Bits))
+// FromK keeps the low bits of k at the requested width without converting through radians.
+func FromK(bits, k uint) *Angle {
+	k &= (1 << bits) - 1
+	return &Angle{
+		Bits: bits,
+		K:    k,
+	}
 }
 
-// BitString returns the binary encoding padded to the angle's width.
-func (a *Angle) BitString() string {
-	return fmt.Sprintf("%0*b", a.Bits, a.K)
-}
+// FromBools decodes 1 to 64 bits, most significant bit first.
+func FromBools(bits []bool) (*Angle, error) {
+	if len(bits) < 1 || len(bits) > 64 {
+		return nil, fmt.Errorf("unsupported angle width %d", len(bits))
+	}
 
-func (a *Angle) String() string {
-	return fmt.Sprintf("%v(%d,%s)", a.Radian(), a.K, a.BitString())
+	var k uint
+	for _, bit := range bits {
+		k <<= 1
+		if bit {
+			k++
+		}
+	}
+
+	return FromK(uint(len(bits)), k), nil
 }
 
 func Mod2Pi(radian float64) float64 {
@@ -44,13 +57,17 @@ func Mod2Pi(radian float64) float64 {
 	return mod
 }
 
-// FromK keeps the low bits of k at the requested width without converting through radians.
-func FromK(bits, k uint) *Angle {
-	k &= (1 << bits) - 1
-	return &Angle{
-		Bits: bits,
-		K:    k,
-	}
+func (a *Angle) Radian() float64 {
+	return 2 * math.Pi * math.Ldexp(float64(a.K), -int(a.Bits))
+}
+
+// BitString returns the binary encoding padded to the angle's width.
+func (a *Angle) BitString() string {
+	return fmt.Sprintf("%0*b", a.Bits, a.K)
+}
+
+func (a *Angle) String() string {
+	return fmt.Sprintf("%v(%d,%s)", a.Radian(), a.K, a.BitString())
 }
 
 func (a *Angle) aligned(b *Angle) (width, x, y uint) {
@@ -175,23 +192,6 @@ func (a *Angle) scaledK(bits uint) uint {
 	}
 
 	return k
-}
-
-// FromBools decodes 1 to 64 bits, most significant bit first.
-func FromBools(bits []bool) (*Angle, error) {
-	if len(bits) < 1 || len(bits) > 64 {
-		return nil, fmt.Errorf("unsupported angle width %d", len(bits))
-	}
-
-	var k uint
-	for _, bit := range bits {
-		k <<= 1
-		if bit {
-			k++
-		}
-	}
-
-	return FromK(uint(len(bits)), k), nil
 }
 
 // Bools returns the bits of a, most significant bit first.
