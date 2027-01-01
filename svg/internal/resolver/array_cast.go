@@ -49,7 +49,7 @@ func (a *arrayValue) initialize(l limits, element runtimeValue, v any, explicit 
 			v = src
 		}
 
-		a.nonzeroRow = src.isBitArray() && src.array.nonzeroRow && len(src.array.writes) == 0
+		a.nonzeroRow = src.isBitArray() && src.array.retainsNonzeroRow()
 		a.zero = src.array.zero
 		a.view = src.array.view
 		writes := src.array.writes
@@ -165,6 +165,7 @@ func (src runtimeValue) snapshot(l limits, shape []int) (runtimeValue, error) {
 	src.array = &arrayValue{
 		shape:       shape,
 		items:       items,
+		nonzeroRow:  row.retainsNonzeroRow(),
 		arrayWrites: &arrayWrites{},
 	}
 
@@ -184,20 +185,32 @@ func (src runtimeValue) snapshotItems(path []int, rank int) []any {
 	for i := range items {
 		next := append(path, i)
 		switch {
+		case rank == len(shape) && len(next) == rank-1 && src.typ.ScalarBit():
+			items[i] = snapshotBitRow(src.bitRow(next), shape[rank-1])
 		case len(next) < rank && len(next) < len(shape):
 			items[i] = src.snapshotItems(next, rank)
 		case rank < len(shape):
 			items[i] = src.bitRow(next)
 		case rank > len(shape):
-			row := knownBits(src.cell(next))
-			if row == nil {
-				row = make(bits, src.typ.Width)
-			}
-
-			items[i] = row.items()
+			items[i] = snapshotBitRow(src.cell(next), src.typ.Width)
 		default:
 			items[i] = src.cell(next)
 		}
+	}
+
+	return items
+}
+
+// A vector can be provably nonzero even when no individual bit is known.
+func snapshotBitRow(v any, width int) any {
+	row := knownBits(v)
+	if row == nil {
+		row = make(bits, width)
+	}
+
+	items := row.items()
+	if src, ok := v.(runtimeValue); ok && src.nonzero {
+		return nonzeroBitRow(items)
 	}
 
 	return items
@@ -230,7 +243,7 @@ func (element runtimeValue) nestedItems(l limits, shape []int, v any, explicit b
 		}
 
 		if src, ok := v.(runtimeValue); ok && src.isBitArray() {
-			nonzero = src.array.nonzeroRow && len(src.array.writes) == 0
+			nonzero = src.array.retainsNonzeroRow()
 		}
 	} else {
 		nonzero = false

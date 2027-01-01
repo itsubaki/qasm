@@ -18,6 +18,24 @@ func TestResolve_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name:   "disjointMeasuredRow",
+			decl:   `qubit[2] q; bit v=measure q[0]; array[bit,2,2] a={{1,0},{0,1}};array[bit,2,2] c={a[int(v)],"00"};`,
+			call:   `c[1,0]=measure q[1]; array[bit,2] b=c[0]; x q[int(bool(c[0]))]; x q[int(bool(b))];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {1}, {1}},
+		},
+		{
+			name:   "unpackedNonzeroRow",
+			decl:   `qubit[2] q; bit v=measure q[0]; array[bit,2,2] a={{1,0},{0,1}};array[bit,2,2] c={a[int(v)],"00"};`,
+			call:   `array[bit[2],2] d=array[bit[2],2](c); array[bit,2,2] e=array[bit,2,2](d); x q[int(bool(e[0]))]; x q[int(bool(e[1]))];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {0}},
+		},
+		{
+			name:   "snapshotCandidateRows",
+			decl:   `qubit[2] q; bit v=measure q[0]; array[bit,2,2] a={{1,0},{0,1}};array[bit,2,2] c={a[int(v)],"00"};`,
+			call:   `array[bit,2,2,2] d={c,c}; array[bit,2,2] e=d[int(v)]; x q[int(bool(e[0]))]; x q[int(bool(e[1]))];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {0}},
+		},
+		{
 			name:   "nonzeroRowInMatrix",
 			decl:   `qubit[2] q; bit v=measure q[0]; array[bit,2,2] a={{1,0},{0,1}};`,
 			call:   `array[bit,2,2] c={a[int(v)],"00"}; x q[int(bool(c[0]))]; x q[int(bool(c[1]))];`,
@@ -569,6 +587,33 @@ func TestResolve_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "snapshotMaySelectZeroRow",
+			text: `
+				qubit[2] q;
+				bit v=measure q[0];
+				array[bit,2,2] a={{1,0},{0,1}};
+				array[bit,1,2] c={a[int(v)]};
+				array[bit,2,1,2] d={c,{"00"}};
+				array[bit,1,2] e=d[int(v)];
+				x q[int(bool(e[0]))];
+			`,
+			want: "static number",
+		},
+		{
+			name: "unpackedRowAfterMeasurement",
+			text: `
+				qubit[2] q;
+				bit v=measure q[0];
+				array[bit,2,2] a={{1,0},{0,1}};
+				array[bit,1,2] c={a[int(v)]};
+				array[bit[2],1] d=array[bit[2],1](c);
+				d[0][0]=measure q[1];
+				array[bit,1,2] e=array[bit,1,2](d);
+				x q[int(bool(e[0]))];
+			`,
+			want: "static number",
+		},
 		{
 			name: "measuredNonzeroRow",
 			text: `

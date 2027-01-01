@@ -96,20 +96,9 @@ func (src runtimeValue) selectedCell(selections []index.Selection) any {
 	}
 
 	src.array = nil
-	var changed []int64
-	if len(a.writes) > 0 {
-		view := arrayRef{axes: composeAxes(a.view, a.shape, selections)}
-		for _, write := range a.writes {
-			if len(write.axes) != 0 && !view.intersects(arrayRef{axes: write.axes}) {
-				continue
-			}
-
-			if write.bits == nil {
-				return src
-			}
-
-			changed = append(changed, write.bits...)
-		}
+	changed, overwritten := a.changedBits(selections)
+	if overwritten {
+		return src
 	}
 
 	var cell any
@@ -129,6 +118,30 @@ func (src runtimeValue) selectedCell(selections []index.Selection) any {
 
 	src.bits = knownBits(cell)
 	return src.withoutBits(changed)
+}
+
+// Compare writes in the backing array's coordinates. The boolean reports
+// a full cell write, while bit offsets describe partial word updates.
+func (a *arrayValue) changedBits(selections []index.Selection) ([]int64, bool) {
+	if len(a.writes) == 0 {
+		return nil, false
+	}
+
+	view := arrayRef{axes: composeAxes(a.view, a.shape, selections)}
+	var changed []int64
+	for _, write := range a.writes {
+		if len(write.axes) != 0 && !view.intersects(arrayRef{axes: write.axes}) {
+			continue
+		}
+
+		if write.bits == nil {
+			return nil, true
+		}
+
+		changed = append(changed, write.bits...)
+	}
+
+	return changed, false
 }
 
 // Read each candidate with its own writes before merging values. A bit
@@ -205,16 +218,26 @@ func (src runtimeValue) selectedRow(selections []index.Selection, pos int) known
 
 // Only a complete innermost row retains the guarantee, in either order.
 func (a *arrayValue) wholeRowNonzero(selections []index.Selection, pos int) bool {
-	if pos != len(a.shape)-1 || selections[pos].Count != a.shape[pos] || len(a.writes) > 0 {
+	if pos != len(a.shape)-1 || selections[pos].Count != a.shape[pos] {
 		return false
 	}
 
 	if pos == 0 {
-		return a.nonzeroRow
+		return a.retainsNonzeroRow()
 	}
 
 	_, nonzero := fixedCell(a.items, selections[:pos]).(nonzeroBitRow)
-	return nonzero
+	return nonzero && a.rowUnchanged(selections)
+}
+
+// A one-dimensional view already describes the entire row in its own coordinates.
+func (a *arrayValue) retainsNonzeroRow() bool {
+	return a.nonzeroRow && a.rowUnchanged(nil)
+}
+
+func (a *arrayValue) rowUnchanged(selections []index.Selection) bool {
+	changed, overwritten := a.changedBits(selections)
+	return !overwritten && len(changed) == 0
 }
 
 // Visit the Cartesian product in place and stop when nothing is known.
