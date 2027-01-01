@@ -9,11 +9,12 @@ import (
 // A temporary bit view can be indexed but cannot back an array parameter.
 type inferredType struct {
 	value.Type
-	array     *ir.Type
+	element   *ir.Type
+	rank      int
 	temporary bool
 }
 
-func declared(t ir.Type) inferredType {
+func (e checker) declared(t ir.Type) inferredType {
 	result := inferredType{
 		Type: value.Type{
 			Kind:         t.Kind,
@@ -23,7 +24,8 @@ func declared(t ir.Type) inferredType {
 	}
 
 	if t.Kind == "array" {
-		result.array = &t
+		result.element = t.Element
+		result.rank = e.arrayRank(t)
 	}
 
 	// An omitted angle width still contributes its default precision
@@ -33,6 +35,33 @@ func declared(t ir.Type) inferredType {
 	}
 
 	return result
+}
+
+func (e checker) arrayRank(t ir.Type) int {
+	if t.Rank == nil {
+		return len(t.Dimensions)
+	}
+
+	if !e.constantExpr(t.Rank) {
+		return value.Unsized
+	}
+
+	rank, err := e.size(t.Rank)
+	if err != nil {
+		return value.Unsized
+	}
+
+	return rank
+}
+
+// Operators read scalar bit rows as vectors. Indexing and array arguments
+// still use the original shape and reference category.
+func (t inferredType) operandType() value.Type {
+	if t.element != nil && value.IsBitArray(t.rank, t.element.Kind, t.element.Size != nil) {
+		return bitVector()
+	}
+
+	return t.Type
 }
 
 // Computed bit vectors have their own cells, detached from the source.
@@ -66,10 +95,10 @@ func (e checker) expressionType(expr ir.Expr) (inferredType, error) {
 		}, nil
 	case *ir.Identifier:
 		if sym, ok := e.Lookup(x.Name); ok {
-			return declared(sym.Type), nil
+			return e.declared(sym.Type), nil
 		}
 	case *ir.CastExpr:
-		return declared(x.Type), nil
+		return e.declared(x.Type), nil
 	case *ir.IndexExpr:
 		return e.indexedType(x)
 	case *ir.CallExpr:
@@ -79,15 +108,15 @@ func (e checker) expressionType(expr ir.Expr) (inferredType, error) {
 				return e.binaryType("mod", x.Args[0], x.Args[1])
 			}
 
-			return declared(ir.Type{Kind: "float"}), nil
+			return e.declared(ir.Type{Kind: "float"}), nil
 		}
 
 		if sym.Function != nil {
 			if sym.Function.ReturnType == nil {
-				return declared(ir.Type{Kind: "void"}), nil
+				return e.declared(ir.Type{Kind: "void"}), nil
 			}
 
-			return declared(*sym.Function.ReturnType), nil
+			return e.declared(*sym.Function.ReturnType), nil
 		}
 	case *ir.UnaryExpr:
 		operand, err := e.expressionType(x.Value)
@@ -95,14 +124,14 @@ func (e checker) expressionType(expr ir.Expr) (inferredType, error) {
 			return operand, err
 		}
 
-		result, err := value.UnaryType(x.Operator, operand.Type)
+		result, err := value.UnaryType(x.Operator, operand.operandType())
 		return computed(result), err
 	case *ir.BinaryExpr:
 		return e.binaryType(x.Operator, x.Left, x.Right)
 	case *ir.MeasureExpr:
 		return inferredType{Type: scalarBit()}, nil
 	case *ir.ArrayExpr, *ir.SetExpr:
-		return declared(ir.Type{Kind: "array"}), nil
+		return e.declared(ir.Type{Kind: "array"}), nil
 	}
 
 	return inferredType{}, nil
@@ -123,11 +152,11 @@ func (e checker) binaryType(op string, lhs, rhs ir.Expr) (inferredType, error) {
 		return inferredType{}, nil
 	}
 
-	b := value.Operand{Type: right.Type}
+	b := value.Operand{Type: right.operandType()}
 	if op == "**" && e.constantExpr(rhs) {
 		b.Constant, _ = e.Eval(rhs)
 	}
 
-	result, err := value.BinaryType(op, value.Operand{Type: left.Type}, b)
+	result, err := value.BinaryType(op, value.Operand{Type: left.operandType()}, b)
 	return computed(result), err
 }

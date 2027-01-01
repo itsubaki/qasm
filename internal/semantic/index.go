@@ -28,59 +28,31 @@ func (e checker) indexedType(expr *ir.IndexExpr) (inferredType, error) {
 		return inferredType{}, err
 	}
 
-	rank, known := e.arrayRank(typ.array)
-	if !known {
-		return inferredType{}, nil
-	}
-
-	for _, sub := range slices.Backward(chain) {
+	for i, sub := range slices.Backward(chain) {
 		if typ.Kind == "array" {
-			if typ.array == nil || typ.array.Element == nil {
+			if typ.element == nil || typ.rank == value.Unsized {
 				return inferredType{}, nil
 			}
 
-			rank, err = remainingRank(rank, sub.Indices)
+			typ.rank, err = remainingRank(typ.rank, sub.Indices)
 			if err != nil {
 				return inferredType{}, err
 			}
 
-			if rank == 0 {
-				typ = declared(*typ.array.Element)
+			if typ.rank == 0 {
+				typ = e.declared(*typ.element)
 			}
 
 			continue
 		}
 
-		typ, err = typ.selectBits(sub)
+		typ, err = typ.selectBits(sub, i > 0)
 		if err != nil {
 			return inferredType{}, err
 		}
 	}
 
-	// Only selections on stored registers carry a register width out
-	// of the chain. Temporary views retain bit semantics for operators.
-	if typ.temporary {
-		typ.Type = scalarBit()
-	}
-
 	return typ, nil
-}
-
-func (e checker) arrayRank(t *ir.Type) (int, bool) {
-	if t == nil {
-		return 0, true
-	}
-
-	if t.Rank == nil {
-		return len(t.Dimensions), true
-	}
-
-	if !e.constantExpr(t.Rank) {
-		return 0, false
-	}
-
-	n, err := e.size(t.Rank)
-	return n, err == nil
 }
 
 func remainingRank(rank int, indices []ir.Expr) (int, error) {
@@ -109,7 +81,15 @@ func scalarBit() value.Type {
 	}
 }
 
-func (t inferredType) selectBits(sub *ir.IndexExpr) (inferredType, error) {
+func bitVector() value.Type {
+	return value.Type{
+		Kind:         "bit",
+		Width:        value.Unsized,
+		DynamicWidth: true,
+	}
+}
+
+func (t inferredType) selectBits(sub *ir.IndexExpr, hasNext bool) (inferredType, error) {
 	if t.ScalarBit() {
 		return inferredType{}, fmt.Errorf("cannot index scalar bit")
 	}
@@ -126,20 +106,22 @@ func (t inferredType) selectBits(sub *ir.IndexExpr) (inferredType, error) {
 			return inferredType{}, fmt.Errorf("cannot index %s", exprtext.Text(sub.Value))
 		}
 
-		// The first selection on a word creates a temporary register even
-		// for one bit. Subsequent selections follow bit register rules.
-		return computed(value.Type{
-			Kind:         "bit",
-			Width:        value.Unsized,
-			DynamicWidth: true,
-		}), nil
+		// A word selection creates a temporary register for further
+		// brackets, even when the first index selects a single bit.
+		t = computed(bitVector())
+		if hasNext {
+			return t, nil
+		}
 	}
 
 	switch sub.Indices[0].(type) {
 	case *ir.RangeExpr, *ir.SetExpr:
-		return t, nil
+		if t.BitVector() {
+			t.Type = bitVector()
+		}
 	default:
 		t.Type = scalarBit()
-		return t, nil
 	}
+
+	return t, nil
 }

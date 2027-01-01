@@ -314,7 +314,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			expr.Stop,
 		})
 	case *ir.IndexExpr:
-		v, _, err := r.evalIndex(expr, &arrayRef{})
+		v, _, err := r.evalIndex(expr, &arrayRef{}, false)
 		return v, err
 	}
 
@@ -323,8 +323,8 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 
 // Track a word slice through chained indices so negative indices continue
 // to count from the end without changing the rules for ordinary registers.
-func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, error) {
-	v, word, err := r.evalReference(expr.Value, ref)
+func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef, hasNext bool) (any, bool, error) {
+	v, word, err := r.evalReference(expr.Value, ref, true)
 	if err != nil {
 		return nil, false, err
 	}
@@ -351,7 +351,17 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 
 	word = word || first
 	if src.typ.DynamicWidth {
-		return runtimeVector(value.Unsized), word, r.evalAll(expr.Indices)
+		result := runtimeScalar("bit", value.Unsized)
+		switch expr.Indices[0].(type) {
+		case *ir.RangeExpr, *ir.SetExpr:
+			result = runtimeVector(value.Unsized)
+		default:
+			if first && hasNext {
+				result = runtimeVector(1)
+			}
+		}
+
+		return result, word, r.evalAll(expr.Indices)
 	}
 
 	indices, multiple, err := r.indices(expr.Indices[0], src.typ.Width, word)
@@ -365,7 +375,7 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, erro
 	_, dynamic = v.(runtimeValue)
 	ref.selectBits(indices)
 
-	multiple = multiple || first
+	multiple = multiple || (first && hasNext)
 	if src.bits != nil {
 		return src.selectBits(indices, multiple), word, nil
 	}

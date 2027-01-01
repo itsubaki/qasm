@@ -2562,6 +2562,16 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "bitMatrixOperand",
+			text: `array[bit,2,2] a; if(false){int n=int((~a)[0]);}`,
+			want: "unexpected array operand",
+		},
+		{
+			name: "singleBitRegisterArrayOperand",
+			text: `array[bit[1],2] a; if(false){int n=int((~a)[0]);}`,
+			want: "unexpected array operand",
+		},
+		{
 			name: "temporaryWordAfterTwoSlices",
 			text: `def f(mutable array[bit,2] a){} uint[4] v=3; if(false){f(v[0:3][1:2]);}`,
 			want: "requires an array reference",
@@ -4461,6 +4471,62 @@ func TestExecute_variables(t *testing.T) {
 			name: "maskedModBit",
 			text: `uint[4] v=5; uint[4] w=2; int n=int((mod(v,w) & uint[4](3))[3]);`,
 			want: "map[n:1 v:5 w:2]",
+		},
+		{
+			name: "unsignedWordBitAndBool",
+			text: `uint[4] v=8; int n=int(v[0] & true);`,
+			want: "map[n:1 v:8]",
+		},
+		{
+			name: "boolOrSignedWordBit",
+			text: `int[4] v=3; int n=int(false | v[3]);`,
+			want: "map[n:1 v:3]",
+		},
+		{
+			name: "angleBitXorBool",
+			text: `angle[4] v=0; int n=int(v[0] ^ true);`,
+			want: "map[n:1 v:0]",
+		},
+		{
+			name: "wordBitReadAndWrite",
+			text: `uint[4] v=8; v[0]=v[0]&true; v[0][0]^=false; int n=int(v[0:0][0] | false);`,
+			want: "map[n:1 v:8]",
+		},
+		{
+			name: "invertedWordSlice",
+			text: `uint[4] v=5; int n=int((~v[0:2])[1]);`,
+			want: "map[n:0 v:5]",
+		},
+		{
+			name: "singleCellWordRange",
+			text: `uint[4] v=5; int n=int((~v[0:0])[0]);`,
+			want: "map[n:1 v:5]",
+		},
+		{
+			name: "computedRegisterSlice",
+			text: `bit[3] v="101"; int n=int((~((~v)[0:1]))[0]);`,
+			want: "map[n:1]",
+		},
+		{
+			name: "invertedBitArray",
+			text: `array[bit,2] a={1,0}; int n=int((~a)[1]);`,
+			want: "map[a:[true false] n:1]",
+		},
+		{
+			name: "bitArrayRowOperand",
+			text: `array[bit,2,2] a={{1,0},{0,1}}; int n=int(("11" & a[1])[1]);`,
+			want: "map[a:[[true false] [false true]] n:1]",
+		},
+		{
+			name: "bitArrayParameterOperand",
+			text: `
+				def first(readonly array[bit,#dim=1] a)->int {
+					return int((~a)[0]);
+				}
+				bit[2] v="01";
+				int n=first(v);
+			`,
+			want: "map[n:1]",
 		},
 		{
 			name: "slicedBitMask",

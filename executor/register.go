@@ -82,8 +82,8 @@ func (r register) bits() []bool {
 }
 
 func isBitArray(typ ir.Type) bool {
-	return typ.Kind == "array" && len(typ.Dimensions) == 1 &&
-		typ.Element != nil && typ.Element.Kind == "bit" && typ.Element.Size == nil
+	return typ.Kind == "array" && typ.Element != nil &&
+		value.IsBitArray(len(typ.Dimensions), typ.Element.Kind, typ.Element.Size != nil)
 }
 
 // The two views share cells so a mutable parameter can update a register

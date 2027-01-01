@@ -45,6 +45,12 @@ func (t Type) BitVector() bool {
 	return t.Kind == "bit" && !t.ScalarBit()
 }
 
+// IsBitArray reports whether reading an array yields a bit vector.
+// An explicitly sized bit element is itself a register, even at width one.
+func IsBitArray(rank int, elementKind string, sized bool) bool {
+	return rank == 1 && elementKind == "bit" && !sized
+}
+
 // infer evaluates each possible operand type separately. Float arithmetic
 // can add a floating result or fail, but cannot change the other branch.
 func (t Type) infer(apply func(Type) (Type, error)) (Type, error) {

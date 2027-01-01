@@ -12,9 +12,8 @@ import (
 // Indexed reads and writes to a fixed-width value use a temporary register. Nested indices select
 // cells in the same register, so each index expression is evaluated once.
 type wordView struct {
-	single bool
-	word   *binding
-	bits   register
+	word *binding
+	bits register
 }
 
 // Populate the selected cells only after all index expressions have run.
@@ -58,21 +57,15 @@ func (e *executor) reference(expr ir.Expr, dst *wordView, write bool) (*binding,
 		if kind, width := value.OperandType(sym.value); (kind == "uint" || kind == "int" || kind == "angle") && width > 0 {
 			dst.word = sym
 			dst.bits = classical(make([]bool, width), true)
-			item, err := e.index(dst.bits, wordIndex, expr.Indices...)
-			if err != nil {
-				return nil, err
-			}
-			// A single bit slice is still a register of width one.
-			reg := item.value.(register)
-			dst.single = !reg.array
-			reg.array = true
-			item.value = reg
-			return item, nil
+			return e.index(dst.bits, wordIndex, expr.Indices...)
 		}
 
 		if dst.word != nil {
-			dst.single = false
-			return e.index(sym.value, wordIndex, expr.Indices...)
+			// A further subscript sees the selected bits as a register,
+			// including a single bit selected from the original word.
+			reg := sym.value.(register)
+			reg.array = true
+			return e.index(reg, wordIndex, expr.Indices...)
 		}
 
 		return e.index(sym.value, registerIndex, expr.Indices...)
@@ -123,12 +116,6 @@ func (e *executor) assignmentTarget(expr ir.Expr, operator string, measuring boo
 
 	typ := target.typ
 	reg, isBit := target.value.(register)
-	if dst.single {
-		// A single indexed destination also accepts scalar measurements.
-		reg.array = false
-		target.value = reg
-	}
-
 	if isBit {
 		typ = reg.bitType()
 	}
