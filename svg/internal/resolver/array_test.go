@@ -18,6 +18,18 @@ func TestResolve_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name:   "registerRow",
+			decl:   `qubit[2] q; bit[2] v="10"; array[bit,1,2] a={v};`,
+			call:   `v="01"; x q[int(a[0,0])]; x q[int(a[0,1])];`,
+			qubits: [][]ir.Qubit{{1}, {0}},
+		},
+		{
+			name:   "nestedRegisterRows",
+			decl:   `qubit[2] q; bit[3] v="101"; array[bit,1,2,2] a={{"01",v[0:1]}};`,
+			call:   `x q[int(a[0,0,0])]; x q[int(a[0,1,0])];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
 			name:   "runtimeRow",
 			decl:   `qubit[2] q; bit b; array[uint[2],2,2] a={{0,1},{2,3}};`,
 			call:   `b=measure q[0]; x q[int(a[int(b)][:][1]&1)];`,
@@ -533,6 +545,16 @@ func TestResolve_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "registerRowWidthMismatch",
+			text: `bit[2] v="10"; array[bit,1,3] a={v};`,
+			want: "array size mismatch",
+		},
+		{
+			name: "measuredRegisterRowIndex",
+			text: `qubit[2] q; bit[2] v="10"; v[1]=measure q[0]; array[bit,1,2] a={v}; x q[int(a[0,1])];`,
+			want: "static number",
+		},
 		{
 			name: "partialVector",
 			text: `qubit[2] q; bit b; array[bit[2],2] a={"01","10"}; b=measure q[0]; x q[int(bool(a[int(b)][0:0]))];`,

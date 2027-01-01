@@ -211,6 +211,11 @@ func (src runtimeValue) snapshotItems(path []int, rank int) []any {
 // Convert each leaf using the declared element type. Check every row, not
 // just the first, and copy values when initializing from another array.
 func (element runtimeValue) arrayItems(l limits, shape []int, v any, explicit, nested bool) ([]any, error) {
+	// A register can initialize a scalar bit row at any nesting depth.
+	if nested && len(shape) == 1 && element.scalar().ScalarBit() {
+		v = arrayOperand(v)
+	}
+
 	items, ok := v.([]any)
 	if src, typed := v.(runtimeValue); typed && src.array != nil {
 		if !explicit && !element.matchesElement(src) {
