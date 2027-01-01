@@ -36,15 +36,18 @@ func TestBinaryType(t *testing.T) {
 		{
 			name: "shiftByExplicitWidth",
 			op:   "<<",
-			lhs:  integer,
+			lhs: value.Type{
+				Kind:  "uint",
+				Width: 8,
+			},
 			rhs: value.Type{
 				Kind:         "uint",
 				Width:        value.Unsized,
 				DynamicWidth: true,
 			},
 			want: value.Type{
-				Kind:  "int",
-				Width: integer.IntegerWidth(),
+				Kind:  "uint",
+				Width: 8,
 			},
 		},
 		{

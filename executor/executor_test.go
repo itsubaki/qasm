@@ -107,7 +107,7 @@ func ExampleExecute_nop() {
         qubit q;
         nop;
         nop q, q;
-        U(+pi, 0, pi) q;
+        U(pi, 0, pi) q;
     `)
 	if err != nil {
 		panic(err)
@@ -290,7 +290,7 @@ func TestExecute(t *testing.T) {
 		{
 			name: "switch matching before default",
 			text: `bit[2] m = "10"; int result;
-				switch (int(m)) { default { result = 100; } case 1, 2 { result = 7; } }`,
+				switch (uint[2](m)) { default { result = 100; } case 1, 2 { result = 7; } }`,
 			want: want{
 				Variables: map[string]any{
 					"result": int64(7),
@@ -411,8 +411,8 @@ func TestExecute(t *testing.T) {
 			name: "loop bit vector is a writable copy",
 			text: `
 				array[bit[2],2] a = {"10","01"};
-				int total;
-				for bit[2] b in a { b[0] = 1; total += int(b); }
+				int total = 0;
+				for bit[2] b in a { b[0] = 1; total += uint[2](b); }
 			`,
 			want: want{
 				Variables: map[string]any{
@@ -1244,8 +1244,13 @@ func TestExecute_clbits(t *testing.T) {
 			want: "1",
 		},
 		{
+			name: "physicalQubitInSubroutine",
+			text: "def clear(qubit a) { reset a; } def f() { U(pi,0,pi) $0; clear($0); } f(); bit b = measure $0;",
+			want: "0",
+		},
+		{
 			name: "qubitParameterSize",
-			text: `def f(int n, qubit[n] a){U(pi,0,0) a[1];} qubit[2] q; f(2,q); bit b=measure q[1];`,
+			text: `const uint n=2; def f(qubit[n] a){U(pi,0,0) a[1];} qubit[2] q; f(q); bit b=measure q[1];`,
 			want: "1",
 		},
 		{
@@ -2378,7 +2383,7 @@ func TestExecute_reusable(t *testing.T) {
 		},
 		{
 			name: "array dimensions",
-			text: `int n = 2; array[int, n] a = {1, 2}; a[0] = 3; n = 1;`,
+			text: `const uint n = 2; array[int, n] a = {1, 2}; a[0] = 3;`,
 		},
 	}
 
@@ -3623,12 +3628,12 @@ func TestExecute_invalid(t *testing.T) {
 		},
 		{
 			name: "angleDivisionByZeroAngle",
-			text: `angle[4] a = pi; angle[4] b; a / b;`,
+			text: `angle[4] a = pi; angle[4] b = 0; a / b;`,
 			want: "division by zero",
 		},
 		{
 			name: "angleDivisionByZeroUint",
-			text: `angle[4] a = pi; uint[4] d; a / d;`,
+			text: `angle[4] a = pi; uint[4] d = 0; a / d;`,
 			want: "division by zero",
 		},
 		{
@@ -3640,6 +3645,16 @@ func TestExecute_invalid(t *testing.T) {
 			name: "endInZeroPowerGate",
 			text: `def stop() -> float { end; } gate g a { U(stop(),0,0) a; } qubit q; pow(0) @ g q;`,
 			want: "end in a gate",
+		},
+		{
+			name: "physicalQubitInGateFunction",
+			text: `
+				def f() -> float { U(pi, 0, pi) $0; return 0; }
+				gate g a { U(f(), 0, 0) a; }
+				qubit q;
+				g q;
+			`,
+			want: "quantum operation",
 		},
 		{
 			name: "quantumOperationInGateFunction",
@@ -4073,19 +4088,69 @@ func TestExecute_invalid(t *testing.T) {
 			want: "negative shift count",
 		},
 		{
+			name: "emptyQuantumRegister",
+			text: `qubit[0] q;`,
+			want: "register size",
+		},
+		{
+			name: "runtimeQuantumParameter",
+			text: `def f(int n, qubit[n] q) {}`,
+			want: "constant expression",
+		},
+		{
+			name: "runtimeArrayLength",
+			text: `int n = 1; array[int,n] a;`,
+			want: "constant expression",
+		},
+		{
+			name: "arrayLengthCall",
+			text: `def size() -> int { return 1; } array[int,size()] a;`,
+			want: "constant expression",
+		},
+		{
+			name: "floatToConstInt",
+			text: `const int n = 2.9;`,
+			want: "explicit cast",
+		},
+		{
+			name: "floatExpressionToConstUint",
+			text: `const float a = 2.0; const uint n = a+1;`,
+			want: "explicit cast",
+		},
+		{
+			name: "shiftUnsized",
+			text: `int a=4; int[4] b=1; int n=a<<b;`,
+			want: "explicit int width",
+		},
+		{
+			name: "shiftAssignUnsized",
+			text: `uint a=4; a>>=1;`,
+			want: "explicit uint width",
+		},
+		{
+			name: "notUnsized",
+			text: `int a=1; int n=~a;`,
+			want: "explicit int width",
+		},
+		{
+			name: "xorUnsized",
+			text: `uint a=1; uint n=1^a;`,
+			want: "explicit uint width",
+		},
+		{
+			name: "registerToUnsized",
+			text: `bit[2] b="01"; int n=int(b);`,
+			want: "explicit int width",
+		},
+		{
+			name: "unsizedToRegister",
+			text: `uint n=1; bit[2] b=bit[2](n);`,
+			want: "explicit uint width",
+		},
+		{
 			name: "nopIndex",
 			text: `qubit[2] q; nop q[2];`,
 			want: "index 2 out of range",
-		},
-		{
-			name: "unaryPlusBoolean",
-			text: `bool b = +true;`,
-			want: "unexpected type: bool",
-		},
-		{
-			name: "unaryPlusQubit",
-			text: `qubit q; int n = +q;`,
-			want: "unexpected type: executor.register",
 		},
 	}
 
@@ -4109,14 +4174,14 @@ func TestExecute_invalidCircuit(t *testing.T) {
 		want    string
 	}{
 		{
-			name: "emptyBroadcastCustomGate",
+			name: "registerBroadcastCustomGate",
 			circuit: &ir.Circuit{
 				Ops: []ir.Op{
 					&ir.Declaration{
 						Name: "q",
 						Type: ir.Type{
 							Kind: "qubit",
-							Size: &ir.Literal{Value: int64(0)},
+							Size: &ir.Literal{Value: int64(1)},
 						},
 					},
 					&ir.GateDefinition{
@@ -4134,14 +4199,14 @@ func TestExecute_invalidCircuit(t *testing.T) {
 			want: "expects 2 operands",
 		},
 		{
-			name: "emptyBroadcastU",
+			name: "registerBroadcastU",
 			circuit: &ir.Circuit{
 				Ops: []ir.Op{
 					&ir.Declaration{
 						Name: "q",
 						Type: ir.Type{
 							Kind: "qubit",
-							Size: &ir.Literal{Value: int64(0)},
+							Size: &ir.Literal{Value: int64(1)},
 						},
 					},
 					&ir.GateCall{
@@ -4155,14 +4220,14 @@ func TestExecute_invalidCircuit(t *testing.T) {
 			want: "expects 3 parameters",
 		},
 		{
-			name: "emptyBroadcastMissing",
+			name: "registerBroadcastMissing",
 			circuit: &ir.Circuit{
 				Ops: []ir.Op{
 					&ir.Declaration{
 						Name: "q",
 						Type: ir.Type{
 							Kind: "qubit",
-							Size: &ir.Literal{Value: int64(0)},
+							Size: &ir.Literal{Value: int64(1)},
 						},
 					},
 					&ir.GateCall{
@@ -4535,42 +4600,42 @@ func TestExecute_variables(t *testing.T) {
 		},
 		{
 			name: "intIntLeftShiftIndex",
-			text: `int a=4; int[4] b=1; int n=int((a<<b)[60]);`,
+			text: `int[64] a=4; int[4] b=1; int n=int((a<<b)[60]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "intIntRightShiftIndex",
-			text: `int a=4; int[4] b=1; int n=int((a>>b)[62]);`,
+			text: `int[64] a=4; int[4] b=1; int n=int((a>>b)[62]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "intUintLeftShiftIndex",
-			text: `int a=4; uint[4] b=1; int n=int((a<<b)[60]);`,
+			text: `int[64] a=4; uint[4] b=1; int n=int((a<<b)[60]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "intUintRightShiftIndex",
-			text: `int a=4; uint[4] b=1; int n=int((a>>b)[62]);`,
+			text: `int[64] a=4; uint[4] b=1; int n=int((a>>b)[62]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "uintIntLeftShiftIndex",
-			text: `uint a=4; int[4] b=1; int n=int((a<<b)[60]);`,
+			text: `uint[64] a=4; int[4] b=1; int n=int((a<<b)[60]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "uintIntRightShiftIndex",
-			text: `uint a=4; int[4] b=1; int n=int((a>>b)[62]);`,
+			text: `uint[64] a=4; int[4] b=1; int n=int((a>>b)[62]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "uintUintLeftShiftIndex",
-			text: `uint a=4; uint[4] b=1; int n=int((a<<b)[60]);`,
+			text: `uint[64] a=4; uint[4] b=1; int n=int((a<<b)[60]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "uintUintRightShiftIndex",
-			text: `uint a=4; uint[4] b=1; int n=int((a>>b)[62]);`,
+			text: `uint[64] a=4; uint[4] b=1; int n=int((a>>b)[62]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
@@ -6062,7 +6127,7 @@ func TestExecute_endPropagation(t *testing.T) {
 		},
 		{
 			name: "bitwise",
-			text: `1 & stop();`,
+			text: `1 & uint[8](stop());`,
 		},
 		{
 			name: "shift",
@@ -6138,8 +6203,8 @@ func TestExecute_endPropagation(t *testing.T) {
 			text: `bit[1] result; measure q -> result[stop()];`,
 		},
 		{
-			name: "array size",
-			text: `array[int[64], stop()] result;`,
+			name: "array initializer",
+			text: `array[int[64], 1] result = {stop()};`,
 		},
 	}
 
@@ -6808,7 +6873,7 @@ func TestExecute_scalarExpression(t *testing.T) {
 		},
 		{
 			name: "11 >> 1 << 1",
-			text: "int result = 11 >> 1 << 1;",
+			text: "int result = uint[8](11) >> 1 << 1;",
 			want: int64(10),
 		},
 		{
@@ -7294,7 +7359,7 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 		},
 		{
 			name: "cast integer and",
-			text: `int(10) & 12;`,
+			text: `int[64](10) & 12;`,
 			typ: ir.Type{
 				Kind: "int",
 			},
@@ -7302,7 +7367,7 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 		},
 		{
 			name: "cast integer or",
-			text: `10 | int(12);`,
+			text: `10 | int[64](12);`,
 			typ: ir.Type{
 				Kind: "int",
 			},
@@ -7310,7 +7375,7 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 		},
 		{
 			name: "cast integer xor",
-			text: `int(10) ^ int(12);`,
+			text: `int[64](10) ^ int[64](12);`,
 			typ: ir.Type{
 				Kind: "int",
 			},
@@ -7318,7 +7383,7 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 		},
 		{
 			name: "unsigned and",
-			text: `uint(10) & uint(12);`,
+			text: `uint[64](10) & uint[64](12);`,
 			typ: ir.Type{
 				Kind: "uint",
 			},
@@ -7326,7 +7391,7 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 		},
 		{
 			name: "unsigned or",
-			text: `uint(10) | uint(12);`,
+			text: `uint[64](10) | uint[64](12);`,
 			typ: ir.Type{
 				Kind: "uint",
 			},
@@ -7334,7 +7399,7 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 		},
 		{
 			name: "unsigned xor",
-			text: `uint(10) ^ uint(12);`,
+			text: `uint[64](10) ^ uint[64](12);`,
 			typ: ir.Type{
 				Kind: "uint",
 			},
@@ -7342,7 +7407,7 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 		},
 		{
 			name: "unsigned not",
-			text: `~uint(5);`,
+			text: `~uint[64](5);`,
 			typ: ir.Type{
 				Kind: "uint",
 			},
@@ -7350,7 +7415,7 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 		},
 		{
 			name: "cast integer shift",
-			text: `int(11) << 2;`,
+			text: `int[64](11) << 2;`,
 			typ: ir.Type{
 				Kind: "int",
 			},
@@ -7358,7 +7423,7 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 		},
 		{
 			name: "unsigned shift",
-			text: `uint(11) >> uint(1);`,
+			text: `uint[64](11) >> uint[64](1);`,
 			typ: ir.Type{
 				Kind: "uint",
 			},
@@ -7425,7 +7490,7 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 	}
 }
 
-func TestExecute_nopAndUnaryPlus(t *testing.T) {
+func TestExecute_nop(t *testing.T) {
 	cases := []struct {
 		name    string
 		prepare func(*ir.Circuit) (*ir.Circuit, error)
@@ -7443,11 +7508,11 @@ func TestExecute_nopAndUnaryPlus(t *testing.T) {
 	for _, c := range cases {
 		circuit, err := compiler.Compile(`
         include "stdgates.inc";
-        gate flip(a) q { nop; nop q, q; rx(+a) q; }
-        qubit[+2] q; qubit[0] empty;
+        gate flip(a) q { nop; nop q, q; rx(a) q; }
+        qubit[2] q;
         let a = q[0:1];
-        nop; nop a, q[0], empty; nop $7, $7;
-        x q[0]; ctrl @ flip(+pi) q[0], q[1];
+        nop; nop a, q[0]; nop $7, $7;
+        x q[0]; ctrl @ flip(pi) q[0], q[1];
         nop q, $7;
     `)
 		if err != nil {
@@ -7481,7 +7546,7 @@ func TestExecute_nopAndUnaryPlus(t *testing.T) {
 	}
 }
 
-func TestExecute_unaryPlusValues(t *testing.T) {
+func TestExecute_parenthesizedValues(t *testing.T) {
 	type want struct {
 		Variables map[string]any
 		Bits      []bool
@@ -7511,15 +7576,15 @@ func TestExecute_unaryPlusValues(t *testing.T) {
 
 	for _, c := range cases {
 		circuit, err := compiler.Compile(`
-        array[int, 1] counter;
+        array[int, 1] counter = {0};
         def next(mutable array[int, 1] a) -> int { a[0] += 1; return -3; }
-        int n = +next(counter);
+        int n = (next(counter));
         int calls = counter[0];
-        uint[8] u = +uint[8](5);
-        float f = +(-1.5);
+        uint[8] u = (uint[8](5));
+        float f = (-1.5);
         const angle[4] a = pi;
-        bit[4] b = bit[4](+a);
-        qubit[+uint[4](bit[4](+a))] q;
+        bit[4] b = bit[4](a);
+        qubit[uint[4](bit[4](a))] q;
     `)
 		if err != nil {
 			t.Errorf("%s: compile: %v", c.name, err)

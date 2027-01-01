@@ -97,8 +97,7 @@ func (e checker) checkTypeReferences(typ ir.Type) error {
 	return nil
 }
 
-// Check subscripts independently of write access, including those nested
-// inside casts and function arguments in skipped expressions.
+// Check references and bit widths even in skipped expressions.
 func (e checker) checkReferences(exprs ...ir.Expr) error {
 	var err error
 	eval.Walk(func(expr ir.Expr) bool {
@@ -108,7 +107,15 @@ func (e checker) checkReferences(exprs ...ir.Expr) error {
 
 		switch x := expr.(type) {
 		case *ir.CastExpr:
-			err = e.checkTypeReferences(x.Type)
+			if err = e.checkTypeReferences(x.Type); err == nil {
+				err = e.checkBitCast(x)
+			}
+		case *ir.UnaryExpr:
+			if x.Operator == "~" {
+				err = e.checkBitOperand(x.Value)
+			}
+		case *ir.BinaryExpr:
+			err = e.checkBitOperation(x.Operator, x.Left, x.Right)
 		case *ir.CallExpr:
 			err = e.checkArrayArgs(x)
 		case *ir.IndexExpr:
@@ -184,7 +191,22 @@ func (e checker) checkOp(op ir.Op) error {
 			return err
 		}
 
+		if op.Type.Kind == "array" && !constant.Lookup(e.lookupConstant).Expr(op.Type.Dimensions...) {
+			return fmt.Errorf("array size requires a constant expression")
+		}
+
 		if op.Constant && !op.Input && op.Type.Kind != "qubit" {
+			if op.Type.Kind == "int" || op.Type.Kind == "uint" {
+				src, err := e.expressionType(op.Value)
+				if err != nil {
+					return err
+				}
+
+				if src.Kind == "float" {
+					return fmt.Errorf("const float requires an explicit cast to %s", op.Type.Kind)
+				}
+			}
+
 			return e.Declare(op)
 		}
 
@@ -204,6 +226,10 @@ func (e checker) checkOp(op ir.Op) error {
 			default:
 				return fmt.Errorf("unsupported measurement assignment %s", op.Operator)
 			}
+		}
+
+		if err := e.checkBitOperation(op.Operator, op.Target, op.Value); err != nil {
+			return err
 		}
 
 		return e.checkExpressions(op.Target, op.Value)

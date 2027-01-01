@@ -124,7 +124,7 @@ func (f *Formatter) EnterEveryRule(ctx antlr.ParserRuleContext) {
 		*parser.DurationofExpressionContext, *parser.GateCallStatementContext,
 		*parser.GateStatementContext, *parser.DefStatementContext,
 		*parser.ExternStatementContext, *parser.GateModifierContext,
-		*parser.QuantumCallExpressionContext, *parser.DefcalStatementContext:
+		*parser.DefcalStatementContext:
 		for _, child := range ctx.GetChildren() {
 			if token, ok := child.(antlr.TerminalNode); ok && f.symbol(token.GetSymbol()) == "LPAREN" {
 				f.tight[token.GetSymbol().GetTokenIndex()] = true

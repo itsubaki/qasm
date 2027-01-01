@@ -270,13 +270,13 @@ func TestCompile(t *testing.T) {
 			text: `
 				OPENQASM 3.1;
 				qubit[4] q;
-				let a = q[0:2] ++ q[{3, 1}];
+				let a = q[0:1] ++ q[{3, 2}];
 				bit[2] m;
 				measure q[0:1] -> m;
 				array[int[32], 2, 2] data = {{1, 2}, {3, 4}};
-				int x = 0b10 + 0o2 + 0x2;
+				uint[8] x = 0b10 + 0o2 + 0x2;
 				x <<= 1;
-				switch (int(m)) {
+				switch (uint[2](m)) {
 					case 0, 1 { barrier a; }
 					default { reset q[0]; }
 				}
@@ -460,51 +460,10 @@ func TestCompile_unsupported(t *testing.T) {
 			},
 		},
 		{
-			name: "defcal declaration",
-			text: `qubit q; bit b = capture q;`,
+			name: "bitwiseNotAssignment",
+			text: "uint[8] n; n ~= 1;",
 			want: want{
-				Err:     compiler.ErrNotSupported,
-				Message: `defcal call "capture"`,
-			},
-		},
-		{
-			name: "defcal assignment",
-			text: `qubit q; bit b; b = capture(1) q;`,
-			want: want{
-				Err:     compiler.ErrNotSupported,
-				Message: `defcal call "capture"`,
-			},
-		},
-		{
-			name: "defcal compoundAssignment",
-			text: `qubit q; bit b; b ^= capture q;`,
-			want: want{
-				Err:     compiler.ErrNotSupported,
-				Message: `defcal call "capture"`,
-			},
-		},
-		{
-			name: "defcal arrowAssignment",
-			text: `qubit q; bit b; capture q -> b;`,
-			want: want{
-				Err:     compiler.ErrNotSupported,
-				Message: `defcal call "capture"`,
-			},
-		},
-		{
-			name: "defcal constant",
-			text: `qubit q; const bit b = capture q;`,
-			want: want{
-				Err:     compiler.ErrNotSupported,
-				Message: `defcal call "capture"`,
-			},
-		},
-		{
-			name: "defcal return",
-			text: `def f(qubit q) -> bit { return capture q; }`,
-			want: want{
-				Err:     compiler.ErrNotSupported,
-				Message: `defcal call "capture"`,
+				Err: compiler.ErrNotSupported,
 			},
 		},
 	}
@@ -556,16 +515,6 @@ func TestCompile_invalid(t *testing.T) {
 		{
 			name: "physicalQubitInGate",
 			text: `reset $0; gate g a { U(pi, 0, pi) $0; } g $1;`,
-			want: "physical qubit",
-		},
-		{
-			name: "physicalQubitInSubroutine",
-			text: `def f() -> float { U(pi, 0, pi) $0; return 0; } gate g a { U(f(), 0, 0) a; }`,
-			want: "physical qubit",
-		},
-		{
-			name: "physicalQubitInExpression",
-			text: `def f(qubit a) { reset a; } def g() { f($0); }`,
 			want: "physical qubit",
 		},
 		{

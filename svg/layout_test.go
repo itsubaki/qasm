@@ -642,12 +642,12 @@ func TestNewLayout_invalid(t *testing.T) {
 		{
 			name: "negativeSize",
 			text: `qubit[-1] q;`,
-			want: "register size",
+			want: "invalid size",
 		},
 		{
 			name: "fractionalSize",
 			text: `qubit[1.5] q;`,
-			want: "static integer",
+			want: "expected an integer",
 		},
 		{
 			name: "dynamicSize",
@@ -1001,7 +1001,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 	}{
 		{
 			name: "scalarBitAngleEncoding",
-			decl: `const bit a = true; const angle[1] b = angle[1](a); const int n = float(b);`,
+			decl: `const bit a = true; const angle[1] b = angle[1](a); const int n = int(float(b));`,
 			want: want{
 				Qubits: 3,
 				Wires:  7,
@@ -1041,7 +1041,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleFromBitstring",
-			decl: `const angle[4] a = angle[4]("10_00"); const int n = float(a);`,
+			decl: `const angle[4] a = angle[4]("10_00"); const int n = int(float(a));`,
 			want: want{
 				Qubits: 3,
 				Wires:  6,
@@ -1057,7 +1057,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "intFromBits",
-			decl: `const int n = int(bit[3](3));`,
+			decl: `const int n = uint[3](bit[3](3));`,
 			want: want{
 				Qubits: 3,
 				Wires:  6,
@@ -1073,7 +1073,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "negativeExponent",
-			decl: `const int n = 2 ** (-1) * 4;`,
+			decl: `const int n = int(2 ** (-1) * 4);`,
 			want: want{
 				Qubits: 2,
 				Wires:  4,
@@ -1113,7 +1113,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "integerFromFloat",
-			decl: "const int n = 2.9;",
+			decl: "const int n = int(2.9);",
 			want: want{
 				Qubits: 2,
 				Wires:  4,
@@ -1121,7 +1121,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "floatPrecision",
-			decl: "const float[32] x = 16777217; const int n = x - 16777216 + 1;",
+			decl: "const float[32] x = 16777217; const int n = int(x - 16777216 + 1);",
 			want: want{
 				Qubits: 1,
 				Wires:  2,
@@ -1129,7 +1129,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleAdditionWraps",
-			decl: "const angle[2] a = pi; const int x = float(a + a); const int n = x + 1;",
+			decl: "const angle[2] a = pi; const int x = int(float(a + a)); const int n = x + 1;",
 			want: want{
 				Qubits: 1,
 				Wires:  2,
@@ -1137,7 +1137,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleMultiplicationWraps",
-			decl: "const angle[2] a = pi; const int x = float(a * 2); const int n = x + 1;",
+			decl: "const angle[2] a = pi; const int x = int(float(a * 2)); const int n = x + 1;",
 			want: want{
 				Qubits: 1,
 				Wires:  2,
@@ -1145,7 +1145,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleNegationWraps",
-			decl: "const angle[2] a = pi; const int x = float(-a); const int n = x + 1;",
+			decl: "const angle[2] a = pi; const int x = int(float(-a)); const int n = x + 1;",
 			want: want{
 				Qubits: 4,
 				Wires:  8,
@@ -1153,7 +1153,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleSubtractionWraps",
-			decl: "const angle[2] a = pi; const int x = float(angle[2](0) - a); const int n = x + 1;",
+			decl: "const angle[2] a = pi; const int x = int(float(angle[2](0) - a)); const int n = x + 1;",
 			want: want{
 				Qubits: 4,
 				Wires:  8,
@@ -1161,7 +1161,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "anglePrecision",
-			decl: "const angle[2] x = 0.9; const int n = float(x * 2);",
+			decl: "const angle[2] x = 0.9; const int n = int(float(x * 2));",
 			want: want{
 				Qubits: 3,
 				Wires:  6,
@@ -1257,7 +1257,7 @@ func TestNewLayout_scopeAndEnd(t *testing.T) {
 	}
 }
 
-func TestNewLayout_nopAndUnaryPlus(t *testing.T) {
+func TestNewLayout_nop(t *testing.T) {
 	type want struct {
 		Wires int
 		Ops   int
@@ -1282,9 +1282,9 @@ func TestNewLayout_nopAndUnaryPlus(t *testing.T) {
 
 	for _, c := range cases {
 		circuit, err := compiler.Compile(`
-        qubit[+2] q;
+        qubit[2] q;
         nop; nop q, q[0], $8, $8;
-        U(+pi, 0, 0) q[+1];
+        U(pi, 0, 0) q[1];
     `)
 		if err != nil {
 			t.Errorf("%s: compile: %v", c.name, err)

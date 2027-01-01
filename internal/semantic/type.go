@@ -1,6 +1,8 @@
 package semantic
 
 import (
+	"fmt"
+
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
 )
@@ -159,4 +161,60 @@ func (e checker) binaryType(op string, lhs, rhs ir.Expr) (inferredType, error) {
 
 	result, err := value.BinaryType(op, value.Operand{Type: left.operandType()}, b)
 	return computed(result), err
+}
+
+// Integer literals can take their width from the context. An integer
+// declared without a width remains distinct from every sized integer.
+func (e checker) checkBitOperand(expr ir.Expr) error {
+	if _, literal := expr.(*ir.Literal); literal {
+		return nil
+	}
+
+	src, err := e.expressionType(expr)
+	if err != nil {
+		return err
+	}
+
+	if src.CanBeInteger() && src.Width == value.Unsized && !src.DynamicWidth {
+		return fmt.Errorf("bit operation requires an explicit %s width", src.Kind)
+	}
+
+	return nil
+}
+
+func (e checker) checkBitOperation(op string, left, right ir.Expr) error {
+	switch op {
+	case "<<", ">>", "<<=", ">>=":
+		return e.checkBitOperand(left)
+	case "&", "|", "^", "&=", "|=", "^=":
+		if err := e.checkBitOperand(left); err != nil {
+			return err
+		}
+
+		return e.checkBitOperand(right)
+	}
+
+	return nil
+}
+
+func (e checker) checkBitCast(cast *ir.CastExpr) error {
+	dst := e.declared(cast.Type)
+	if dst.BitVector() {
+		return e.checkBitOperand(cast.Value)
+	}
+
+	if !dst.CanBeInteger() || cast.Type.Size != nil {
+		return nil
+	}
+
+	src, err := e.expressionType(cast.Value)
+	if err != nil {
+		return err
+	}
+
+	if src.operandType().BitVector() {
+		return fmt.Errorf("bit register cast requires an explicit %s width", dst.Kind)
+	}
+
+	return nil
 }

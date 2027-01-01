@@ -135,10 +135,6 @@ func (c *compiler) returnStatement(ctx *parser.ReturnStatementContext) (ir.Op, e
 		return nil, fmt.Errorf("return outside a function")
 	}
 
-	if ctx.QuantumCallExpression() != nil {
-		return nil, quantumCallError(ctx.QuantumCallExpression())
-	}
-
 	if ctx.MeasureExpression() != nil {
 		value, err := c.expr(ctx.MeasureExpression())
 		if err != nil {

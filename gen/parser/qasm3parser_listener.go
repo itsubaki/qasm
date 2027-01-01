@@ -184,9 +184,6 @@ type qasm3ParserListener interface {
 	// EnterMeasureExpression is called when entering the measureExpression production.
 	EnterMeasureExpression(c *MeasureExpressionContext)
 
-	// EnterQuantumCallExpression is called when entering the quantumCallExpression production.
-	EnterQuantumCallExpression(c *QuantumCallExpressionContext)
-
 	// EnterRangeExpression is called when entering the rangeExpression production.
 	EnterRangeExpression(c *RangeExpressionContext)
 
@@ -438,9 +435,6 @@ type qasm3ParserListener interface {
 
 	// ExitMeasureExpression is called when exiting the measureExpression production.
 	ExitMeasureExpression(c *MeasureExpressionContext)
-
-	// ExitQuantumCallExpression is called when exiting the quantumCallExpression production.
-	ExitQuantumCallExpression(c *QuantumCallExpressionContext)
 
 	// ExitRangeExpression is called when exiting the rangeExpression production.
 	ExitRangeExpression(c *RangeExpressionContext)

@@ -67,7 +67,7 @@ continueStatement: CONTINUE SEMICOLON;
 endStatement: END SEMICOLON;
 forStatement: FOR scalarType Identifier IN (setExpression | LBRACKET rangeExpression RBRACKET | expression) body=statementOrScope;
 ifStatement: IF LPAREN expression RPAREN if_body=statementOrScope (ELSE else_body=statementOrScope)?;
-returnStatement: RETURN (expression | measureExpression | quantumCallExpression)? SEMICOLON;
+returnStatement: RETURN (expression | measureExpression)? SEMICOLON;
 whileStatement: WHILE LPAREN expression RPAREN body=statementOrScope;
 switchStatement: SWITCH LPAREN expression RPAREN LBRACE switchCaseItem* RBRACE;
 switchCaseItem:
@@ -94,7 +94,7 @@ gateCallStatement:
 ;
 // measureArrowAssignmentStatement also permits the case of not assigning the
 // result to any classical value too.
-measureArrowAssignmentStatement: (measureExpression | quantumCallExpression) (ARROW indexedIdentifier)? SEMICOLON;
+measureArrowAssignmentStatement: measureExpression (ARROW indexedIdentifier)? SEMICOLON;
 resetStatement: RESET gateOperand SEMICOLON;
 
 // Primitive declaration statements.
@@ -111,7 +111,7 @@ externStatement: EXTERN Identifier LPAREN externArgumentList? RPAREN returnSigna
 gateStatement: GATE Identifier (LPAREN params=identifierList? RPAREN)? qubits=identifierList scope;
 
 // Non-declaration assignments and calculations.
-assignmentStatement: indexedIdentifier op=(EQUALS | CompoundAssignmentOperator) (expression | measureExpression | quantumCallExpression) SEMICOLON;
+assignmentStatement: indexedIdentifier op=(EQUALS | CompoundAssignmentOperator) (expression | measureExpression) SEMICOLON;
 expressionStatement: expression SEMICOLON;
 
 // Statements where the bulk is in the calibration language.
@@ -130,7 +130,7 @@ expression:
     LPAREN expression RPAREN                                  # parenthesisExpression
     | expression indexOperator                                # indexExpression
     | <assoc=right> expression op=DOUBLE_ASTERISK expression  # powerExpression
-    | op=(TILDE | EXCLAMATION_POINT | MINUS | PLUS) expression # unaryExpression
+    | op=(TILDE | EXCLAMATION_POINT | MINUS) expression # unaryExpression
     | expression op=(ASTERISK | SLASH | PERCENT) expression   # multiplicativeExpression
     | expression op=(PLUS | MINUS) expression                 # additiveExpression
     | expression op=BitshiftOperator expression               # bitshiftExpression
@@ -162,9 +162,8 @@ expression:
 // Special-case expressions that are only valid in certain contexts.  These are
 // not in the expression tree, but can contain elements that are within it.
 aliasExpression: expression (DOUBLE_PLUS expression)*;
-declarationExpression: arrayLiteral | expression | measureExpression | quantumCallExpression;
+declarationExpression: arrayLiteral | expression | measureExpression;
 measureExpression: MEASURE gateOperand;
-quantumCallExpression: Identifier (LPAREN expressionList? RPAREN)? gateOperandList;
 rangeExpression: expression? COLON expression? (COLON expression)?;
 setExpression: LBRACE expression (COMMA expression)* COMMA? RBRACE;
 arrayLiteral: LBRACE ((expression | arrayLiteral) (COMMA (expression | arrayLiteral))* COMMA?)? RBRACE;

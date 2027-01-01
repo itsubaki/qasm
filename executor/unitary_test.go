@@ -377,13 +377,6 @@ func TestExecute_gates(t *testing.T) {
 			},
 		},
 		{
-			name: "empty register",
-			text: `qubit[0] q; x q; bit[0] m = measure q; reset q;`,
-			want: []complex128{
-				1,
-			},
-		},
-		{
 			name: "controlled identity",
 			text: `gate g a, b {} qubit[3] q; x q[0]; ctrl @ g q[0], q[1], q[2];`,
 			want: []complex128{

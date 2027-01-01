@@ -166,10 +166,6 @@ func singleOp(op ir.Op, err error) ([]ir.Op, error) {
 }
 
 func (c *compiler) measurement(ctx *parser.MeasureArrowAssignmentStatementContext) (ir.Op, error) {
-	if ctx.QuantumCallExpression() != nil {
-		return nil, quantumCallError(ctx.QuantumCallExpression())
-	}
-
 	value, err := c.expr(ctx.MeasureExpression())
 	if err != nil {
 		return nil, err
@@ -208,16 +204,16 @@ func (c *compiler) target(ctx parser.IIndexedIdentifierContext) (ir.Expr, error)
 }
 
 func (c *compiler) assignment(ctx *parser.AssignmentStatementContext) (ir.Op, error) {
+	if ctx.GetOp().GetText() == "~=" {
+		return nil, fmt.Errorf("assignment ~=: %w", ErrNotSupported)
+	}
+
 	target, err := c.target(ctx.IndexedIdentifier())
 	if err != nil {
 		return nil, err
 	}
 
 	value, err := func(ctx *parser.AssignmentStatementContext) (ir.Expr, error) {
-		if ctx.QuantumCallExpression() != nil {
-			return nil, quantumCallError(ctx.QuantumCallExpression())
-		}
-
 		if ctx.MeasureExpression() != nil {
 			return c.expr(ctx.MeasureExpression())
 		}

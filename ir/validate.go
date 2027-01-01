@@ -275,8 +275,8 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowCo
 			return fmt.Errorf("identifier has no name")
 		}
 	case *HardwareQubit:
-		if flow.inGate || flow.inFunction {
-			return fmt.Errorf("physical qubit cannot be referenced inside a gate or subroutine definition")
+		if flow.inGate {
+			return fmt.Errorf("physical qubit cannot be referenced inside a gate definition")
 		}
 		if node.Index < 0 {
 			return fmt.Errorf("negative hardware qubit")

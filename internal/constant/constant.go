@@ -26,8 +26,7 @@ func Numbers() map[string]float64 {
 // is bound. Only unbound call names can refer to mathematical builtins.
 type Lookup func(name string) (constant, defined bool)
 
-// CheckWidth checks classical widths and array ranks, including in signatures.
-// Array lengths and qubit parameter sizes may depend on earlier arguments.
+// CheckWidth checks scalar and quantum widths and array ranks, including in signatures.
 // Pass nil for size if the caller resolves the type immediately afterwards.
 func (lookup Lookup) CheckWidth(t ir.Type, size func(ir.Expr) (int, error)) error {
 	if err := lookup.CheckCasts(size, t.Dimensions...); err != nil {
@@ -38,7 +37,7 @@ func (lookup Lookup) CheckWidth(t ir.Type, size func(ir.Expr) (int, error)) erro
 		return err
 	}
 
-	if t.Kind != "qubit" && t.Size != nil {
+	if t.Size != nil {
 		if !lookup.Expr(t.Size) {
 			return fmt.Errorf("%s size requires a constant expression", t.Kind)
 		}
@@ -50,6 +49,10 @@ func (lookup Lookup) CheckWidth(t ir.Type, size func(ir.Expr) (int, error)) erro
 			}
 
 			switch t.Kind {
+			case "qubit":
+				if width == 0 {
+					return fmt.Errorf("invalid qubit register size %d", width)
+				}
 			case "float", "int", "uint", "angle":
 				if _, err := value.Cast(nil, t.Kind, width); err != nil {
 					return err
