@@ -181,6 +181,46 @@ func TestNewLayout_broadcast(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "switchArraySize",
+			decl: `qubit[3] q; array[int,2] a;`,
+			call: `switch(2){case sizeof(a){x q[1];}}`,
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
+			name: "switchPopcount",
+			decl: `qubit[3] q; const bit[3] b="110";`,
+			call: `switch(2){case popcount(b){x q[2];}}`,
+			qubits: [][]ir.Qubit{
+				{2},
+			},
+		},
+		{
+			name: "switchRotation",
+			decl: `qubit[3] q; const uint[3] b=1;`,
+			call: `switch(2){case rotl(b,1){x q[0];}}`,
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "switchCast",
+			decl: `qubit[3] q; const int[3] a=1;`,
+			call: `switch(1){case int[3](bit[3](a)){x q[2];}}`,
+			qubits: [][]ir.Qubit{
+				{2},
+			},
+		},
+		{
+			name: "capturedSizeofWidth",
+			decl: `qubit[3] q; array[int,3] a; const uint n=sizeof(a); uint[n] b=1;`,
+			call: `if(true){const int n=2; bit[3] c=bit[3](b); x q[popcount(c)];}`,
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
 			name: "sizeofSlice",
 			decl: `qubit[3] q; array[int,2,4] a; const uint n=sizeof(a[0,1:2]);`,
 			call: `x q[n];`,

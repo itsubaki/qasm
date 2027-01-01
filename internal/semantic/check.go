@@ -23,21 +23,27 @@ type Symbol struct {
 // Scope supplies lexical bindings and evaluation of constant expressions.
 // Child must isolate new bindings from the caller.
 type Scope interface {
-	Child() Scope
+	Child(Sizes) Scope
 	Lookup(string) (Symbol, bool)
 	Bind(string, Symbol)
 	Declare(*ir.Declaration) error
 	Eval(ir.Expr) (any, error)
 }
 
+// Sizes holds sizeof results for one lexical scope during static validation.
+// Evaluators use these values without allocating the underlying arrays.
+type Sizes map[*ir.CallExpr]uint
+
 type checker struct {
 	Scope
+	sizes          Sizes
 	returnType     *ir.Type
 	shapeConstants map[string]bool
 }
 
 func (e checker) enclosed() checker {
-	e.Scope = e.Child()
+	e.sizes = make(Sizes)
+	e.Scope = e.Child(e.sizes)
 	e.shapeConstants = maps.Clone(e.shapeConstants)
 	return e
 }
@@ -56,8 +62,10 @@ func (e checker) constantExpr(expr ir.Expr) bool {
 }
 
 func Check(scope Scope, ops []ir.Op) error {
+	sizes := make(Sizes)
 	return checker{
-		Scope:          scope.Child(),
+		Scope:          scope.Child(sizes),
+		sizes:          sizes,
 		shapeConstants: make(map[string]bool),
 	}.checkBlock(ops)
 }
@@ -73,7 +81,11 @@ func (e checker) needsShape(expr ir.Expr) bool {
 	eval.Walk(func(v ir.Expr) bool {
 		switch x := v.(type) {
 		case *ir.CallExpr:
-			found = found || x.Name == "sizeof"
+			if x.Name == "sizeof" {
+				_, known := e.sizes[x]
+				found = found || !known
+				return false
+			}
 		case *ir.Identifier:
 			found = found || e.shapeConstants[x.Name]
 		case *ir.CastExpr:
@@ -93,10 +105,25 @@ func (e checker) Bind(name string, sym Symbol) {
 
 // Capture widths in the declaring scope before nested names can shadow them.
 func (e checker) capture(t ir.Type) ir.Type {
-	if t.Size != nil && e.constantExpr(t.Size) {
-		if n, err := e.size(t.Size); err == nil && n != value.Unsized {
-			t.Size = &ir.Literal{Value: int64(n)}
+	freeze := func(x ir.Expr) ir.Expr {
+		if x == nil {
+			return nil
 		}
+
+		// Widths have already been validated. Keep unresolved extents
+		// anonymous so they cannot bind to a shadowing declaration.
+		n, err := e.size(x)
+		if err != nil {
+			return x
+		}
+
+		return &ir.Literal{Value: int64(n)}
+	}
+
+	t.Size = freeze(t.Size)
+	t.Dimensions = slices.Clone(t.Dimensions)
+	for i, dim := range t.Dimensions {
+		t.Dimensions[i] = freeze(dim)
 	}
 
 	if t.Element != nil {
@@ -151,40 +178,40 @@ func (e checker) checkTypeReferences(typ ir.Type) error {
 
 // Check references and bit widths even in skipped expressions.
 func (e checker) checkExpressions(exprs ...ir.Expr) error {
-	var err error
-	eval.Walk(func(expr ir.Expr) bool {
-		if err != nil {
-			return false
+	return eval.Postorder(e.checkExpression, exprs...)
+}
+
+func (e checker) checkExpression(expr ir.Expr) error {
+	switch x := expr.(type) {
+	case *ir.CastExpr:
+		if err := e.checkWidth(x.Type); err != nil {
+			return err
 		}
 
-		switch x := expr.(type) {
-		case *ir.CastExpr:
-			if err = e.checkWidth(x.Type); err == nil {
-				err = e.checkCast(x)
-			}
-		case *ir.UnaryExpr:
-			if x.Operator == "~" {
-				err = e.checkBitOperand(x.Value)
-			}
-		case *ir.BinaryExpr:
-			err = e.checkBitOperation(x.Operator, x.Left, x.Right)
-		case *ir.CallExpr:
-			switch {
-			case x.Name == "sizeof":
-				err = e.checkSizeof(x)
-			case value.IsBitBuiltin(x.Name):
-				_, err = e.expressionType(x)
-			default:
-				err = e.checkArguments(x)
-			}
-		case *ir.IndexExpr:
-			_, err = e.indexedType(x)
+		return e.checkCast(x)
+	case *ir.UnaryExpr:
+		if x.Operator == "~" {
+			return e.checkBitOperand(x.Value)
+		}
+	case *ir.BinaryExpr:
+		return e.checkBitOperation(x.Operator, x.Left, x.Right)
+	case *ir.CallExpr:
+		if x.Name == "sizeof" {
+			return e.checkSizeof(x)
 		}
 
-		return err == nil
-	}, exprs...)
+		if value.IsBitBuiltin(x.Name) {
+			_, err := e.expressionType(x)
+			return err
+		}
 
-	return err
+		return e.checkArguments(x)
+	case *ir.IndexExpr:
+		_, err := e.indexedType(x)
+		return err
+	}
+
+	return nil
 }
 
 func (e checker) checkSizeof(call *ir.CallExpr) error {
@@ -198,44 +225,45 @@ func (e checker) checkSizeof(call *ir.CallExpr) error {
 	}
 
 	rank := t.rank
-	switch {
-	case t.BitVector(), t.Kind == "qubit":
+	if t.BitVector() || t.Kind == "qubit" && (t.Width != value.Unsized || t.DynamicWidth) {
 		rank = 1
-	case t.Kind == "array", t.Kind == "":
-	default:
+	} else if t.Kind != "array" && t.Kind != "" {
 		return fmt.Errorf("sizeof requires an array")
 	}
 
-	if len(call.Args) == 1 {
-		return nil
-	}
+	var axis int64
+	if len(call.Args) == 2 {
+		x := call.Args[1]
+		if !e.constantExpr(x) || e.needsShape(x) {
+			dim, err := e.expressionType(x)
+			if err != nil {
+				return err
+			}
 
-	axis := call.Args[1]
-	if !e.constantExpr(axis) || e.needsShape(axis) {
-		dim, err := e.expressionType(axis)
+			if dim.Kind != "" && !dim.CanBeInteger() {
+				return fmt.Errorf("sizeof dimension requires an integer")
+			}
+
+			return nil
+		}
+
+		v, err := e.Eval(x)
 		if err != nil {
 			return err
 		}
 
-		if dim.Kind != "" && !dim.CanBeInteger() {
-			return fmt.Errorf("sizeof dimension requires an integer")
+		axis, err = value.Integer(v)
+		if err != nil {
+			return fmt.Errorf("sizeof dimension: %w", err)
 		}
-
-		return nil
 	}
 
-	v, err := e.Eval(axis)
-	if err != nil {
-		return err
+	if axis < 0 || rank > 0 && axis >= int64(rank) {
+		return fmt.Errorf("sizeof dimension %d out of range for rank %d", axis, rank)
 	}
 
-	i, err := value.Integer(v)
-	if err != nil {
-		return fmt.Errorf("sizeof dimension: %w", err)
-	}
-
-	if i < 0 || rank > 0 && i >= int64(rank) {
-		return fmt.Errorf("sizeof dimension %d out of range for rank %d", i, rank)
+	if n := t.extent(int(axis)); n >= 0 && e.constantExpr(call) {
+		e.sizes[call] = uint(n)
 	}
 
 	return nil
@@ -338,8 +366,10 @@ func (e checker) checkOp(op ir.Op) error {
 				return nil
 			}
 
+			decl := *op
+			decl.Type = e.capture(op.Type)
 			delete(e.shapeConstants, op.Name)
-			return e.Declare(op)
+			return e.Declare(&decl)
 		}
 
 		typ := op.Type
@@ -350,7 +380,17 @@ func (e checker) checkOp(op ir.Op) error {
 			return err
 		}
 
-		e.Bind(op.Name, Symbol{Type: ir.Type{Kind: "qubit"}})
+		src, err := e.expressionType(op.Value)
+		if err != nil {
+			return err
+		}
+
+		typ := ir.Type{Kind: "qubit"}
+		if src.Width != value.Unsized || src.DynamicWidth {
+			typ.Size = &ir.Literal{Value: int64(src.Width)}
+		}
+
+		e.Bind(op.Name, Symbol{Type: typ})
 	case *ir.Assignment:
 		if _, measuring := op.Value.(*ir.MeasureExpr); measuring {
 			switch op.Operator {
@@ -475,7 +515,7 @@ func (e checker) checkOp(op ir.Op) error {
 		}
 
 		for _, name := range op.Qubits {
-			child.Bind(name, Symbol{})
+			child.Bind(name, Symbol{Type: ir.Type{Kind: "qubit"}})
 		}
 
 		return child.checkBlock(op.Body)
@@ -593,8 +633,12 @@ func (e checker) switchCases(op *ir.Switch) (map[any][]ir.Op, error) {
 		}
 
 		for _, expr := range item.Values {
-			if err := e.checkExpressions(expr); err != nil {
-				return nil, err
+			// Runtime dispatch evaluates labels with the actual bindings.
+			// Their types were checked in the lexical declaration scope.
+			if e.sizes != nil {
+				if err := e.checkExpressions(expr); err != nil {
+					return nil, err
+				}
 			}
 
 			if !e.constantExpr(expr) {

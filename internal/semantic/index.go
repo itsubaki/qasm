@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/itsubaki/qasm/internal/exprtext"
+	"github.com/itsubaki/qasm/internal/index"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
 )
@@ -34,7 +35,7 @@ func (e checker) indexedType(expr *ir.IndexExpr) (inferredType, error) {
 				return inferredType{}, nil
 			}
 
-			typ.rank, err = remainingRank(typ.rank, sub.Indices)
+			typ, err = e.selectArray(typ, sub.Indices)
 			if err != nil {
 				return inferredType{}, err
 			}
@@ -46,7 +47,7 @@ func (e checker) indexedType(expr *ir.IndexExpr) (inferredType, error) {
 			continue
 		}
 
-		typ, err = typ.selectBits(sub, i > 0)
+		typ, err = e.selectBits(typ, sub, i > 0)
 		if err != nil {
 			return inferredType{}, err
 		}
@@ -55,23 +56,57 @@ func (e checker) indexedType(expr *ir.IndexExpr) (inferredType, error) {
 	return typ, nil
 }
 
-func remainingRank(rank int, indices []ir.Expr) (int, error) {
-	if len(indices) > rank {
-		return 0, fmt.Errorf("too many array indices: got=%d, rank=%d", len(indices), rank)
+func (e checker) selectArray(t inferredType, indices []ir.Expr) (inferredType, error) {
+	if len(indices) > t.rank {
+		return inferredType{}, fmt.Errorf("too many array indices: got=%d, rank=%d", len(indices), t.rank)
 	}
 
-	for _, idx := range indices {
+	var shape []int
+	for axis, idx := range indices {
 		switch idx.(type) {
 		case *ir.SetExpr:
-			return 0, fmt.Errorf("arrays do not support set indexing")
+			return inferredType{}, fmt.Errorf("arrays do not support set indexing")
 		case *ir.RangeExpr:
-			continue
+			shape = append(shape, e.selectionWidth(idx, t.extent(axis)))
 		default:
-			rank--
+			t.rank--
 		}
 	}
 
-	return rank, nil
+	if len(t.shape) > len(indices) {
+		shape = append(shape, t.shape[len(indices):]...)
+	}
+
+	t.shape = shape
+	return t, nil
+}
+
+// Use the same inclusive range arithmetic as execution. Leave bounds
+// diagnostics to evaluation when a range is invalid or not yet known.
+func (e checker) selectionWidth(expr ir.Expr, width int) int {
+	switch x := expr.(type) {
+	case *ir.SetExpr:
+		return len(x.Values)
+	case *ir.RangeExpr:
+		span, err := index.Range(x, width, func(bound ir.Expr) (int64, bool, error) {
+			if !e.constantExpr(bound) || e.needsShape(bound) {
+				return 0, false, nil
+			}
+
+			v, err := e.Eval(bound)
+			if err != nil {
+				return 0, false, err
+			}
+
+			n, err := value.Integer(v)
+			return n, true, err
+		})
+		if err == nil {
+			return span.Count
+		}
+	}
+
+	return value.Unsized
 }
 
 func scalarBit() value.Type {
@@ -81,15 +116,15 @@ func scalarBit() value.Type {
 	}
 }
 
-func bitVector() value.Type {
+func vector(kind string, width int) value.Type {
 	return value.Type{
-		Kind:         "bit",
-		Width:        value.Unsized,
-		DynamicWidth: true,
+		Kind:         kind,
+		Width:        width,
+		DynamicWidth: width == value.Unsized,
 	}
 }
 
-func (t inferredType) selectBits(sub *ir.IndexExpr, hasNext bool) (inferredType, error) {
+func (e checker) selectBits(t inferredType, sub *ir.IndexExpr, hasNext bool) (inferredType, error) {
 	if t.ScalarBit() {
 		return inferredType{}, fmt.Errorf("cannot index scalar bit")
 	}
@@ -98,6 +133,7 @@ func (t inferredType) selectBits(sub *ir.IndexExpr, hasNext bool) (inferredType,
 		return inferredType{}, fmt.Errorf("expected one register index, got %d", len(sub.Indices))
 	}
 
+	var word bool
 	switch t.Kind {
 	case "float", "bool", "complex", "duration", "stretch":
 		return inferredType{}, fmt.Errorf("cannot index %s", exprtext.Text(sub.Value))
@@ -108,19 +144,33 @@ func (t inferredType) selectBits(sub *ir.IndexExpr, hasNext bool) (inferredType,
 
 		// A word selection creates a temporary register for further
 		// brackets, even when the first index selects a single bit.
-		t = computed(bitVector())
-		if hasNext {
-			return t, nil
-		}
+		word = true
+		t = computed(vector("bit", t.Width))
 	}
 
-	switch sub.Indices[0].(type) {
+	idx := sub.Indices[0]
+	switch idx.(type) {
 	case *ir.RangeExpr, *ir.SetExpr:
-		if t.BitVector() {
-			t.Type = bitVector()
+		if t.BitVector() || t.Kind == "qubit" {
+			width := e.selectionWidth(idx, t.Width)
+			if width == 0 {
+				return inferredType{}, fmt.Errorf("cannot index register with an empty index set")
+			}
+
+			t.Type = vector(t.Kind, width)
 		}
 	default:
-		t.Type = scalarBit()
+		switch {
+		case t.Kind == "qubit":
+			t.Type = value.Type{
+				Kind:  "qubit",
+				Width: value.Unsized,
+			}
+		case hasNext && word:
+			t.Type = vector("bit", 1)
+		default:
+			t.Type = scalarBit()
+		}
 	}
 
 	return t, nil

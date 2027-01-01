@@ -181,6 +181,10 @@ func (e *executor) runFunction(fn *ir.FunctionDefinition) (any, error) {
 
 func (e *executor) callBuiltin(expr *ir.CallExpr) (any, error) {
 	if expr.Name == "sizeof" {
+		if n, ok := e.sizes[expr]; ok {
+			return n, nil
+		}
+
 		return eval.Sizeof(expr.Args, e.shape, e.operand)
 	}
 

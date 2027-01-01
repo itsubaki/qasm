@@ -136,6 +136,33 @@ func TestExecute(t *testing.T) {
 		want want
 	}{
 		{
+			name: "capturedSizeofWidth",
+			text: `
+				array[int,3] a;
+				const uint n = sizeof(a);
+				uint[n] b = 5;
+				bit[3] result;
+				if (true) {
+					const int n = 2;
+					result = bit[3](b);
+				}
+			`,
+			want: want{
+				Clbits: map[string][]bool{
+					"result": {true, false, true},
+				},
+			},
+		},
+		{
+			name: "dynamicSliceWidth",
+			text: `bit[4] a="1100"; int endIndex=1; uint[2] n=uint[2](a[0:endIndex]);`,
+			want: want{
+				Variables: map[string]any{
+					"n": uint(3),
+				},
+			},
+		},
+		{
 			name: "sevenDimensions",
 			text: `array[int,1,1,1,1,1,1,2] a; uint n=sizeof(a,6);`,
 			want: want{
@@ -2714,6 +2741,56 @@ func TestExecute_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "rankFromSizeof",
+			text: `array[int,8] a; const uint n=sizeof(a); def f(readonly array[int,#dim=n] b){}`,
+			want: "array rank exceeds 7",
+		},
+		{
+			name: "duplicateSizeofLabel",
+			text: `array[int,2] a; if(false){switch(1){case sizeof(a),2{}}}`,
+			want: "duplicate switch case",
+		},
+		{
+			name: "parameterSizeofLabel",
+			text: `def f(readonly array[int,2,3] a){switch(1){case sizeof(a[0]),3{}}}`,
+			want: "duplicate switch case",
+		},
+		{
+			name: "skippedSizeofWidth",
+			text: `array[int,3] a; const uint n=sizeof(a); int[n] b; if(false){bit[2](b);}`,
+			want: "integer to bit width mismatch",
+		},
+		{
+			name: "skippedSliceWidth",
+			text: `bit[4] a; if(false){uint[2] n=uint[2](a[0:2]);}`,
+			want: "bit to integer width mismatch",
+		},
+		{
+			name: "skippedNestedSliceWidth",
+			text: `uint[6] a; if(false){uint[2](a[1:5][-1:-2:0]);}`,
+			want: "bit to integer width mismatch",
+		},
+		{
+			name: "sizeofInSliceBound",
+			text: `bit[4] a; if(false){uint[2] b=uint[2](a[0:sizeof(a)-2]);}`,
+			want: "bit to integer width mismatch",
+		},
+		{
+			name: "skippedSetWidth",
+			text: `bit[4] a; if(false){uint[2](a[{0,1,2}]);}`,
+			want: "bit to integer width mismatch",
+		},
+		{
+			name: "skippedScalarQubitSizeof",
+			text: `qubit q; if(false){sizeof(q);}`,
+			want: "sizeof requires an array",
+		},
+		{
+			name: "skippedScalarAliasSizeof",
+			text: `qubit[2] q; let a=q[0]; if(false){sizeof(a);}`,
+			want: "sizeof requires an array",
+		},
 		{
 			name: "eightDimensions",
 			text: `array[int,1,1,1,1,1,1,1,1] a;`,

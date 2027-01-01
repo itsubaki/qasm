@@ -53,6 +53,7 @@ type variable struct {
 }
 
 type resolver struct {
+	sizes     semantic.Sizes
 	out       Result
 	registers map[string]register
 	values    bindings

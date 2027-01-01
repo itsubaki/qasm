@@ -8,8 +8,10 @@ import (
 
 type staticScope struct{ *executor }
 
-func (s staticScope) Child() semantic.Scope {
-	return staticScope{s.enclosed()}
+func (s staticScope) Child(sizes semantic.Sizes) semantic.Scope {
+	child := s.enclosed()
+	child.sizes = sizes
+	return staticScope{child}
 }
 
 func (s staticScope) Lookup(name string) (semantic.Symbol, bool) {

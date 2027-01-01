@@ -13,6 +13,7 @@ type inferredType struct {
 	value.Type
 	element   *ir.Type
 	rank      int
+	shape     []int
 	temporary bool
 }
 
@@ -35,6 +36,16 @@ func (e checker) declared(t ir.Type) inferredType {
 	if t.Kind == "array" {
 		result.element = t.Element
 		result.rank = e.arrayRank(t)
+		for _, dim := range t.Dimensions {
+			n := value.Unsized
+			if e.constantExpr(dim) {
+				if size, err := e.size(dim); err == nil {
+					n = size
+				}
+			}
+
+			result.shape = append(result.shape, n)
+		}
 	}
 
 	// An omitted angle width still contributes its default precision
@@ -63,11 +74,27 @@ func (e checker) arrayRank(t ir.Type) int {
 	return rank
 }
 
+func (t inferredType) extent(axis int) int {
+	if t.Kind == "array" {
+		if axis >= len(t.shape) {
+			return value.Unsized
+		}
+
+		return t.shape[axis]
+	}
+
+	if t.BitVector() || t.Kind == "qubit" {
+		return t.Width
+	}
+
+	return value.Unsized
+}
+
 // Operators read scalar bit rows as vectors. Indexing and array arguments
 // still use the original shape and reference category.
 func (t inferredType) operandType() value.Type {
 	if t.element != nil && value.IsBitArray(t.rank, t.element.Kind, t.element.Size != nil) {
-		return bitVector()
+		return vector("bit", t.extent(0))
 	}
 
 	return t.Type
@@ -106,6 +133,23 @@ func (e checker) expressionType(expr ir.Expr) (inferredType, error) {
 		if sym, ok := e.Lookup(x.Name); ok {
 			return e.declared(sym.Type), nil
 		}
+	case *ir.ConcatExpr:
+		var width int
+		for _, item := range x.Values {
+			t, err := e.expressionType(item)
+			if err != nil {
+				return inferredType{}, err
+			}
+
+			if t.DynamicWidth || t.Kind == "" {
+				width = value.Unsized
+				break
+			}
+
+			width += max(1, t.Width)
+		}
+
+		return inferredType{Type: vector("qubit", width)}, nil
 	case *ir.CastExpr:
 		return e.declared(x.Type), nil
 	case *ir.IndexExpr:

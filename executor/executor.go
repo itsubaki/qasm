@@ -66,6 +66,7 @@ type state struct {
 }
 
 type executor struct {
+	sizes          semantic.Sizes
 	gateTargets    []q.Qubit
 	returnType     ir.Type
 	state          *state

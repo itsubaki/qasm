@@ -91,6 +91,10 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 
 func (r *resolver) callBuiltin(expr *ir.CallExpr) (any, error) {
 	if expr.Name == "sizeof" {
+		if n, ok := r.sizes[expr]; ok {
+			return n, nil
+		}
+
 		return eval.Sizeof(expr.Args, r.shape, r.readOperand)
 	}
 
