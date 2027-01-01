@@ -35,8 +35,28 @@ func TestParse(t *testing.T) {
 			text: `OPENQASM 3.0; qubit q;`,
 		},
 		{
-			name: "bitwiseNotAssignment",
-			text: "uint[8] n; n ~= 1;",
+			name: "defcal declaration",
+			text: `qubit q; bit b = capture q;`,
+		},
+		{
+			name: "defcal assignment",
+			text: `qubit q; bit b; b = capture(1) q;`,
+		},
+		{
+			name: "defcal compoundAssignment",
+			text: `qubit q; bit b; b ^= capture q;`,
+		},
+		{
+			name: "defcal arrowAssignment",
+			text: `qubit q; bit b; capture q -> b;`,
+		},
+		{
+			name: "defcal constant",
+			text: `qubit q; const bit b = capture q;`,
+		},
+		{
+			name: "defcal return",
+			text: `def f(qubit q) -> bit { return capture q; }`,
 		},
 	}
 
@@ -89,12 +109,12 @@ func TestParse_syntaxError(t *testing.T) {
 			},
 		},
 		{
-			name: "unaryPlus",
-			text: `int n = +1;`,
+			name: "removedBitwiseNotAssignment",
+			text: `int n; n ~= 1;`,
 			want: want{
 				Line:    1,
-				Column:  8,
-				Message: "extraneous input",
+				Column:  9,
+				Message: "no viable alternative",
 			},
 		},
 		{
@@ -148,12 +168,12 @@ func TestStringTree_syntaxError(t *testing.T) {
 			},
 		},
 		{
-			name: "unaryPlus",
-			text: `int n = +1;`,
+			name: "removedBitwiseNotAssignment",
+			text: `int n; n ~= 1;`,
 			want: want{
 				Line:    1,
-				Column:  8,
-				Message: "extraneous input",
+				Column:  9,
+				Message: "no viable alternative",
 			},
 		},
 		{
@@ -181,46 +201,6 @@ func TestStringTree_syntaxError(t *testing.T) {
 
 		if syntaxErr.Line != c.want.Line || syntaxErr.Column != c.want.Column || !strings.Contains(syntaxErr.Message, c.want.Message) {
 			t.Errorf("%s: StringTree(%q) error = %v, want %d:%d containing %q", c.name, c.text, err, c.want.Line, c.want.Column, c.want.Message)
-		}
-	}
-}
-
-func TestParse_unsupportedExpressions(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-	}{
-		{
-			name: "defcal declaration",
-			text: `qubit q; bit b = capture q;`,
-		},
-		{
-			name: "defcal assignment",
-			text: `qubit q; bit b; b = capture(1) q;`,
-		},
-		{
-			name: "defcal compoundAssignment",
-			text: `qubit q; bit b; b ^= capture q;`,
-		},
-		{
-			name: "defcal arrowAssignment",
-			text: `qubit q; bit b; capture q -> b;`,
-		},
-		{
-			name: "defcal constant",
-			text: `qubit q; const bit b = capture q;`,
-		},
-		{
-			name: "defcal return",
-			text: `def f(qubit q) -> bit { return capture q; }`,
-		},
-	}
-
-	for _, c := range cases {
-		_, err := parser.Parse(c.text)
-		var syntaxErr *parser.SyntaxError
-		if !errors.As(err, &syntaxErr) {
-			t.Errorf("%s: Parse(%q) error = %v, want *parser.SyntaxError", c.name, c.text, err)
 		}
 	}
 }

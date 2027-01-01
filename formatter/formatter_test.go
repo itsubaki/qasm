@@ -296,8 +296,8 @@ def g(qubit[2] q, mutable array[float, 2, 3] a) -> bit {
 		},
 		{
 			name: "operators",
-			text: `uint[8] a=1- -2**-3; bool b=!(a<2)&&true||false; a<<=1; a=~a&3^2|1;`,
-			want: `uint[8] a = 1 - -2 ** -3;
+			text: `uint[8] a=+ +1- -2**-3; bool b=!(a<2)&&true||false; a<<=1; a=~a&3^2|1;`,
+			want: `uint[8] a = + +1 - -2 ** -3;
 bool b = !(a < 2) && true || false;
 a <<= 1;
 a = ~a & 3 ^ 2 | 1;
@@ -395,12 +395,14 @@ box[1us] {
 `,
 		},
 		{
-			name: "measureAndReturn",
-			text: `bit b=measure q; measure q->b; def f(qubit q)->bit{return measure q;}`,
+			name: "measureAndQuantumCall",
+			text: `bit b=measure q; measure q->b; b=capture(1) q; capture q->b; def f(qubit q)->bit{return capture q;}`,
 			want: `bit b = measure q;
 measure q -> b;
+b = capture(1) q;
+capture q -> b;
 def f(qubit q) -> bit {
-    return measure q;
+    return capture q;
 }
 `,
 		},

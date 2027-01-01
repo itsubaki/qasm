@@ -460,10 +460,51 @@ func TestCompile_unsupported(t *testing.T) {
 			},
 		},
 		{
-			name: "bitwiseNotAssignment",
-			text: "uint[8] n; n ~= 1;",
+			name: "defcal declaration",
+			text: `qubit q; bit b = capture q;`,
 			want: want{
-				Err: compiler.ErrNotSupported,
+				Err:     compiler.ErrNotSupported,
+				Message: `defcal call "capture"`,
+			},
+		},
+		{
+			name: "defcal assignment",
+			text: `qubit q; bit b; b = capture(1) q;`,
+			want: want{
+				Err:     compiler.ErrNotSupported,
+				Message: `defcal call "capture"`,
+			},
+		},
+		{
+			name: "defcal compoundAssignment",
+			text: `qubit q; bit b; b ^= capture q;`,
+			want: want{
+				Err:     compiler.ErrNotSupported,
+				Message: `defcal call "capture"`,
+			},
+		},
+		{
+			name: "defcal arrowAssignment",
+			text: `qubit q; bit b; capture q -> b;`,
+			want: want{
+				Err:     compiler.ErrNotSupported,
+				Message: `defcal call "capture"`,
+			},
+		},
+		{
+			name: "defcal constant",
+			text: `qubit q; const bit b = capture q;`,
+			want: want{
+				Err:     compiler.ErrNotSupported,
+				Message: `defcal call "capture"`,
+			},
+		},
+		{
+			name: "defcal return",
+			text: `def f(qubit q) -> bit { return capture q; }`,
+			want: want{
+				Err:     compiler.ErrNotSupported,
+				Message: `defcal call "capture"`,
 			},
 		},
 	}

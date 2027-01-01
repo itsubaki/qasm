@@ -1257,7 +1257,7 @@ func TestNewLayout_scopeAndEnd(t *testing.T) {
 	}
 }
 
-func TestNewLayout_nop(t *testing.T) {
+func TestNewLayout_nopAndUnaryPlus(t *testing.T) {
 	type want struct {
 		Wires int
 		Ops   int
@@ -1282,9 +1282,9 @@ func TestNewLayout_nop(t *testing.T) {
 
 	for _, c := range cases {
 		circuit, err := compiler.Compile(`
-        qubit[2] q;
+        qubit[+2] q;
         nop; nop q, q[0], $8, $8;
-        U(pi, 0, 0) q[1];
+        U(+pi, 0, 0) q[+1];
     `)
 		if err != nil {
 			t.Errorf("%s: compile: %v", c.name, err)

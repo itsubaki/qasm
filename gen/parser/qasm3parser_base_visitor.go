@@ -243,6 +243,10 @@ func (v *Baseqasm3ParserVisitor) VisitMeasureExpression(ctx *MeasureExpressionCo
 	return v.VisitChildren(ctx)
 }
 
+func (v *Baseqasm3ParserVisitor) VisitQuantumCallExpression(ctx *QuantumCallExpressionContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
 func (v *Baseqasm3ParserVisitor) VisitRangeExpression(ctx *RangeExpressionContext) interface{} {
 	return v.VisitChildren(ctx)
 }

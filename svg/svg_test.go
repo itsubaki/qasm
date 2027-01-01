@@ -874,10 +874,10 @@ func TestSVG_elements(t *testing.T) {
 		},
 		{
 			name: "unaryPhase",
-			text: `gphase(pi + -pi);`,
+			text: `gphase(pi + +pi);`,
 			want: want{
 				Contains: []string{
-					`gphase(pi+(-pi))`,
+					`gphase(pi+(+pi))`,
 				},
 			},
 		},

@@ -184,6 +184,9 @@ type qasm3ParserVisitor interface {
 	// Visit a parse tree produced by qasm3Parser#measureExpression.
 	VisitMeasureExpression(ctx *MeasureExpressionContext) interface{}
 
+	// Visit a parse tree produced by qasm3Parser#quantumCallExpression.
+	VisitQuantumCallExpression(ctx *QuantumCallExpressionContext) interface{}
+
 	// Visit a parse tree produced by qasm3Parser#rangeExpression.
 	VisitRangeExpression(ctx *RangeExpressionContext) interface{}
 

@@ -107,7 +107,7 @@ func ExampleExecute_nop() {
         qubit q;
         nop;
         nop q, q;
-        U(pi, 0, pi) q;
+        U(+pi, 0, pi) q;
     `)
 	if err != nil {
 		panic(err)
@@ -4152,6 +4152,16 @@ func TestExecute_invalid(t *testing.T) {
 			text: `qubit[2] q; nop q[2];`,
 			want: "index 2 out of range",
 		},
+		{
+			name: "unaryPlusBoolean",
+			text: `bool b = +true;`,
+			want: "unexpected type: bool",
+		},
+		{
+			name: "unaryPlusQubit",
+			text: `qubit q; int n = +q;`,
+			want: "unexpected type: executor.register",
+		},
 	}
 
 	for _, c := range cases {
@@ -7490,7 +7500,7 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 	}
 }
 
-func TestExecute_nop(t *testing.T) {
+func TestExecute_nopAndUnaryPlus(t *testing.T) {
 	cases := []struct {
 		name    string
 		prepare func(*ir.Circuit) (*ir.Circuit, error)
@@ -7508,11 +7518,11 @@ func TestExecute_nop(t *testing.T) {
 	for _, c := range cases {
 		circuit, err := compiler.Compile(`
         include "stdgates.inc";
-        gate flip(a) q { nop; nop q, q; rx(a) q; }
-        qubit[2] q;
+        gate flip(a) q { nop; nop q, q; rx(+a) q; }
+        qubit[+2] q;
         let a = q[0:1];
         nop; nop a, q[0]; nop $7, $7;
-        x q[0]; ctrl @ flip(pi) q[0], q[1];
+        x q[0]; ctrl @ flip(+pi) q[0], q[1];
         nop q, $7;
     `)
 		if err != nil {
@@ -7546,7 +7556,7 @@ func TestExecute_nop(t *testing.T) {
 	}
 }
 
-func TestExecute_parenthesizedValues(t *testing.T) {
+func TestExecute_unaryPlusValues(t *testing.T) {
 	type want struct {
 		Variables map[string]any
 		Bits      []bool
@@ -7578,13 +7588,13 @@ func TestExecute_parenthesizedValues(t *testing.T) {
 		circuit, err := compiler.Compile(`
         array[int, 1] counter = {0};
         def next(mutable array[int, 1] a) -> int { a[0] += 1; return -3; }
-        int n = (next(counter));
+        int n = +next(counter);
         int calls = counter[0];
-        uint[8] u = (uint[8](5));
-        float f = (-1.5);
+        uint[8] u = +uint[8](5);
+        float f = +(-1.5);
         const angle[4] a = pi;
-        bit[4] b = bit[4](a);
-        qubit[uint[4](bit[4](a))] q;
+        bit[4] b = bit[4](+a);
+        qubit[+uint[4](bit[4](+a))] q;
     `)
 		if err != nil {
 			t.Errorf("%s: compile: %v", c.name, err)

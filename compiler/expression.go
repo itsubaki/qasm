@@ -188,6 +188,8 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 			Type:  typ,
 			Value: value,
 		}, nil
+	case *parser.QuantumCallExpressionContext:
+		return nil, quantumCallError(ctx)
 	case *parser.MeasureExpressionContext:
 		operand, err := c.operand(ctx.GateOperand())
 		if err != nil {
@@ -199,6 +201,8 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 		}, nil
 	case *parser.DeclarationExpressionContext:
 		switch {
+		case ctx.QuantumCallExpression() != nil:
+			return nil, quantumCallError(ctx.QuantumCallExpression())
 		case ctx.Expression() != nil:
 			return c.expr(ctx.Expression())
 		case ctx.MeasureExpression() != nil:
@@ -279,6 +283,10 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 
 		return nil, fmt.Errorf("expression %q: %w", tree.GetText(), ErrNotSupported)
 	}
+}
+
+func quantumCallError(ctx parser.IQuantumCallExpressionContext) error {
+	return fmt.Errorf("defcal call %q: %w", ctx.Identifier().GetText(), ErrNotSupported)
 }
 
 func (c *compiler) binary(left, right parser.IExpressionContext, operator string) (ir.Expr, error) {
