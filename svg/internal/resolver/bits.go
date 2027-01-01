@@ -21,7 +21,98 @@ type bits []bit
 // A value may be nonzero even if no single bit is set in every candidate.
 type knownValue struct {
 	bits    bits
-	nonzero bool
+	nonzero nonzeroSet
+}
+
+// Each candidate lists positions known to be one together. Every candidate
+// must retain at least one such position. For example, 001 and 110 still
+// prove nonzero after dropping the high bit, but not after dropping the low bit.
+// nil means unknown. An empty non-nil set is a nonzero scalar without an encoding.
+type nonzeroSet [][]int
+
+// The receiver belongs to the candidate scan. Deduplicate repeated rows
+// so nested selections do not multiply identical alternatives.
+func (set nonzeroSet) merge(other nonzeroSet) nonzeroSet {
+	if other == nil {
+		return nil
+	}
+
+	if len(set) == 0 || len(other) == 0 {
+		return nonzeroSet{}
+	}
+
+	for _, candidate := range other {
+		if !slices.ContainsFunc(set, func(prev []int) bool {
+			return slices.Equal(prev, candidate)
+		}) {
+			set = append(set, candidate)
+		}
+	}
+
+	return set
+}
+
+// Remap positions without mutating the candidates shared by other views.
+// A negative result discards that position.
+func (set nonzeroSet) remap(position func(int) int) nonzeroSet {
+	if len(set) == 0 {
+		return nil
+	}
+
+	out := make(nonzeroSet, len(set))
+	for i, candidate := range set {
+		for _, j := range candidate {
+			if n := position(j); n >= 0 {
+				out[i] = append(out[i], n)
+			}
+		}
+
+		if len(out[i]) == 0 {
+			return nil
+		}
+	}
+
+	return out
+}
+
+func (set nonzeroSet) selectPositions(width int, source func(int) int) nonzeroSet {
+	if len(set) == 0 {
+		return nil
+	}
+
+	// A repeated index cannot stand in for an omitted bit.
+	selected := make(map[int]int, width)
+	for i := range width {
+		selected[source(i)] = i
+	}
+
+	return set.remap(func(i int) int {
+		if n, ok := selected[i]; ok {
+			return n
+		}
+
+		return -1
+	})
+}
+
+func (set nonzeroSet) offset(width, delta int) nonzeroSet {
+	return set.remap(func(i int) int {
+		if i+delta >= width {
+			return -1
+		}
+
+		return i + delta
+	})
+}
+
+func (set nonzeroSet) afterWrite(indices []int64) nonzeroSet {
+	return set.remap(func(i int) int {
+		if slices.Contains(indices, int64(i)) {
+			return -1
+		}
+
+		return i
+	})
 }
 
 func knowledge(v any) knownValue {
@@ -29,22 +120,48 @@ func knowledge(v any) knownValue {
 		return src.knownValue
 	}
 
-	b, err := value.Boolean(v)
-	return knownValue{
-		bits:    knownBits(v),
-		nonzero: err == nil && b,
+	k := knownValue{bits: knownBits(v)}
+	if k.bits == nil {
+		if b, err := value.Boolean(v); err == nil && b {
+			k.nonzero = nonzeroSet{}
+		}
 	}
+
+	return k
 }
 
 func (k knownValue) isNonzero() bool {
-	return k.nonzero || k.bits.nonzero()
+	return k.nonzero != nil || k.bits.nonzero()
+}
+
+// Merge candidate guarantees before intersecting their individual bits.
+func (k knownValue) positions() nonzeroSet {
+	if k.nonzero != nil || !k.bits.nonzero() {
+		return k.nonzero
+	}
+
+	var ones []int
+	for i, b := range k.bits {
+		if b == oneBit {
+			ones = append(ones, i)
+		}
+	}
+
+	return nonzeroSet{ones}
 }
 
 func (k knownValue) resize(from, to int, signed bool) knownValue {
-	return knownValue{
-		bits:    k.bits.resize(from, to, signed),
-		nonzero: k.nonzero && from > 0 && to >= from,
+	out := knownValue{bits: k.bits.resize(from, to, signed)}
+	switch {
+	case from <= 0 || to <= 0:
+		return out
+	case from == to || len(k.nonzero) == 0 && to > from:
+		out.nonzero = k.nonzero
+	default:
+		out.nonzero = k.nonzero.offset(to, to-from)
 	}
+
+	return out
 }
 
 func (k knownValue) pack() any {
@@ -57,27 +174,18 @@ func (k knownValue) pack() any {
 	return out
 }
 
-// A mask preserves nonzero if it cannot clear any possible set bit.
-func (k knownValue) survives(op string, mask bits) bool {
-	if !k.nonzero {
-		return false
-	}
-
+func (set nonzeroSet) masked(op string, mask bits) nonzeroSet {
 	if op == "|" {
-		return true
+		return set
 	}
 
-	for i, b := range mask {
-		if op == "&" && b != oneBit && k.bits.at(i) != zeroBit {
-			return false
+	return set.remap(func(i int) int {
+		if op == "&" && mask.at(i) == oneBit || op == "^" && mask.at(i) == zeroBit {
+			return i
 		}
 
-		if op == "^" && b != zeroBit {
-			return false
-		}
-	}
-
-	return mask != nil
+		return -1
+	})
 }
 
 func knownBit(b bool) bit {
@@ -174,15 +282,11 @@ func (k knownValue) selectBits(indices []int64, multiple bool) any {
 		return k.bits[indices[0]].scalar()
 	}
 
-	out := knownValue{bits: selectIndices(k.bits, indices)}
-	if k.nonzero && len(indices) >= len(k.bits) {
-		// Repeated positions cannot stand in for an omitted bit.
-		seen := make([]bool, len(k.bits))
-		for _, i := range indices {
-			seen[i] = true
-		}
-
-		out.nonzero = !slices.Contains(seen, false)
+	out := knownValue{
+		bits: selectIndices(k.bits, indices),
+		nonzero: k.nonzero.selectPositions(len(indices), func(i int) int {
+			return int(indices[i])
+		}),
 	}
 
 	return out.pack()
@@ -190,12 +294,13 @@ func (k knownValue) selectBits(indices []int64, multiple bool) any {
 
 // Never invalidate a copy that was made before the write.
 func (v runtimeValue) withoutBits(indices []int64) runtimeValue {
-	v.nonzero = false
 	if indices == nil || v.bits == nil {
+		v.nonzero = nil
 		v.bits = nil
 		return v
 	}
 
+	v.nonzero = v.nonzero.afterWrite(indices)
 	v.bits = slices.Clone(v.bits)
 	for _, i := range indices {
 		v.bits[i] = unknownBit

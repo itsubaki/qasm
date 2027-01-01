@@ -11,11 +11,12 @@ import (
 )
 
 type destination struct {
-	binding   *variable
-	typ       runtimeValue
-	path      []int
-	positions []int64
-	left      any
+	binding      *variable
+	typ          runtimeValue
+	path         []int
+	positions    []int64
+	left         any
+	preserveOnes bool // OR with a measurement cannot clear a set bit.
 }
 
 func (r *resolver) assign(op *ir.Assignment) error {
@@ -189,7 +190,10 @@ func (r *resolver) store(dst destination, rhs any) error {
 		current := dst.current()
 		word := runtimeOperand(current)
 		word.bits = slices.Clone(knownBits(current))
-		word.nonzero = false
+		if !dst.preserveOnes {
+			word.nonzero = word.nonzero.afterWrite(dst.positions)
+		}
+
 		if word.bits == nil {
 			word.bits = make(bits, word.typ.Width)
 		}
@@ -218,19 +222,22 @@ func (r *resolver) store(dst destination, rhs any) error {
 		}
 
 		items := src.array.items
+		last := dst.path[len(dst.path)-1]
 		for _, i := range dst.path[:len(dst.path)-1] {
-			// A cell write can clear the last one in the selected row.
-			row, nonzero := rowCells(items[i])
-			if nonzero {
-				items[i] = row
+			row, set := rowCells(items[i])
+			if !dst.preserveOnes && set != nil {
+				items[i] = bitRowItems(row, set.afterWrite([]int64{int64(last)}))
 			}
 
 			items = row
 		}
 
-		items[dst.path[len(dst.path)-1]] = converted
+		if !dst.preserveOnes && src.array.nonzeroRow != nil {
+			src.array.nonzeroRow = src.array.nonzeroRow.afterWrite([]int64{int64(last)})
+		}
+
+		items[last] = converted
 		v.substituted = true
-		src.array.nonzeroRow = false
 		return nil
 	}
 

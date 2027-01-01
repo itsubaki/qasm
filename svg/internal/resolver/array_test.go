@@ -18,6 +18,66 @@ func TestResolve_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name:   "partialOrMeasurement",
+			decl:   `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"001","110"}; array[bit[3],1] b={a[int(v)]};`,
+			call:   `b[0][2] |= measure q[1]; x q[int(bool(b[0]))];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {1}},
+		},
+		{
+			name:   "reversedCandidateWrite",
+			decl:   `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"001","110"}; array[bit,1,3] b={a[int(v)]};`,
+			call:   `b[0,0]=measure q[1]; array[bit,3] c=b[0,2:-1:0]; x q[int(bool(c[0:1]))];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {1}},
+		},
+		{
+			name:   "multipleOnesPerCandidate",
+			decl:   `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"001","110"}; bit[3] b=a[int(v)];`,
+			call:   `x q[int(bool(b << 1))]; x q[int(bool(uint[2](uint[3](b))))]; b[0]=0; x q[int(bool(b))];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {1}, {1}},
+		},
+		{
+			name:   "arrayCompoundMeasurement",
+			decl:   `qubit[3] q; array[bit,3] b="100";`,
+			call:   `b |= measure q; x q[int(b[0])]; b[1]=0; b[1] &= measure q[1]; x q[int(b[1])];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {2}, {1}, {1}, {0}},
+		},
+		{
+			name:   "registerOrMeasurement",
+			decl:   `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"010","001"}; bit[3] b=a[int(v)];`,
+			call:   `b |= measure q; x q[int(bool(b[1:2]))];`,
+			qubits: [][]ir.Qubit{{0}, {0}, {1}, {2}, {1}},
+		},
+		{
+			name:   "rowOrMeasurement",
+			decl:   `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"010","001"}; array[bit,1,3] b={a[int(v)]};`,
+			call:   `b[0] |= measure q; x q[int(bool(b[0]))];`,
+			qubits: [][]ir.Qubit{{0}, {0}, {1}, {2}, {1}},
+		},
+		{
+			name:   "writeOutsideNonzeroBits",
+			decl:   `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"010","001"}; bit[3] b=a[int(v)];`,
+			call:   `b[0]=measure q[1]; x q[int(bool(b))]; b[0]=0; x q[int(bool(b))];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {1}, {1}},
+		},
+		{
+			name:   "rowWriteOutsideNonzeroBits",
+			decl:   `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"010","001"}; array[bit,1,3] b={a[int(v)]};`,
+			call:   `b[0,0]=measure q[1]; x q[int(bool(b[0]))]; b[0,0]=0; x q[int(bool(b[0]))];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {1}, {1}},
+		},
+		{
+			name:   "sliceNonzeroBits",
+			decl:   `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"010","001"}; array[bit,3] b=a[int(v)];`,
+			call:   `x q[int(bool(b[2:-1:1]))]; x q[int(bool(a[int(v),1:2]))];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {1}},
+		},
+		{
+			name:   "shiftNonzeroBits",
+			decl:   `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"010","001"}; bit[3] b=a[int(v)];`,
+			call:   `x q[int(bool(b << 1))]; x q[int(bool(uint[2](uint[3](b))))];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {1}},
+		},
+		{
 			name:   "disjointMeasuredRow",
 			decl:   `qubit[2] q; bit v=measure q[0]; array[bit,2,2] a={{1,0},{0,1}};array[bit,2,2] c={a[int(v)],"00"};`,
 			call:   `c[1,0]=measure q[1]; array[bit,2] b=c[0]; x q[int(bool(c[0]))]; x q[int(bool(b))];`,
@@ -587,6 +647,36 @@ func TestResolve_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "candidateLosesLastOne",
+			text: `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"001","110"}; array[bit,1,3] b={a[int(v)]}; b[0,0]=measure q[1]; b[0,1]=0; x q[int(bool(b[0]))];`,
+			want: "static number",
+		},
+		{
+			name: "sliceOmitsPossibleOne",
+			text: `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"010","001"}; bit[3] b=a[int(v)]; x q[int(bool(b[{0,1,1}]))];`,
+			want: "static number",
+		},
+		{
+			name: "shiftDropsPossibleOne",
+			text: `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"010","001"}; bit[3] b=a[int(v)]; x q[int(bool(b >> 1))];`,
+			want: "static number",
+		},
+		{
+			name: "truncatePossibleOne",
+			text: `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"010","001"}; bit[3] b=a[int(v)]; x q[int(bool(uint[1](uint[3](b))))];`,
+			want: "static number",
+		},
+		{
+			name: "overwritePossibleOne",
+			text: `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"010","001"}; bit[3] b=a[int(v)]; b[0]=measure q[1]; b[1]=0; x q[int(bool(b))];`,
+			want: "static number",
+		},
+		{
+			name: "andClearsRow",
+			text: `qubit[3] q; bit v=measure q[0]; array[bit,2,3] a={"010","001"}; array[bit,3] b=a[int(v)]; b &= measure q; x q[int(bool(b))];`,
+			want: "static number",
+		},
 		{
 			name: "snapshotMaySelectZeroRow",
 			text: `

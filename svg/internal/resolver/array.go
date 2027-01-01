@@ -17,21 +17,35 @@ type arrayValue struct {
 	zero       bool
 	view       []index.Selection // Coordinates for writes shared with the original array.
 	candidates *arrayCandidates
-	nonzeroRow bool // A bit vector viewed as scalar cells.
+	nonzeroRow nonzeroSet // A bit vector viewed as scalar cells.
 	*arrayWrites
 }
 
 // A nested row can be known to contain a one even when its position is unknown.
 // Keep that fact with the cells so row selections and copies carry it along.
-type nonzeroBitRow []any
+type nonzeroBitRow struct {
+	items []any
+	set   nonzeroSet
+}
 
-func rowCells(v any) ([]any, bool) {
+func bitRowItems(items []any, set nonzeroSet) any {
+	if set == nil {
+		return items
+	}
+
+	return nonzeroBitRow{
+		items: items,
+		set:   set,
+	}
+}
+
+func rowCells(v any) ([]any, nonzeroSet) {
 	if row, ok := v.(nonzeroBitRow); ok {
-		return row, true
+		return row.items, row.set
 	}
 
 	items, _ := v.([]any)
-	return items, false
+	return items, nil
 }
 
 // Deferred reads retain their own coordinates, separate from write aliases.

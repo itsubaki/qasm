@@ -52,7 +52,9 @@ func runtimeUnary(op string, src runtimeValue) (any, error) {
 	case "+":
 		dst.knownValue = src.knownValue
 	case "-":
-		dst.nonzero = src.isNonzero()
+		if src.isNonzero() {
+			dst.nonzero = nonzeroSet{}
+		}
 	case "~":
 		dst.bits = src.bits.invert()
 	}
@@ -119,7 +121,7 @@ func runtimeBinary(op string, left, right any) (any, error) {
 	switch op {
 	case "&", "|", "^":
 		a, b := operandBits(left, width), operandBits(right, width)
-		if a.bits == nil && b.bits == nil && !a.nonzero && !b.nonzero {
+		if a.bits == nil && b.bits == nil && a.nonzero == nil && b.nonzero == nil {
 			return dst, nil
 		}
 
@@ -128,7 +130,10 @@ func runtimeBinary(op string, left, right any) (any, error) {
 			dst.bits[i] = a.bits.at(i).binary(op, b.bits.at(i))
 		}
 
-		dst.nonzero = a.survives(op, b.bits) || b.survives(op, a.bits)
+		dst.nonzero = a.nonzero.masked(op, b.bits)
+		if dst.nonzero == nil {
+			dst.nonzero = b.nonzero.masked(op, a.bits)
+		}
 	case "<<", ">>":
 		if !isStatic(right) {
 			return dst, nil
@@ -144,7 +149,14 @@ func runtimeBinary(op string, left, right any) (any, error) {
 			return dst.resolveBits()
 		}
 
-		dst.bits = knownBits(left).shift(width, n, op == "<<", dst.typ.Kind == "int")
+		k := knowledge(left)
+		dst.bits = k.bits.shift(width, n, op == "<<", dst.typ.Kind == "int")
+		delta := int(min(n, uint64(width)))
+		if op == "<<" {
+			delta = -delta
+		}
+
+		dst.nonzero = k.nonzero.offset(width, delta)
 	default:
 		return dst, nil
 	}

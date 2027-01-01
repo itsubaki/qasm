@@ -116,7 +116,7 @@ func (src runtimeValue) selectedCell(selections []index.Selection) any {
 		return cell
 	}
 
-	src.bits = knownBits(cell)
+	src.knownValue = knowledge(cell)
 	return src.withoutBits(changed)
 }
 
@@ -212,32 +212,61 @@ func (src runtimeValue) selectedRow(selections []index.Selection, pos int) known
 	selections[pos] = axis
 	return knownValue{
 		bits:    word,
-		nonzero: src.array.wholeRowNonzero(selections, pos),
+		nonzero: src.array.selectedSet(selections, pos),
 	}
 }
 
-// Only a complete innermost row retains the guarantee, in either order.
-func (a *arrayValue) wholeRowNonzero(selections []index.Selection, pos int) bool {
-	if pos != len(a.shape)-1 || selections[pos].Count != a.shape[pos] {
-		return false
+func (a *arrayValue) rowSet() nonzeroSet {
+	if a.nonzeroRow == nil || len(a.writes) == 0 {
+		return a.nonzeroRow
 	}
 
-	if pos == 0 {
-		return a.retainsNonzeroRow()
+	return a.selectedSet([]index.Selection{{
+		Step:  1,
+		Count: a.shape[0],
+	}}, 0)
+}
+
+// Row guarantees belong to the innermost axis. Check writes only at
+// marked positions, in the coordinates of the backing array.
+func (a *arrayValue) selectedSet(selections []index.Selection, pos int) nonzeroSet {
+	if pos != len(a.shape)-1 {
+		return nil
 	}
 
-	_, nonzero := fixedCell(a.items, selections[:pos]).(nonzeroBitRow)
-	return nonzero && a.rowUnchanged(selections)
+	set := a.nonzeroRow
+	if pos > 0 {
+		_, set = rowCells(fixedCell(a.items, selections[:pos]))
+	}
+
+	axis := selections[pos]
+	if axis.Start != 0 || axis.Step != 1 || axis.Count != a.shape[pos] {
+		set = set.slice(axis)
+	}
+
+	if set == nil || len(a.writes) == 0 {
+		return set
+	}
+
+	defer func() { selections[pos] = axis }()
+	return set.remap(func(i int) int {
+		selections[pos] = index.Selection{
+			Start: axis.At(i),
+			Count: 1,
+		}
+
+		if changed, overwritten := a.changedBits(selections); overwritten || len(changed) != 0 {
+			return -1
+		}
+
+		return i
+	})
 }
 
-// A one-dimensional view already describes the entire row in its own coordinates.
-func (a *arrayValue) retainsNonzeroRow() bool {
-	return a.nonzeroRow && a.rowUnchanged(nil)
-}
-
-func (a *arrayValue) rowUnchanged(selections []index.Selection) bool {
-	changed, overwritten := a.changedBits(selections)
-	return !overwritten && len(changed) == 0
+func (set nonzeroSet) slice(axis index.Selection) nonzeroSet {
+	return set.selectPositions(axis.Count, func(i int) int {
+		return int(axis.At(i))
+	})
 }
 
 // Visit the Cartesian product in place and stop when nothing is known.
@@ -272,13 +301,16 @@ func (c *commonCell) add(k knownValue) bool {
 	if !c.seen {
 		c.seen = true
 		c.bits = slices.Clone(k.bits)
-		c.nonzero = k.isNonzero()
+		c.nonzero = slices.Clone(k.positions())
 	} else {
-		c.nonzero = c.nonzero && k.isNonzero()
+		if c.nonzero != nil {
+			c.nonzero = c.nonzero.merge(k.positions())
+		}
+
 		c.bits.intersect(k.bits)
 	}
 
-	return c.nonzero || slices.Contains(c.bits, zeroBit) || c.bits.nonzero()
+	return c.nonzero != nil || slices.Contains(c.bits, zeroBit) || c.bits.nonzero()
 }
 
 // Resolve each axis once. Ranges preserve their axis, scalar indices remove it.
@@ -330,10 +362,6 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) 
 		arrayWrites: a.arrayWrites,
 	}
 
-	if src.isBitArray() && len(shape) == 1 && shape[0] == a.shape[0] {
-		out.nonzeroRow = a.nonzeroRow
-	}
-
 	// A runtime scalar removes an axis but leaves several possible rows.
 	// Keep the original items until a cell is read or the view is copied.
 	if a.items != nil && !slices.Contains(shape, index.Unknown) {
@@ -351,9 +379,8 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) 
 			c.axes = composeAxes(c.axes, a.shape, selections)
 			out.candidates = &c
 		} else {
-			items, nonzero := rowCells(selectArray(a.items, selections))
-			out.items = items
-			out.nonzeroRow = out.nonzeroRow || nonzero
+			items := bitRowItems(a.items, a.nonzeroRow)
+			out.items, out.nonzeroRow = rowCells(selectArray(items, selections))
 		}
 	}
 
@@ -408,9 +435,5 @@ func selectArray(v any, selections []index.Selection) any {
 		result[i] = selectArray(items[index], selections[1:])
 	}
 
-	if nonzero && sel.Count == len(items) {
-		return nonzeroBitRow(result)
-	}
-
-	return result
+	return bitRowItems(result, nonzero.slice(sel))
 }

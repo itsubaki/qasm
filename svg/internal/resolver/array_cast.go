@@ -49,7 +49,10 @@ func (a *arrayValue) initialize(l limits, element runtimeValue, v any, explicit 
 			v = src
 		}
 
-		a.nonzeroRow = src.isBitArray() && src.array.retainsNonzeroRow()
+		if src.isBitArray() && element.scalar().ScalarBit() {
+			a.nonzeroRow = src.array.rowSet()
+		}
+
 		a.zero = src.array.zero
 		a.view = src.array.view
 		writes := src.array.writes
@@ -165,7 +168,7 @@ func (src runtimeValue) snapshot(l limits, shape []int) (runtimeValue, error) {
 	src.array = &arrayValue{
 		shape:       shape,
 		items:       items,
-		nonzeroRow:  row.retainsNonzeroRow(),
+		nonzeroRow:  row.rowSet(),
 		arrayWrites: &arrayWrites{},
 	}
 
@@ -208,12 +211,8 @@ func snapshotBitRow(v any, width int) any {
 		row = make(bits, width)
 	}
 
-	items := row.items()
-	if src, ok := v.(runtimeValue); ok && src.nonzero {
-		return nonzeroBitRow(items)
-	}
-
-	return items
+	src, _ := v.(runtimeValue)
+	return bitRowItems(row.items(), src.nonzero)
 }
 
 // Resolve candidates as whole rows before splitting them into cells.
@@ -230,9 +229,9 @@ func bitRowOperand(l limits, v any) (any, error) {
 }
 
 func (element runtimeValue) nestedItems(l limits, shape []int, v any, explicit bool) (any, error) {
-	row, nonzero := v.(nonzeroBitRow)
-	if nonzero {
-		v = []any(row)
+	var nonzero nonzeroSet
+	if row, ok := v.(nonzeroBitRow); ok {
+		v, nonzero = row.items, row.set
 	}
 
 	if len(shape) == 1 && element.scalar().ScalarBit() {
@@ -243,10 +242,10 @@ func (element runtimeValue) nestedItems(l limits, shape []int, v any, explicit b
 		}
 
 		if src, ok := v.(runtimeValue); ok && src.isBitArray() {
-			nonzero = src.array.retainsNonzeroRow()
+			nonzero = src.array.rowSet()
 		}
 	} else {
-		nonzero = false
+		nonzero = nil
 	}
 
 	items, err := element.arrayItems(l, shape, v, explicit, true)
@@ -254,11 +253,7 @@ func (element runtimeValue) nestedItems(l limits, shape []int, v any, explicit b
 		return nil, err
 	}
 
-	if nonzero {
-		return nonzeroBitRow(items), nil
-	}
-
-	return items, nil
+	return bitRowItems(items, nonzero), nil
 }
 
 // Convert each leaf using the declared element type. Check every row, not

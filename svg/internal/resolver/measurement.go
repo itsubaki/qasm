@@ -69,9 +69,11 @@ func (r *resolver) measure(expr *ir.MeasureExpr, target ir.Expr, operator string
 }
 
 type measurementTarget struct {
-	wires  register
-	ref    arrayRef
-	result bits
+	wires        register
+	ref          arrayRef
+	result       bits
+	preserveOnes bool
+	nonzero      nonzeroSet
 }
 
 // A zero survives AND and a one survives OR for either measurement outcome.
@@ -81,12 +83,18 @@ func (dst *measurementTarget) capture(op string) {
 		return
 	}
 
-	src := runtimeOperand(ref.base.value)
+	src, _ := ref.base.value.(runtimeValue)
 	dst.result = make(bits, len(dst.wires.clbits))
 	if src.array != nil && src.typ.ScalarBit() {
 		for i := range dst.result {
-			cell := src.cell(ref.path(i))
+			path := ref.path(i)
+			cell := src.cell(path)
 			dst.result[i] = knownBits(cell).at(0).binary(op, unknownBit)
+
+			if op == "|" && !dst.preserveOnes {
+				_, set := rowCells(fixedCell(src.array.items, cellAxes(path[:len(path)-1])))
+				dst.preserveOnes = set != nil || src.array.nonzeroRow != nil
+			}
 		}
 
 		return
@@ -97,14 +105,19 @@ func (dst *measurementTarget) capture(op string) {
 		left = src.cell(ref.path(0))
 	}
 
-	known := knownBits(left)
+	known := knowledge(left)
+	if op == "|" {
+		dst.nonzero = known.nonzero
+		dst.preserveOnes = dst.nonzero != nil
+	}
+
 	for i := range dst.result {
 		pos := i
 		if ref.bits != nil {
 			pos = int(ref.bits[i])
 		}
 
-		dst.result[i] = known.at(pos).binary(op, unknownBit)
+		dst.result[i] = known.bits.at(pos).binary(op, unknownBit)
 	}
 }
 
@@ -130,17 +143,18 @@ func (r *resolver) writeMeasurement(dst measurementTarget, src register) error {
 		return err
 	}
 
-	if !slices.ContainsFunc(dst.result, func(b bit) bool { return b != unknownBit }) {
+	if !dst.preserveOnes && !slices.ContainsFunc(dst.result, func(b bit) bool { return b != unknownBit }) {
 		dst.ref.invalidate()
 		return nil
 	}
 
 	ref := dst.ref
-	typ := runtimeOperand(ref.base.value)
+	typ, _ := ref.base.value.(runtimeValue)
 	if typ.array != nil && typ.typ.ScalarBit() {
 		for i, b := range dst.result {
 			cell := destination{
-				binding: ref.base,
+				binding:      ref.base,
+				preserveOnes: dst.preserveOnes,
 				typ: runtimeValue{
 					typ: typ.typ,
 				},
@@ -155,15 +169,21 @@ func (r *resolver) writeMeasurement(dst measurementTarget, src register) error {
 	}
 
 	target := destination{
-		binding:   ref.base,
-		typ:       runtimeScalar("bit", value.Unsized),
-		positions: ref.bits,
-		path:      ref.path(0),
+		binding:      ref.base,
+		preserveOnes: dst.preserveOnes,
+		typ:          runtimeScalar("bit", value.Unsized),
+		positions:    ref.bits,
+		path:         ref.path(0),
 	}
 
 	if dst.wires.array {
 		target.typ = runtimeVector(len(dst.result))
-		return r.store(target, dst.result.pack())
+		result := knownValue{bits: dst.result}
+		if ref.bits == nil {
+			result.nonzero = dst.nonzero
+		}
+
+		return r.store(target, result.pack())
 	}
 
 	return r.store(target, dst.result[0].scalar())
@@ -354,7 +374,7 @@ func (r *resolver) measureWires(v *variable, name string, src runtimeValue, offs
 
 // Flatten the composed selection only after the destination is known
 // to be one cell or a single row of scalar bits.
-func (ref arrayRef) wireOffsets(src runtimeValue) ([]int, error) {
+func (ref *arrayRef) wireOffsets(src runtimeValue) ([]int, error) {
 	width := max(1, src.typ.Width)
 	start, step, count := 0, 1, width
 	if src.array != nil {
