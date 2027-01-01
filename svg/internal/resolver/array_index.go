@@ -59,31 +59,24 @@ func (src runtimeValue) bitRow(path []int) any {
 		return unknown
 	}
 
+	axes := cellAxes(path)
 	if a.candidates != nil {
-		axes := make([]index.Selection, len(path))
-		for i, n := range path {
-			axes[i] = index.Selection{Start: int64(n), Count: 1}
-		}
-
 		return src.commonValue(axes, true)
 	}
 
-	row := make(bits, width)
-	for i := range row {
-		if b, ok := src.cell(append(path, i)).(value.Bit); ok {
-			row[i] = knownBit(bool(b))
-		}
-	}
-
-	k := knownValue{
-		bits:    row,
-		nonzero: a.nonzeroRow && len(a.writes) == 0,
-	}
-	return k.pack()
+	axes = append(axes, index.Selection{
+		Step:  1,
+		Count: width,
+	})
+	return src.selectedRow(axes, len(path)).pack()
 }
 
 // Resolve one cell of a snapshot, including writes made through a slice.
 func (src runtimeValue) cell(path []int) any {
+	return src.selectedCell(cellAxes(path))
+}
+
+func cellAxes(path []int) []index.Selection {
 	selections := make([]index.Selection, len(path))
 	for i, n := range path {
 		selections[i] = index.Selection{
@@ -92,7 +85,7 @@ func (src runtimeValue) cell(path []int) any {
 		}
 	}
 
-	return src.selectedCell(selections)
+	return selections
 }
 
 // A measured or mutable cell has a known type but no static value.
@@ -204,7 +197,24 @@ func (src runtimeValue) selectedRow(selections []index.Selection, pos int) known
 	}
 
 	selections[pos] = axis
-	return knownValue{bits: word}
+	return knownValue{
+		bits:    word,
+		nonzero: src.array.wholeRowNonzero(selections, pos),
+	}
+}
+
+// Only a complete innermost row retains the guarantee, in either order.
+func (a *arrayValue) wholeRowNonzero(selections []index.Selection, pos int) bool {
+	if pos != len(a.shape)-1 || selections[pos].Count != a.shape[pos] || len(a.writes) > 0 {
+		return false
+	}
+
+	if pos == 0 {
+		return a.nonzeroRow
+	}
+
+	_, nonzero := fixedCell(a.items, selections[:pos]).(nonzeroBitRow)
+	return nonzero
 }
 
 // Visit the Cartesian product in place and stop when nothing is known.
@@ -318,7 +328,9 @@ func (r *resolver) indexArray(src runtimeValue, exprs []ir.Expr, ref *arrayRef) 
 			c.axes = composeAxes(c.axes, a.shape, selections)
 			out.candidates = &c
 		} else {
-			out.items, _ = selectArray(a.items, selections).([]any)
+			items, nonzero := rowCells(selectArray(a.items, selections))
+			out.items = items
+			out.nonzeroRow = out.nonzeroRow || nonzero
 		}
 	}
 
@@ -346,7 +358,7 @@ func fixedCell(items []any, selections []index.Selection) any {
 		}
 
 		cell = items[axis.Start]
-		items, _ = cell.([]any)
+		items, _ = rowCells(cell)
 	}
 
 	return cell
@@ -357,7 +369,7 @@ func selectArray(v any, selections []index.Selection) any {
 		return v
 	}
 
-	items, _ := v.([]any)
+	items, nonzero := rowCells(v)
 	sel := selections[0]
 	if items == nil {
 		return nil
@@ -371,6 +383,10 @@ func selectArray(v any, selections []index.Selection) any {
 	for i := range result {
 		index := sel.At(i)
 		result[i] = selectArray(items[index], selections[1:])
+	}
+
+	if nonzero && sel.Count == len(items) {
+		return nonzeroBitRow(result)
 	}
 
 	return result

@@ -9,16 +9,11 @@ import (
 
 func (a *arrayValue) initialize(l limits, element runtimeValue, v any, explicit bool) error {
 	if element.scalar().ScalarBit() && len(a.shape) == 1 {
-		// Copy a deferred row as a unit before splitting it into cells.
-		if src, ok := v.(runtimeValue); ok && src.isBitArray() && src.array.candidates != nil {
-			if err := l.cells(src.array.shape); err != nil {
-				return err
-			}
-
-			v = src.bitRow(nil)
+		var err error
+		v, err = bitRowOperand(l, v)
+		if err != nil {
+			return err
 		}
-
-		v = arrayOperand(v)
 	}
 
 	if src, ok := v.(runtimeValue); ok && src.array != nil {
@@ -208,14 +203,54 @@ func (src runtimeValue) snapshotItems(path []int, rank int) []any {
 	return items
 }
 
+// Resolve candidates as whole rows before splitting them into cells.
+func bitRowOperand(l limits, v any) (any, error) {
+	if src, ok := v.(runtimeValue); ok && src.isBitArray() && src.array.candidates != nil {
+		if err := l.cells(src.array.shape); err != nil {
+			return nil, err
+		}
+
+		v = src.bitRow(nil)
+	}
+
+	return arrayOperand(v), nil
+}
+
+func (element runtimeValue) nestedItems(l limits, shape []int, v any, explicit bool) (any, error) {
+	row, nonzero := v.(nonzeroBitRow)
+	if nonzero {
+		v = []any(row)
+	}
+
+	if len(shape) == 1 && element.scalar().ScalarBit() {
+		var err error
+		v, err = bitRowOperand(l, v)
+		if err != nil {
+			return nil, err
+		}
+
+		if src, ok := v.(runtimeValue); ok && src.isBitArray() {
+			nonzero = src.array.nonzeroRow && len(src.array.writes) == 0
+		}
+	} else {
+		nonzero = false
+	}
+
+	items, err := element.arrayItems(l, shape, v, explicit, true)
+	if err != nil {
+		return nil, err
+	}
+
+	if nonzero {
+		return nonzeroBitRow(items), nil
+	}
+
+	return items, nil
+}
+
 // Convert each leaf using the declared element type. Check every row, not
 // just the first, and copy values when initializing from another array.
 func (element runtimeValue) arrayItems(l limits, shape []int, v any, explicit, nested bool) ([]any, error) {
-	// A register can initialize a scalar bit row at any nesting depth.
-	if nested && len(shape) == 1 && element.scalar().ScalarBit() {
-		v = arrayOperand(v)
-	}
-
 	items, ok := v.([]any)
 	if src, typed := v.(runtimeValue); typed && src.array != nil {
 		if !explicit && !element.matchesElement(src) {
@@ -277,7 +312,7 @@ func (element runtimeValue) arrayItems(l limits, shape []int, v any, explicit, n
 	for i, item := range items {
 		var err error
 		if len(shape) > 1 {
-			out[i], err = element.arrayItems(l, shape[1:], item, explicit, true)
+			out[i], err = element.nestedItems(l, shape[1:], item, explicit)
 		} else {
 			if _, ok := item.([]any); ok {
 				return nil, fmt.Errorf("expected scalar array element")

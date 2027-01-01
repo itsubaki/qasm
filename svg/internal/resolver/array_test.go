@@ -18,6 +18,18 @@ func TestResolve_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name:   "nonzeroRowInMatrix",
+			decl:   `qubit[2] q; bit v=measure q[0]; array[bit,2,2] a={{1,0},{0,1}};`,
+			call:   `array[bit,2,2] c={a[int(v)],"00"}; x q[int(bool(c[0]))]; x q[int(bool(c[1]))];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {0}},
+		},
+		{
+			name:   "nonzeroRowCopyAfterWrite",
+			decl:   `qubit[2] q; bit v=measure q[0]; array[bit,2,2] a={{1,0},{0,1}};`,
+			call:   `array[bit,1,2] c={a[int(v)]}; array[bit,1,2] d=c; c[0,0]=0; x q[int(bool(d[0]))];`,
+			qubits: [][]ir.Qubit{{0}, {1}},
+		},
+		{
 			name:   "copyMeasuredRow",
 			decl:   `qubit[2] q; bit[2] v=measure q; array[bit,2,2] a={v,"01"};`,
 			call:   `array[bit,2,2] b=a; x q[int(b[1,1])];`,
@@ -557,6 +569,39 @@ func TestResolve_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "measuredNonzeroRow",
+			text: `
+				qubit[2] q;
+				bit v=measure q[0];
+				array[bit,2,2] a={{1,0},{0,1}};
+				array[bit,1,2] c={a[int(v)]};
+				c[0,1]=measure q[1]; x q[int(bool(c[0]))];
+			`,
+			want: "static number",
+		},
+		{
+			name: "partialNonzeroRow",
+			text: `
+				qubit[2] q;
+				bit v=measure q[0];
+				array[bit,2,2] a={{1,0},{0,1}};
+				array[bit,1,2] c={a[int(v)]};
+				x q[int(bool(c[0,0:0]))];
+			`,
+			want: "static number",
+		},
+		{
+			name: "overwrittenNonzeroRow",
+			text: `
+				qubit[2] q;
+				bit v=measure q[0];
+				array[bit,2,2] a={{1,0},{0,1}};
+				array[bit,1,2] c={a[int(v)]};
+				c[0,0]=0; x q[int(bool(c[0]))];
+			`,
+			want: "static number",
+		},
 		{
 			name: "copiedRowStillDependsOnMeasurement",
 			text: `qubit[2] q; bit[2] v=measure q; array[bit,2,2] a={v,"01"}; array[bit,2,2] b=a[:]; x q[int(b[0,1])];`,

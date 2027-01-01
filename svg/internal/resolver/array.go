@@ -21,6 +21,19 @@ type arrayValue struct {
 	*arrayWrites
 }
 
+// A nested row can be known to contain a one even when its position is unknown.
+// Keep that fact with the cells so row selections and copies carry it along.
+type nonzeroBitRow []any
+
+func rowCells(v any) ([]any, bool) {
+	if row, ok := v.(nonzeroBitRow); ok {
+		return row, true
+	}
+
+	items, _ := v.([]any)
+	return items, false
+}
+
 // Deferred reads retain their own coordinates, separate from write aliases.
 type arrayCandidates struct {
 	shape []int

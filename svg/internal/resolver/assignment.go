@@ -219,7 +219,13 @@ func (r *resolver) store(dst destination, rhs any) error {
 
 		items := src.array.items
 		for _, i := range dst.path[:len(dst.path)-1] {
-			items = items[i].([]any)
+			// A cell write can clear the last one in the selected row.
+			row, nonzero := rowCells(items[i])
+			if nonzero {
+				items[i] = row
+			}
+
+			items = row
 		}
 
 		items[dst.path[len(dst.path)-1]] = converted
