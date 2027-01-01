@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -68,4 +69,43 @@ func Assign[T, V any](
 	}
 
 	return write(dst, v)
+}
+
+// Sizeof reads the shape of the selected view before evaluating the optional axis.
+func Sizeof(args []ir.Expr, shape func(ir.Expr) ([]int, error), read func(ir.Expr) (any, error)) (uint, error) {
+	if len(args) != 1 && len(args) != 2 {
+		return 0, fmt.Errorf("sizeof expects one or two arguments")
+	}
+
+	dims, err := shape(args[0])
+	if err != nil {
+		return 0, err
+	}
+
+	if len(dims) == 0 {
+		return 0, fmt.Errorf("sizeof requires an array")
+	}
+
+	var axis int64
+	if len(args) == 2 {
+		v, err := read(args[1])
+		if err != nil {
+			return 0, err
+		}
+
+		axis, err = value.Integer(v)
+		if err != nil {
+			return 0, fmt.Errorf("sizeof dimension: %w", err)
+		}
+	}
+
+	if axis < 0 || axis >= int64(len(dims)) {
+		return 0, fmt.Errorf("sizeof dimension %d out of range for rank %d", axis, len(dims))
+	}
+
+	if dims[axis] < 0 {
+		return 0, fmt.Errorf("sizeof dimension %d is unknown", axis)
+	}
+
+	return uint(dims[axis]), nil
 }

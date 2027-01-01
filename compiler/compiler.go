@@ -135,6 +135,7 @@ func newCompiler(dir string, options ...Option) *compiler {
 		}
 	}
 
+	c.env.symbols["sizeof"] = symbol{kind: "function"}
 	for name, arity := range value.Builtins {
 		c.env.symbols[name] = symbol{
 			kind:   "function",

@@ -6,6 +6,7 @@ import (
 	"reflect"
 
 	"github.com/itsubaki/q"
+	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
@@ -179,9 +180,17 @@ func (e *executor) runFunction(fn *ir.FunctionDefinition) (any, error) {
 }
 
 func (e *executor) callBuiltin(expr *ir.CallExpr) (any, error) {
+	if expr.Name == "sizeof" {
+		return eval.Sizeof(expr.Args, e.shape, e.operand)
+	}
+
 	args, err := e.values(expr.Args)
 	if err != nil {
 		return nil, err
+	}
+
+	if value.IsBitBuiltin(expr.Name) {
+		return value.Builtin(expr.Name, args...)
 	}
 
 	for _, arg := range args {
@@ -223,15 +232,44 @@ func (a *array) claim(seen map[any]bool) bool {
 	return true
 }
 
-func (e *executor) arrayArgument(arr *array, typ ir.Type) error {
+func (e *executor) shape(expr ir.Expr) ([]int, error) {
+	v, err := e.expr(expr)
+	if err != nil {
+		return nil, err
+	}
+
+	switch a := v.(type) {
+	case *array:
+		return e.dimensions(a)
+	case register:
+		if a.array {
+			return []int{len(a.qubits) + len(a.clbits)}, nil
+		}
+	case []bool:
+		return []int{len(a)}, nil
+	}
+
+	return nil, fmt.Errorf("sizeof requires an array")
+}
+
+func (e *executor) dimensions(arr *array) ([]int, error) {
 	var dimensions []int
 	for _, expr := range arr.typ.Dimensions {
 		size, err := e.size(expr)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		dimensions = append(dimensions, size)
+	}
+
+	return dimensions, nil
+}
+
+func (e *executor) arrayArgument(arr *array, typ ir.Type) error {
+	dimensions, err := e.dimensions(arr)
+	if err != nil {
+		return err
 	}
 
 	if err := semantic.CheckShape(typ, dimensions, e.size); err != nil {

@@ -136,6 +136,106 @@ func TestExecute(t *testing.T) {
 		want want
 	}{
 		{
+			name: "sevenDimensions",
+			text: `array[int,1,1,1,1,1,1,2] a; uint n=sizeof(a,6);`,
+			want: want{
+				Variables: map[string]any{
+					"n": uint(2),
+				},
+			},
+		},
+		{
+			name: "capturedCastWidth",
+			text: `const int n=4; uint[n] x=5; bit[4] y; if(true){const int n=3; y=bit[4](x);}`,
+			want: want{
+				Clbits: map[string][]bool{
+					"y": {false, true, false, true},
+				},
+			},
+		},
+		{
+			name: "explicitFloatAngle",
+			text: `int i=0; angle[4] a=angle[4](float(i)); bit[4] b=bit[4](a);`,
+			want: want{
+				Clbits: map[string][]bool{
+					"b": {false, false, false, false},
+				},
+			},
+		},
+		{
+			name: "sizeofParameter",
+			text: `
+				def width(readonly array[int, #dim=2] a) -> uint {
+					const uint n = sizeof(a[0]);
+					bit[n] b;
+					return sizeof(b);
+				}
+				array[int, 2, 5] a;
+				uint rows = sizeof(a);
+				uint cols = sizeof(a, 1);
+				uint selected = width(a[:, 0:2:4]);
+				uint full = width(a);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"rows":     uint(2),
+					"cols":     uint(5),
+					"selected": uint(3),
+					"full":     uint(5),
+				},
+			},
+		},
+		{
+			name: "sizeofRegister",
+			text: `qubit[3] q; let a=q[1:2]; const uint n=sizeof(a); bit[n] b="01"; uint count=sizeof(b);`,
+			want: want{
+				Variables: map[string]any{
+					"count": uint(2),
+				},
+				Clbits: map[string][]bool{
+					"b": {false, true},
+				},
+			},
+		},
+		{
+			name: "rotateUint",
+			text: `uint[6] a=37; uint count=popcount(a); uint[6] left=rotl(a,3); uint[6] right=rotr(a,-9); bit[6] bits=bit[6](left);`,
+			want: want{
+				Variables: map[string]any{
+					"a":     uint(37),
+					"count": uint(3),
+					"left":  uint(44),
+					"right": uint(44),
+				},
+				Clbits: map[string][]bool{
+					"bits": {true, false, true, true, false, false},
+				},
+			},
+		},
+		{
+			name: "rotateAngle",
+			text: `angle[4] a=pi; bit[4] b=bit[4](rotr(a,1)); uint n=popcount(a);`,
+			want: want{
+				Variables: map[string]any{
+					"n": uint(1),
+				},
+				Clbits: map[string][]bool{
+					"b": {false, true, false, false},
+				},
+			},
+		},
+		{
+			name: "rotateConstant",
+			text: `const bit[8] a="00101010"; const bit[8] b=rotl(a,3); const uint n=popcount(b); bit[n] c="101"; bit[8] d=rotr(b,3);`,
+			want: want{
+				Clbits: map[string][]bool{
+					"b": {false, true, false, true, false, false, false, true},
+					"c": {true, false, true},
+					"d": {false, false, true, false, true, false, true, false},
+				},
+			},
+		},
+		{
 			name: "unsignedCompoundEvaluatesIndexOnce",
 			text: `
 				def selectBit(mutable array[uint[4],2] a) -> int {
@@ -2615,6 +2715,116 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "eightDimensions",
+			text: `array[int,1,1,1,1,1,1,1,1] a;`,
+			want: "array rank exceeds 7",
+		},
+		{
+			name: "eightDimensionalCast",
+			text: `array[int,1] a; if(false){array[int,1,1,1,1,1,1,1,1](a);}`,
+			want: "array rank exceeds 7",
+		},
+		{
+			name: "eightDimensionalParameter",
+			text: `def f(mutable array[int,1,1,1,1,1,1,1,1] a){}`,
+			want: "array rank exceeds 7",
+		},
+		{
+			name: "computedRank",
+			text: `const uint n=4; def f(readonly array[int,#dim=2*n] a){}`,
+			want: "array rank exceeds 7",
+		},
+		{
+			name: "castBoolToAngle",
+			text: `bool b=true; angle[4] a=angle[4](b);`,
+			want: "cannot cast bool to angle",
+		},
+		{
+			name: "castIntToAngle",
+			text: `int[4] i=1; if(false){angle[4](i);}`,
+			want: "cannot cast int to angle",
+		},
+		{
+			name: "castUintToAngle",
+			text: `def f(uint[4] x)->angle[4]{return angle[4](x);}`,
+			want: "cannot cast uint to angle",
+		},
+		{
+			name: "arrayCastToAngle",
+			text: `array[int,2] a; array[angle[4],2] b=array[angle[4],2](a);`,
+			want: "cannot cast int to angle",
+		},
+		{
+			name: "skippedWidthMismatch",
+			text: `int[8] x=1; if(false){bit[3] b=bit[3](x);}`,
+			want: "integer to bit width mismatch",
+		},
+		{
+			name: "skippedAssignmentWidth",
+			text: `int[8] x=1; if(false){x="111";}`,
+			want: "bit to integer width mismatch",
+		},
+		{
+			name: "uncalledCastWidth",
+			text: `def f(int[8] a)->bit[3]{return bit[3](a);}`,
+			want: "integer to bit width mismatch",
+		},
+		{
+			name: "skippedArgumentWidth",
+			text: `def f(bit[3] b) {} int[8] n=1; if(false){f(n);}`,
+			want: "integer to bit width mismatch",
+		},
+		{
+			name: "skippedArrayElementWidth",
+			text: `array[int[4],2] a; if(false){array[bit[2],2](a);}`,
+			want: "integer to bit width mismatch",
+		},
+		{
+			name: "uncalledReturnWidth",
+			text: `def f(int[8] a)->bit[3]{return a;}`,
+			want: "integer to bit width mismatch",
+		},
+		{
+			name: "shortCircuitWidth",
+			text: `const int n=4; bit[2] b; bool v=true || bool(uint[n](b));`,
+			want: "bit to integer width mismatch",
+		},
+		{
+			name: "sizeofScalar",
+			text: `int n=1; uint x=sizeof(n);`,
+			want: "sizeof requires an array",
+		},
+		{
+			name: "sizeofNegativeDimension",
+			text: `array[int,2] a; sizeof(a,-1);`,
+			want: "out of range",
+		},
+		{
+			name: "sizeofInvalidAxis",
+			text: `def f(readonly array[int,#dim=2] a){sizeof(a,2);}`,
+			want: "out of range",
+		},
+		{
+			name: "sizeofNonInteger",
+			text: `array[int,2] a; sizeof(a,0.5);`,
+			want: "expected an integer",
+		},
+		{
+			name: "rotateUnsized",
+			text: `uint a=2; rotl(a,1);`,
+			want: "explicit uint width",
+		},
+		{
+			name: "rotateDistance",
+			text: `rotr("01",true);`,
+			want: "integer distance",
+		},
+		{
+			name: "popcountFloat",
+			text: `if(false){popcount(2.0);}`,
+			want: "requires bit, uint or angle",
+		},
+		{
 			name: "bitMatrixOperand",
 			text: `array[bit,2,2] a; if(false){int n=int((~a)[0]);}`,
 			want: "unexpected array operand",
@@ -3001,7 +3211,7 @@ func TestExecute_invalid(t *testing.T) {
 		},
 		{
 			name: "nestedInvalidShiftCount",
-			text: `def f(){switch((1 << angle[3](1))/angle[3](1)){case 1{}}}`,
+			text: `def f(){switch((1 << angle[3](1.0))/angle[3](1.0)){case 1{}}}`,
 			want: "switch requires an integer",
 		},
 		{
@@ -4243,7 +4453,7 @@ func TestExecute_invalid(t *testing.T) {
 		{
 			name: "unaryPlusBoolean",
 			text: `bool b = +true;`,
-			want: "unexpected type: bool",
+			want: "unexpected operand bool",
 		},
 		{
 			name: "unaryPlusQubit",

@@ -159,7 +159,11 @@ func (c *compiler) expr(tree antlr.ParseTree) (ir.Expr, error) {
 			return nil, err
 		}
 
-		if len(args) != sym.params {
+		if name == "sizeof" {
+			if len(args) != 1 && len(args) != 2 {
+				return nil, fmt.Errorf("sizeof expects one or two arguments, got %d", len(args))
+			}
+		} else if len(args) != sym.params {
 			return nil, fmt.Errorf("%s expects %d arguments, got %d", name, sym.params, len(args))
 		}
 

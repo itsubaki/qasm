@@ -181,6 +181,38 @@ func TestNewLayout_broadcast(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "sizeofSlice",
+			decl: `qubit[3] q; array[int,2,4] a; const uint n=sizeof(a[0,1:2]);`,
+			call: `x q[n];`,
+			qubits: [][]ir.Qubit{
+				{2},
+			},
+		},
+		{
+			name: "sizeofArgument",
+			decl: `qubit[3] q; def width(readonly array[int,#dim=2] a)->uint{return sizeof(a,1);} array[int,2,1] a;`,
+			call: `x q[width(a)];`,
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
+			name: "rotateAndCount",
+			decl: `qubit[3] q; const bit[4] b=rotl("1001",1);`,
+			call: `x q[popcount(b)];`,
+			qubits: [][]ir.Qubit{
+				{2},
+			},
+		},
+		{
+			name: "rotateRight",
+			decl: `qubit[3] q; uint[3] a=2;`,
+			call: `x q[rotr(a,1)];`,
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
 			name: "negativeAliasIndex",
 			decl: "qubit[3] q; let a = q[0:1];",
 			call: "x a[-1]; x q[-3]; x q[-1];",
@@ -591,6 +623,31 @@ func TestNewLayout_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "eightDimensionalParameter",
+			text: `def f(mutable array[int,1,1,1,1,1,1,1,1] a){}`,
+			want: "array rank exceeds 7",
+		},
+		{
+			name: "castIntToAngle",
+			text: `int[4] i=1; if(false){angle[4](i);}`,
+			want: "cannot cast int to angle",
+		},
+		{
+			name: "skippedAssignmentWidth",
+			text: `int[8] n=1; if(false){n="111";}`,
+			want: "bit to integer width mismatch",
+		},
+		{
+			name: "sizeofNegativeDimension",
+			text: `array[int,2] a; sizeof(a,-1);`,
+			want: "out of range",
+		},
+		{
+			name: "rotateDistance",
+			text: `rotr("01",true);`,
+			want: "integer distance",
+		},
 		{
 			name: "unknownWireExpression",
 			text: `qubit[2] q;bit b=measure q[0];reset q[int(b)];`,
@@ -1185,7 +1242,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleSubtractionWraps",
-			decl: "const angle[2] a = pi; const int x = int(float(angle[2](0) - a)); const int n = x + 1;",
+			decl: "const angle[2] a = pi; const int x = int(float(angle[2](0.0) - a)); const int n = x + 1;",
 			want: want{
 				Qubits: 4,
 				Wires:  8,

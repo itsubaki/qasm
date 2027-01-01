@@ -29,11 +29,21 @@ func Builtins(yield func(string, int) bool) {
 		}
 	}
 
+	for name, arity := range bitFunctions {
+		if !yield(name, arity) {
+			return
+		}
+	}
+
 	yield("mod", 2)
 }
 
 // Builtin evaluates a built-in mathematical function on evaluated arguments.
 func Builtin(name string, args ...any) (any, error) {
+	if IsBitBuiltin(name) {
+		return bitBuiltin(name, args)
+	}
+
 	if name == "mod" {
 		if len(args) != 2 {
 			return nil, fmt.Errorf("mod expects two arguments")
@@ -86,4 +96,113 @@ func Builtin(name string, args ...any) (any, error) {
 	}
 
 	return result, nil
+}
+
+var bitFunctions = map[string]int{
+	"popcount": 1,
+	"rotl":     2,
+	"rotr":     2,
+}
+
+func IsBitBuiltin(name string) bool {
+	_, ok := bitFunctions[name]
+	return ok
+}
+
+// BitBuiltinType checks both known operands and runtime operands in diagrams.
+func BitBuiltinType(name string, args []Type) (Type, error) {
+	if arity, ok := bitFunctions[name]; !ok || len(args) != arity {
+		return Type{}, fmt.Errorf("invalid bit function or argument count: %s", name)
+	}
+
+	t := args[0]
+	switch t.Kind {
+	case "bit", "":
+	case "angle", "uint":
+		if t.UnsizedInteger() {
+			return Type{}, fmt.Errorf("%s requires an explicit uint width", name)
+		}
+	default:
+		return Type{}, fmt.Errorf("%s requires bit, uint or angle", name)
+	}
+
+	if name == "popcount" {
+		return Type{
+			Kind:  "uint",
+			Width: Unsized,
+		}, nil
+	}
+
+	if args[1].Kind != "" && !args[1].CanBeInteger() {
+		return Type{}, fmt.Errorf("%s requires an integer distance", name)
+	}
+
+	return t, nil
+}
+
+func bitBuiltin(name string, args []any) (any, error) {
+	types := make([]Type, len(args))
+	for i, arg := range args {
+		types[i] = OperandOf(arg)
+	}
+
+	if _, err := BitBuiltinType(name, types); err != nil {
+		return nil, err
+	}
+
+	t := types[0]
+	width := t.Width
+	if t.ScalarBit() {
+		width = 1
+	}
+
+	if t.Kind == "" {
+		return nil, fmt.Errorf("%s requires bit, uint or angle", name)
+	}
+
+	v, err := Cast(args[0], "bit", width)
+	if err != nil {
+		return nil, err
+	}
+
+	bits, ok := v.([]bool)
+	if !ok {
+		return nil, fmt.Errorf("%s requires bit, uint or angle", name)
+	}
+
+	if name == "popcount" {
+		var count uint
+		for _, bit := range bits {
+			if bit {
+				count++
+			}
+		}
+
+		return count, nil
+	}
+
+	distance, err := Integer(args[1])
+	if err != nil {
+		return nil, err
+	}
+
+	if width == 0 || t.ScalarBit() {
+		return args[0], nil
+	}
+
+	n := int(distance % int64(width))
+	if name == "rotr" {
+		n = -n
+	}
+
+	if n < 0 {
+		n += width
+	}
+
+	rotated := append(bits[n:], bits[:n]...)
+	if t.BitVector() {
+		return rotated, nil
+	}
+
+	return CastOperand(rotated, t.Kind, width)
 }

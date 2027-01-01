@@ -258,6 +258,10 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			return nil, err
 		}
 
+		if err := value.CheckAngleCast(runtimeOperand(readBits(v)).typ, value.Type{Kind: expr.Type.Kind}); err != nil {
+			return nil, err
+		}
+
 		return r.cast(v, expr.Type)
 	case *ir.UnaryExpr:
 		v, err := r.eval(expr.Value)

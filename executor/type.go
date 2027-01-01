@@ -196,6 +196,12 @@ func (e *executor) convert(val any, typ ir.Type, explicit bool) (any, error) {
 		return nil, err
 	}
 
+	if explicit {
+		if err := value.CheckAngleCast(value.OperandOf(val), scalar); err != nil {
+			return nil, err
+		}
+	}
+
 	return value.CastOperand(val, scalar.Kind, scalar.Width)
 }
 

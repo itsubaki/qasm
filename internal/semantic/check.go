@@ -3,6 +3,8 @@ package semantic
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/internal/eval"
@@ -30,15 +32,21 @@ type Scope interface {
 
 type checker struct {
 	Scope
-	returnsValue bool
+	returnType     *ir.Type
+	shapeConstants map[string]bool
 }
 
 func (e checker) enclosed() checker {
 	e.Scope = e.Child()
+	e.shapeConstants = maps.Clone(e.shapeConstants)
 	return e
 }
 
 func (e checker) lookupConstant(name string) (bool, bool) {
+	if e.shapeConstants[name] {
+		return true, true
+	}
+
 	s, ok := e.Lookup(name)
 	return s.Constant, ok
 }
@@ -48,10 +56,62 @@ func (e checker) constantExpr(expr ir.Expr) bool {
 }
 
 func Check(scope Scope, ops []ir.Op) error {
-	return checker{Scope: scope.Child()}.checkBlock(ops)
+	return checker{
+		Scope:          scope.Child(),
+		shapeConstants: make(map[string]bool),
+	}.checkBlock(ops)
+}
+
+// The static pass has types but no array storage. Defer shape-dependent
+// constants to execution, where each call has its own argument dimensions.
+func (e checker) needsShape(expr ir.Expr) bool {
+	if e.shapeConstants == nil {
+		return false
+	}
+
+	var found bool
+	eval.Walk(func(v ir.Expr) bool {
+		switch x := v.(type) {
+		case *ir.CallExpr:
+			found = found || x.Name == "sizeof"
+		case *ir.Identifier:
+			found = found || e.shapeConstants[x.Name]
+		case *ir.CastExpr:
+			found = found || e.needsShape(x.Type.Size)
+		}
+
+		return !found
+	}, expr)
+
+	return found
+}
+
+func (e checker) Bind(name string, sym Symbol) {
+	delete(e.shapeConstants, name)
+	e.Scope.Bind(name, sym)
+}
+
+// Capture widths in the declaring scope before nested names can shadow them.
+func (e checker) capture(t ir.Type) ir.Type {
+	if t.Size != nil && e.constantExpr(t.Size) {
+		if n, err := e.size(t.Size); err == nil && n != value.Unsized {
+			t.Size = &ir.Literal{Value: int64(n)}
+		}
+	}
+
+	if t.Element != nil {
+		element := e.capture(*t.Element)
+		t.Element = &element
+	}
+
+	return t
 }
 
 func (e checker) size(x ir.Expr) (int, error) {
+	if e.needsShape(x) {
+		return value.Unsized, nil
+	}
+
 	v, err := e.Eval(x)
 	if err != nil {
 		return 0, err
@@ -73,20 +133,12 @@ func (e checker) checkWidth(typ ir.Type) error {
 	return constant.Lookup(e.lookupConstant).CheckWidth(typ, e.size)
 }
 
-func (e checker) checkExpressions(exprs ...ir.Expr) error {
-	if err := e.checkReferences(exprs...); err != nil {
-		return err
-	}
-
-	return constant.Lookup(e.lookupConstant).CheckCasts(e.size, exprs...)
-}
-
 func (e checker) checkTypeReferences(typ ir.Type) error {
-	if err := e.checkReferences(typ.Size, typ.Rank); err != nil {
+	if err := e.checkExpressions(typ.Size, typ.Rank); err != nil {
 		return err
 	}
 
-	if err := e.checkReferences(typ.Dimensions...); err != nil {
+	if err := e.checkExpressions(typ.Dimensions...); err != nil {
 		return err
 	}
 
@@ -98,7 +150,7 @@ func (e checker) checkTypeReferences(typ ir.Type) error {
 }
 
 // Check references and bit widths even in skipped expressions.
-func (e checker) checkReferences(exprs ...ir.Expr) error {
+func (e checker) checkExpressions(exprs ...ir.Expr) error {
 	var err error
 	eval.Walk(func(expr ir.Expr) bool {
 		if err != nil {
@@ -107,7 +159,7 @@ func (e checker) checkReferences(exprs ...ir.Expr) error {
 
 		switch x := expr.(type) {
 		case *ir.CastExpr:
-			if err = e.checkTypeReferences(x.Type); err == nil {
+			if err = e.checkWidth(x.Type); err == nil {
 				err = e.checkCast(x)
 			}
 		case *ir.UnaryExpr:
@@ -117,7 +169,14 @@ func (e checker) checkReferences(exprs ...ir.Expr) error {
 		case *ir.BinaryExpr:
 			err = e.checkBitOperation(x.Operator, x.Left, x.Right)
 		case *ir.CallExpr:
-			err = e.checkArrayArgs(x)
+			switch {
+			case x.Name == "sizeof":
+				err = e.checkSizeof(x)
+			case value.IsBitBuiltin(x.Name):
+				_, err = e.expressionType(x)
+			default:
+				err = e.checkArguments(x)
+			}
 		case *ir.IndexExpr:
 			_, err = e.indexedType(x)
 		}
@@ -128,18 +187,80 @@ func (e checker) checkReferences(exprs ...ir.Expr) error {
 	return err
 }
 
-func (e checker) checkArrayArgs(call *ir.CallExpr) error {
+func (e checker) checkSizeof(call *ir.CallExpr) error {
+	if len(call.Args) != 1 && len(call.Args) != 2 {
+		return fmt.Errorf("sizeof expects one or two arguments")
+	}
+
+	t, err := e.expressionType(call.Args[0])
+	if err != nil {
+		return err
+	}
+
+	rank := t.rank
+	switch {
+	case t.BitVector(), t.Kind == "qubit":
+		rank = 1
+	case t.Kind == "array", t.Kind == "":
+	default:
+		return fmt.Errorf("sizeof requires an array")
+	}
+
+	if len(call.Args) == 1 {
+		return nil
+	}
+
+	axis := call.Args[1]
+	if !e.constantExpr(axis) || e.needsShape(axis) {
+		dim, err := e.expressionType(axis)
+		if err != nil {
+			return err
+		}
+
+		if dim.Kind != "" && !dim.CanBeInteger() {
+			return fmt.Errorf("sizeof dimension requires an integer")
+		}
+
+		return nil
+	}
+
+	v, err := e.Eval(axis)
+	if err != nil {
+		return err
+	}
+
+	i, err := value.Integer(v)
+	if err != nil {
+		return fmt.Errorf("sizeof dimension: %w", err)
+	}
+
+	if i < 0 || rank > 0 && i >= int64(rank) {
+		return fmt.Errorf("sizeof dimension %d out of range for rank %d", i, rank)
+	}
+
+	return nil
+}
+
+func (e checker) checkArguments(call *ir.CallExpr) error {
 	sym, ok := e.Lookup(call.Name)
 	if !ok || sym.Function == nil {
 		return nil
 	}
 
 	for i, param := range sym.Function.Params {
-		if i >= len(call.Args) || param.Type.Kind != "array" {
-			continue
+		if i >= len(call.Args) {
+			break
 		}
 
 		arg := call.Args[i]
+		if param.Type.Kind != "array" {
+			if err := e.checkConversion(e.declared(param.Type).Type, arg); err != nil {
+				return err
+			}
+
+			continue
+		}
+
 		unresolved := false
 		err := CheckArrayAccess(arg, param, func(name string) bool {
 			symbol, ok := e.Lookup(name)
@@ -191,6 +312,10 @@ func (e checker) checkOp(op ir.Op) error {
 			return err
 		}
 
+		if err := e.checkConversion(e.declared(op.Type).Type, op.Value); err != nil {
+			return err
+		}
+
 		if op.Constant && !op.Input && op.Type.Kind != "qubit" {
 			if op.Type.Kind == "int" || op.Type.Kind == "uint" {
 				src, err := e.expressionType(op.Value)
@@ -203,12 +328,23 @@ func (e checker) checkOp(op ir.Op) error {
 				}
 			}
 
+			if e.needsShape(op.Value) || e.needsShape(op.Type.Size) {
+				if !e.constantExpr(op.Value) {
+					return fmt.Errorf("const %q requires a constant expression", op.Name)
+				}
+
+				e.Bind(op.Name, Symbol{Type: e.capture(op.Type), Constant: true})
+				e.shapeConstants[op.Name] = true
+				return nil
+			}
+
+			delete(e.shapeConstants, op.Name)
 			return e.Declare(op)
 		}
 
 		typ := op.Type
 		typ.ReadOnly = typ.ReadOnly || op.Input
-		e.Bind(op.Name, Symbol{Type: typ})
+		e.Bind(op.Name, Symbol{Type: e.capture(typ)})
 	case *ir.Alias:
 		if err := e.checkExpressions(op.Value); err != nil {
 			return err
@@ -228,20 +364,37 @@ func (e checker) checkOp(op ir.Op) error {
 			return err
 		}
 
-		return e.checkExpressions(op.Target, op.Value)
+		if err := e.checkExpressions(op.Target, op.Value); err != nil {
+			return err
+		}
+
+		if op.Operator == "=" {
+			dst, err := e.expressionType(op.Target)
+			if err != nil {
+				return err
+			}
+
+			return e.checkConversion(dst.Type, op.Value)
+		}
 	case *ir.ExpressionStatement:
 		return e.checkExpressions(op.Expression)
 	case *ir.Return:
 		// A return expression may terminate execution before producing a value.
-		if !e.returnsValue && op.Value != nil {
+		if e.returnType == nil && op.Value != nil {
 			return fmt.Errorf("void function returned a value")
 		}
 
-		if e.returnsValue && op.Value == nil {
+		if e.returnType != nil && op.Value == nil {
 			return fmt.Errorf("missing return value")
 		}
 
-		return e.checkExpressions(op.Value)
+		if err := e.checkExpressions(op.Value); err != nil {
+			return err
+		}
+
+		if e.returnType != nil {
+			return e.checkConversion(e.declared(*e.returnType).Type, op.Value)
+		}
 	case *ir.Reset:
 		return e.checkExpressions(op.Operand)
 	case *ir.Barrier:
@@ -269,6 +422,10 @@ func (e checker) checkOp(op ir.Op) error {
 
 			if !e.constantExpr(mod.Argument) {
 				return fmt.Errorf("control count requires a constant expression")
+			}
+
+			if e.needsShape(mod.Argument) {
+				continue
 			}
 
 			v, err := e.Eval(mod.Argument)
@@ -323,11 +480,13 @@ func (e checker) checkOp(op ir.Op) error {
 
 		return child.checkBlock(op.Body)
 	case *ir.FunctionDefinition:
-		e.Bind(op.Name, Symbol{Function: op})
+		// Retain the signature's lexical widths for calls from inner scopes.
+		fn := *op
+		fn.Params = slices.Clone(op.Params)
+		e.Bind(op.Name, Symbol{Function: &fn})
 		child := e.enclosed()
-		child.returnsValue = op.ReturnType != nil
 
-		for _, param := range op.Params {
+		for i, param := range op.Params {
 			if err := child.checkWidth(param.Type); err != nil {
 				return err
 			}
@@ -343,13 +502,18 @@ func (e checker) checkOp(op ir.Op) error {
 				typ.Rank = &ir.Literal{Value: int64(rank)}
 			}
 
-			child.Bind(param.Name, Symbol{Type: typ})
+			fn.Params[i].Type = child.capture(typ)
+			child.Bind(param.Name, Symbol{Type: fn.Params[i].Type})
 		}
 
 		if op.ReturnType != nil {
 			if err := child.checkWidth(*op.ReturnType); err != nil {
 				return err
 			}
+
+			result := child.capture(*op.ReturnType)
+			fn.ReturnType = &result
+			child.returnType = &result
 		}
 
 		return child.checkBlock(op.Body)
@@ -381,14 +545,14 @@ func (e checker) checkOp(op ir.Op) error {
 		}
 
 		child := e.enclosed()
-		child.Bind(op.Variable, Symbol{Type: op.Type})
+		child.Bind(op.Variable, Symbol{Type: e.capture(op.Type)})
 		return child.checkBlock(op.Body)
 	case *ir.Switch:
 		if err := e.checkExpressions(op.Value); err != nil {
 			return err
 		}
 
-		if _, err := SwitchCases(e.Scope, op); err != nil {
+		if _, err := e.switchCases(op); err != nil {
 			return err
 		}
 
@@ -420,8 +584,7 @@ func (e checker) checkSubject(expr ir.Expr) error {
 }
 
 // The nil key denotes default. A matching case can itself have an empty body.
-func SwitchCases(scope Scope, op *ir.Switch) (map[any][]ir.Op, error) {
-	e := checker{Scope: scope}
+func (e checker) switchCases(op *ir.Switch) (map[any][]ir.Op, error) {
 	cases := make(map[any][]ir.Op)
 	for _, item := range op.Cases {
 		if item.Default {
@@ -436,6 +599,10 @@ func SwitchCases(scope Scope, op *ir.Switch) (map[any][]ir.Op, error) {
 
 			if !e.constantExpr(expr) {
 				return nil, fmt.Errorf("switch case requires a constant expression")
+			}
+
+			if e.needsShape(expr) {
+				continue
 			}
 
 			val, err := e.Eval(expr)
@@ -483,7 +650,7 @@ func SwitchBody(scope Scope, op *ir.Switch, subject any) ([]ir.Op, error) {
 		return nil, err
 	}
 
-	cases, err := SwitchCases(scope, op)
+	cases, err := (checker{Scope: scope}).switchCases(op)
 	if err != nil {
 		return nil, err
 	}

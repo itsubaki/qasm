@@ -529,6 +529,21 @@ func TestCompile_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "sizeofMissingArray",
+			text: `sizeof();`,
+			want: "one or two arguments",
+		},
+		{
+			name: "sizeofExtraAxis",
+			text: `array[int,1] a; sizeof(a,0,1);`,
+			want: "one or two arguments",
+		},
+		{
+			name: "rotationMissingDistance",
+			text: `rotl("10");`,
+			want: "expects 2 arguments",
+		},
+		{
 			name: "emptySwitch",
 			text: `switch (1) {}`,
 			want: "at least one case",

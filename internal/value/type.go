@@ -59,6 +59,10 @@ func IsBitArray(rank int, elementKind string, sized bool) bool {
 // by a bit register. The resolved lengths are checked when copying cells.
 func CheckArrayCast(src Type, from int, dst Type, to int) error {
 	if from == to {
+		if err := CheckAngleCast(src, dst); err != nil {
+			return err
+		}
+
 		if src.BitVector() && dst.UnsizedInteger() {
 			return fmt.Errorf("bit register cast requires an explicit %s width", dst.Kind)
 		}
@@ -460,6 +464,15 @@ func (t Type) preservesBits(dst Type) bool {
 
 	return t.BitVector() && (dst.CanBeInteger() || dst.Kind == "angle") ||
 		dst.BitVector() && (t.CanBeInteger() || t.Kind == "angle")
+}
+
+// CheckAngleCast distinguishes explicit angle casts from numeric gate arguments.
+func CheckAngleCast(src, dst Type) error {
+	if dst.Kind == "angle" && !src.MayFloat && (src.CanBeInteger() || src.Kind == "bool") {
+		return fmt.Errorf("cannot cast %s to angle", src.Kind)
+	}
+
+	return nil
 }
 
 // CheckCast checks the shape of a conversion before runtime values are known.

@@ -25,6 +25,13 @@ func (e checker) declared(t ir.Type) inferredType {
 		},
 	}
 
+	if t.Size != nil && e.constantExpr(t.Size) {
+		if width, err := e.size(t.Size); err == nil && width != value.Unsized {
+			result.Width = width
+			result.DynamicWidth = false
+		}
+	}
+
 	if t.Kind == "array" {
 		result.element = t.Element
 		result.rank = e.arrayRank(t)
@@ -106,6 +113,25 @@ func (e checker) expressionType(expr ir.Expr) (inferredType, error) {
 	case *ir.CallExpr:
 		sym, defined := e.Lookup(x.Name)
 		if !defined {
+			if x.Name == "sizeof" {
+				return e.declared(ir.Type{Kind: "uint"}), nil
+			}
+
+			if value.IsBitBuiltin(x.Name) {
+				args := make([]value.Type, len(x.Args))
+				for i, arg := range x.Args {
+					t, err := e.expressionType(arg)
+					if err != nil {
+						return inferredType{}, err
+					}
+
+					args[i] = t.operandType()
+				}
+
+				t, err := value.BitBuiltinType(x.Name, args)
+				return computed(t), err
+			}
+
 			if x.Name == "mod" && len(x.Args) == 2 {
 				return e.binaryType("mod", x.Args[0], x.Args[1])
 			}
@@ -155,7 +181,7 @@ func (e checker) binaryType(op string, lhs, rhs ir.Expr) (inferredType, error) {
 	}
 
 	b := value.Operand{Type: right.operandType()}
-	if op == "**" && e.constantExpr(rhs) {
+	if op == "**" && e.constantExpr(rhs) && !e.needsShape(rhs) {
 		b.Constant, _ = e.Eval(rhs)
 	}
 
@@ -197,6 +223,29 @@ func (e checker) checkBitOperation(op string, left, right ir.Expr) error {
 	return nil
 }
 
+// Check implicit bit conversions only when both types are known.
+// Measurements have a separate shape check against the quantum operand.
+func (e checker) checkConversion(dst value.Type, expr ir.Expr) error {
+	if expr == nil || dst.Kind == "" || dst.Kind == "array" || dst.Kind == "qubit" {
+		return nil
+	}
+
+	if _, ok := expr.(*ir.MeasureExpr); ok {
+		return nil
+	}
+
+	src, err := e.expressionType(expr)
+	if err != nil {
+		return err
+	}
+
+	if dst.Kind != "bit" && src.Kind != "bit" {
+		return nil
+	}
+
+	return value.CheckCast(src.operandType(), dst)
+}
+
 func (e checker) checkCast(cast *ir.CastExpr) error {
 	dst := e.declared(cast.Type)
 	if dst.element != nil {
@@ -205,15 +254,22 @@ func (e checker) checkCast(cast *ir.CastExpr) error {
 			return err
 		}
 
-		return value.CheckArrayCast(e.declared(*src.element).Type, src.rank, e.declared(*dst.element).Type, dst.rank)
+		from, to := e.declared(*src.element).Type, e.declared(*dst.element).Type
+		if err := value.CheckArrayCast(from, src.rank, to, dst.rank); err != nil {
+			return err
+		}
+
+		if src.rank == dst.rank {
+			return value.CheckCast(from, to)
+		}
+
+		return nil
 	}
 
 	if dst.BitVector() {
-		return e.checkBitOperand(cast.Value)
-	}
-
-	if !dst.UnsizedInteger() {
-		return nil
+		if err := e.checkBitOperand(cast.Value); err != nil {
+			return err
+		}
 	}
 
 	src, err := e.expressionType(cast.Value)
@@ -221,9 +277,13 @@ func (e checker) checkCast(cast *ir.CastExpr) error {
 		return err
 	}
 
-	if src.operandType().BitVector() {
+	if dst.UnsizedInteger() && src.operandType().BitVector() {
 		return fmt.Errorf("bit register cast requires an explicit %s width", dst.Kind)
 	}
 
-	return nil
+	if err := value.CheckAngleCast(src.operandType(), dst.Type); err != nil {
+		return err
+	}
+
+	return value.CheckCast(src.operandType(), dst.Type)
 }
