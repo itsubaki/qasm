@@ -57,7 +57,7 @@ func (e *executor) reference(expr ir.Expr, dst *wordView, write bool) (*binding,
 		if kind, width := value.OperandType(sym.value); (kind == "uint" || kind == "int" || kind == "angle") && width > 0 {
 			dst.word = sym
 			dst.bits = classical(make([]bool, width), true)
-			return e.index(dst.bits, wordIndex, expr.Indices...)
+			return e.index(dst.bits, expr.Indices...)
 		}
 
 		if dst.word != nil {
@@ -65,10 +65,10 @@ func (e *executor) reference(expr ir.Expr, dst *wordView, write bool) (*binding,
 			// including a single bit selected from the original word.
 			reg := sym.value.(register)
 			reg.array = true
-			return e.index(reg, wordIndex, expr.Indices...)
+			return e.index(reg, expr.Indices...)
 		}
 
-		return e.index(sym.value, registerIndex, expr.Indices...)
+		return e.index(sym.value, expr.Indices...)
 	default:
 		if write {
 			return nil, fmt.Errorf("invalid assignment target %T", expr)

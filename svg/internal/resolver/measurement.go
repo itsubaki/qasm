@@ -334,7 +334,7 @@ func (r *resolver) bitOffsets(ref *arrayRef, src runtimeValue, chain []*ir.Index
 			return nil, false, fmt.Errorf("expected one register index")
 		}
 
-		indices, array, err := r.indices(index.Indices[0], len(offsets), word)
+		indices, array, err := r.indices(index.Indices[0], len(offsets))
 		if err != nil {
 			return nil, false, err
 		}

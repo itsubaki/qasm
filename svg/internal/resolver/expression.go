@@ -364,7 +364,7 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef, hasNext bool) (a
 		return result, word, r.evalAll(expr.Indices)
 	}
 
-	indices, multiple, err := r.indices(expr.Indices[0], src.typ.Width, word)
+	indices, multiple, err := r.indices(expr.Indices[0], src.typ.Width)
 	if err != nil {
 		return nil, false, err
 	}

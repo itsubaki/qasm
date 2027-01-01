@@ -1342,6 +1342,31 @@ func TestValidate_invalid(t *testing.T) {
 			want: "mixes resolved and symbolic",
 		},
 		{
+			name: "caseAfterDefault",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Switch{
+						Value: &ir.Literal{
+							Value: int64(0),
+						},
+						Cases: []ir.SwitchCase{
+							{
+								Default: true,
+							},
+							{
+								Values: []ir.Expr{
+									&ir.Literal{
+										Value: int64(0),
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "default must be last",
+		},
+		{
 			name: "invalidCase",
 			circuit: &ir.Circuit{
 				Ops: []ir.Op{

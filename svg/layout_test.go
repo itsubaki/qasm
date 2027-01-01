@@ -181,6 +181,33 @@ func TestNewLayout_broadcast(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "negativeAliasIndex",
+			decl: "qubit[3] q; let a = q[0:1];",
+			call: "x a[-1]; x q[-3]; x q[-1];",
+			qubits: [][]ir.Qubit{
+				{1},
+				{0},
+				{2},
+			},
+		},
+		{
+			name: "negativeIndexSet",
+			decl: "qubit[3] q;",
+			call: "x q[{-1,0}];",
+			qubits: [][]ir.Qubit{
+				{2},
+				{0},
+			},
+		},
+		{
+			name: "negativeBitReadWrite",
+			decl: "qubit[2] q; bit[3] b=\"000\";",
+			call: "b[-1]=true; x q[int(b[-1])];",
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
 			name: "negativeRange",
 			decl: "qubit[4] q; let last = q[-2:-1];",
 			call: "ctrl @ x q[0:1], last;",
@@ -660,8 +687,13 @@ func TestNewLayout_invalid(t *testing.T) {
 			want: "out of range",
 		},
 		{
-			name: "negativeIndex",
-			text: `qubit[2] q; x q[-1];`,
+			name: "negativeSetBeforeStart",
+			text: `qubit[2] q; x q[{0,-3}];`,
+			want: "out of range",
+		},
+		{
+			name: "negativeIndexBeforeStart",
+			text: `qubit[2] q; x q[-3];`,
 			want: "out of range",
 		},
 		{

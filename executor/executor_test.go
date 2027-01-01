@@ -290,7 +290,7 @@ func TestExecute(t *testing.T) {
 		{
 			name: "switch matching before default",
 			text: `bit[2] m = "10"; int result;
-				switch (uint[2](m)) { default { result = 100; } case 1, 2 { result = 7; } }`,
+				switch (uint[2](m)) { case 1, 2 { result = 7; } default { result = 100; } }`,
 			want: want{
 				Variables: map[string]any{
 					"result": int64(7),
@@ -1425,6 +1425,41 @@ func TestExecute_clbits(t *testing.T) {
 			name: "rangeStepSkipsValidStop",
 			text: `qubit[4] q; U(pi, 0, pi) q[-2:3:3]; bit[4] b = measure q;`,
 			want: "0010",
+		},
+		{
+			name: "negativeQubitIndex",
+			text: `qubit[3] q; U(pi,0,pi) q[-1]; bit[3] b=measure q;`,
+			want: "001",
+		},
+		{
+			name: "negativeAliasIndex",
+			text: `qubit[3] q; let a=q[2:2] ++ q[0:1]; let last=a[-1]; U(pi,0,pi) last; bit[3] b=measure q;`,
+			want: "010",
+		},
+		{
+			name: "negativeSliceIndex",
+			text: `qubit[3] q; U(pi,0,pi) q[0:1][-1]; bit[3] b=measure q;`,
+			want: "010",
+		},
+		{
+			name: "negativeSetIndices",
+			text: `qubit[3] q; U(pi,0,pi) q[{-1,-3}]; bit[3] b=measure q;`,
+			want: "101",
+		},
+		{
+			name: "negativeBitReadWrite",
+			text: `bit[3] b="000"; b[-1]=true; b[-3]=b[-1];`,
+			want: "101",
+		},
+		{
+			name: "negativeBitSet",
+			text: `bit[3] b="000"; b[{-1,-3}]="10"; b[1]=b[{-1,0}][0];`,
+			want: "011",
+		},
+		{
+			name: "negativeMeasurement",
+			text: `qubit[2] q; U(pi,0,pi) q[1]; bit[3] b="000"; b[{-1,-3}]=measure q[{-1,0}];`,
+			want: "001",
 		},
 		{
 			name: "negativeRegisterRange",
@@ -3310,11 +3345,6 @@ func TestExecute_invalid(t *testing.T) {
 			want: "constant expression",
 		},
 		{
-			name: "unreachableDefaultOnly",
-			text: `while(false){switch(1){default {}}}`,
-			want: "at least one case",
-		},
-		{
 			name: "unreachableFloatLabel",
 			text: `if(false){switch(1){case 1.5 {}}}`,
 			want: "requires an integer",
@@ -3540,16 +3570,6 @@ func TestExecute_invalid(t *testing.T) {
 			want: "duplicate switch",
 		},
 		{
-			name: "emptySwitch",
-			text: `switch (1) {}`,
-			want: "at least one case",
-		},
-		{
-			name: "defaultOnlySwitch",
-			text: `switch (1) { default {} }`,
-			want: "at least one case",
-		},
-		{
 			name: "concatenateRegisterWithItself",
 			text: `qubit[2] q; let a = q ++ q[0];`,
 			want: "duplicate qubit",
@@ -3617,6 +3637,26 @@ func TestExecute_invalid(t *testing.T) {
 		{
 			name: "descendingRangeWithInvalidStop",
 			text: `qubit[4] q; let a = q[3:-1:4];`,
+			want: "out of range",
+		},
+		{
+			name: "negativeQubitBeforeStart",
+			text: `qubit[2] q; reset q[-3];`,
+			want: "out of range",
+		},
+		{
+			name: "negativeBitBeforeStart",
+			text: `bit[2] b; b[-3]=true;`,
+			want: "out of range",
+		},
+		{
+			name: "negativeSetBeforeStart",
+			text: `bit[2] b; b[{0,-3}]="10";`,
+			want: "out of range",
+		},
+		{
+			name: "negativeAliasBeforeStart",
+			text: `qubit[3] q; let a=q[0:1]; reset a[-3];`,
 			want: "out of range",
 		},
 		{

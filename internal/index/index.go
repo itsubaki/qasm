@@ -58,13 +58,23 @@ func (s Selection) Candidates(size int) Selection {
 	return s
 }
 
-// Normalize handles axes and words where negative offsets count from the end.
+// Normalize counts negative offsets from the end of the current selection.
 func Normalize(n int64, size int) int64 {
 	if n < 0 {
 		return n + int64(size)
 	}
 
 	return n
+}
+
+// Register resolves one index in a register or word, including set members.
+func Register(n int64, size int) (int64, error) {
+	i := Normalize(n, size)
+	if i < 0 || i >= int64(size) {
+		return 0, fmt.Errorf("register index %d out of range for size %d", n, size)
+	}
+
+	return i, nil
 }
 
 func Select(expr ir.Expr, size int, eval Evaluate) (Selection, error) {

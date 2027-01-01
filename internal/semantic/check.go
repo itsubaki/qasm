@@ -423,7 +423,6 @@ func (e checker) checkSubject(expr ir.Expr) error {
 func SwitchCases(scope Scope, op *ir.Switch) (map[any][]ir.Op, error) {
 	e := checker{Scope: scope}
 	cases := make(map[any][]ir.Op)
-	hasLabel := false
 	for _, item := range op.Cases {
 		if item.Default {
 			cases[nil] = item.Body
@@ -454,12 +453,7 @@ func SwitchCases(scope Scope, op *ir.Switch) (map[any][]ir.Op, error) {
 			}
 
 			cases[label] = item.Body
-			hasLabel = true
 		}
-	}
-
-	if !hasLabel {
-		return nil, fmt.Errorf("switch requires at least one case")
 	}
 
 	return cases, nil

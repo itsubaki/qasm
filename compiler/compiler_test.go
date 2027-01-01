@@ -529,6 +529,36 @@ func TestCompile_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "emptySwitch",
+			text: `switch (1) {}`,
+			want: "at least one case",
+		},
+		{
+			name: "defaultOnlySwitch",
+			text: `switch (1) { default {} }`,
+			want: "at least one case",
+		},
+		{
+			name: "unreachableDefaultOnly",
+			text: `while(false){switch(1){default {}}}`,
+			want: "at least one case",
+		},
+		{
+			name: "defaultFirst",
+			text: `switch(1){default{} case 1{}}`,
+			want: "default must be last",
+		},
+		{
+			name: "defaultInMiddle",
+			text: `switch(1){case 0{} default{} case 1{}}`,
+			want: "default must be last",
+		},
+		{
+			name: "duplicateDefault",
+			text: `switch(1){case 0{} default{} default{}}`,
+			want: "invalid switch case",
+		},
+		{
 			name: "localInput",
 			text: `if(true){input int n;}`,
 			want: "require global scope",
