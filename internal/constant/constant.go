@@ -26,7 +26,7 @@ func Numbers() map[string]float64 {
 // is bound. Only unbound call names can refer to mathematical builtins.
 type Lookup func(name string) (constant, defined bool)
 
-// CheckWidth checks scalar and quantum widths and array ranks, including in signatures.
+// CheckWidth checks scalar and quantum widths, array lengths and ranks, including in signatures.
 // Pass nil for size if the caller resolves the type immediately afterwards.
 func (lookup Lookup) CheckWidth(t ir.Type, size func(ir.Expr) (int, error)) error {
 	if err := lookup.CheckCasts(size, t.Dimensions...); err != nil {
@@ -35,6 +35,18 @@ func (lookup Lookup) CheckWidth(t ir.Type, size func(ir.Expr) (int, error)) erro
 
 	if err := lookup.CheckCasts(size, t.Size, t.Rank); err != nil {
 		return err
+	}
+
+	if !lookup.Expr(t.Dimensions...) {
+		return fmt.Errorf("array size requires a constant expression")
+	}
+
+	if size != nil {
+		for _, dim := range t.Dimensions {
+			if _, err := size(dim); err != nil {
+				return err
+			}
+		}
 	}
 
 	if t.Size != nil {

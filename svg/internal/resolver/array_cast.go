@@ -17,18 +17,22 @@ func (a *arrayValue) initialize(l limits, element runtimeValue, v any, explicit 
 	}
 
 	if src, ok := v.(runtimeValue); ok && src.array != nil {
-		if explicit && src.typ.Kind == "bit" {
-			var err error
-			src, err = src.reshapeBits(l, element, len(a.shape))
-			if err != nil {
+		if explicit {
+			if err := value.CheckArrayCast(src.typ, len(src.array.shape), element.typ, len(a.shape)); err != nil {
 				return err
 			}
 
-			v = src
-		}
+			if len(src.array.shape) != len(a.shape) {
+				var err error
+				src, err = src.reshapeBits(l, len(a.shape))
+				if err != nil {
+					return err
+				}
 
-		// Validate the effective element types even if no rows are present.
-		if explicit {
+				v = src
+			}
+
+			// Validate element types even when there are no rows.
 			if err := value.CheckCast(src.typ, element.typ); err != nil {
 				return err
 			}
@@ -115,22 +119,18 @@ func convertWrites(writes []arrayWrite, conversion value.BitConversion) []arrayW
 }
 
 // One innermost axis of scalar bits is equivalent to a bit register.
-func (src runtimeValue) reshapeBits(l limits, element runtimeValue, rank int) (runtimeValue, error) {
+func (src runtimeValue) reshapeBits(l limits, rank int) (runtimeValue, error) {
 	a := src.array
 	out := &arrayValue{
 		arrayWrites: &arrayWrites{},
 	}
 
-	var width int
-	switch {
-	case src.typ.Width == value.Unsized && len(a.shape) == rank+1:
+	width := value.Unsized
+	if rank < len(a.shape) {
 		out.shape = a.shape[:rank]
 		width = a.shape[rank]
-	case src.typ.Width > 0 && len(a.shape)+1 == rank && element.typ.Kind == "bit" && element.typ.Width == value.Unsized:
+	} else {
 		out.shape = append(slices.Clone(a.shape), src.typ.Width)
-		width = value.Unsized
-	default:
-		return src, nil
 	}
 
 	if a.items != nil || len(a.writes) > 0 {

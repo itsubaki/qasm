@@ -153,15 +153,6 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 		return runtimeValue{}, fmt.Errorf("array requires dimensions")
 	}
 
-	var source arraySource
-	var err error
-	if explicit {
-		source, err = r.arrayCastSource(expr)
-		if err != nil {
-			return runtimeValue{}, err
-		}
-	}
-
 	element, err := r.scalarType(*typ.Element)
 	if err != nil {
 		return runtimeValue{}, err
@@ -183,14 +174,12 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 	if expr == nil {
 		a.zero = !input
 	} else {
-		if !explicit {
-			source.value, err = r.eval(expr)
-			if err != nil {
-				return runtimeValue{}, err
-			}
+		source, err := r.eval(expr)
+		if err != nil {
+			return runtimeValue{}, err
 		}
 
-		if err := a.initialize(r.limits, element, source.load(), explicit); err != nil {
+		if err := a.initialize(r.limits, element, source, explicit); err != nil {
 			return runtimeValue{}, err
 		}
 	}

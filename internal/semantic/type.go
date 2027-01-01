@@ -175,7 +175,7 @@ func (e checker) checkBitOperand(expr ir.Expr) error {
 		return err
 	}
 
-	if src.CanBeInteger() && src.Width == value.Unsized && !src.DynamicWidth {
+	if src.UnsizedInteger() {
 		return fmt.Errorf("bit operation requires an explicit %s width", src.Kind)
 	}
 
@@ -197,13 +197,22 @@ func (e checker) checkBitOperation(op string, left, right ir.Expr) error {
 	return nil
 }
 
-func (e checker) checkBitCast(cast *ir.CastExpr) error {
+func (e checker) checkCast(cast *ir.CastExpr) error {
 	dst := e.declared(cast.Type)
+	if dst.element != nil {
+		src, err := e.expressionType(cast.Value)
+		if err != nil || src.element == nil || src.rank == value.Unsized {
+			return err
+		}
+
+		return value.CheckArrayCast(e.declared(*src.element).Type, src.rank, e.declared(*dst.element).Type, dst.rank)
+	}
+
 	if dst.BitVector() {
 		return e.checkBitOperand(cast.Value)
 	}
 
-	if !dst.CanBeInteger() || cast.Type.Size != nil {
+	if !dst.UnsizedInteger() {
 		return nil
 	}
 

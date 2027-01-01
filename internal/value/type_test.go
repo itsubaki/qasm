@@ -6,6 +6,99 @@ import (
 	"github.com/itsubaki/qasm/internal/value"
 )
 
+func TestCheckArrayCast(t *testing.T) {
+	bit := value.Type{
+		Kind:  "bit",
+		Width: value.Unsized,
+	}
+	register := value.Type{
+		Kind:  "bit",
+		Width: 3,
+	}
+	integer := value.Type{
+		Kind:  "uint",
+		Width: 3,
+	}
+
+	unsized := value.Type{
+		Kind:  "int",
+		Width: value.Unsized,
+	}
+
+	cases := []struct {
+		name    string
+		src     value.Type
+		from    int
+		dst     value.Type
+		to      int
+		wantErr bool
+	}{
+		{
+			name:    "elementConversion",
+			src:     register,
+			from:    1,
+			dst:     integer,
+			to:      1,
+			wantErr: false,
+		},
+		{
+			name:    "registerToUnsizedInteger",
+			src:     register,
+			from:    1,
+			dst:     unsized,
+			to:      1,
+			wantErr: true,
+		},
+		{
+			name:    "unsizedIntegerToRegister",
+			src:     unsized,
+			from:    1,
+			dst:     register,
+			to:      1,
+			wantErr: true,
+		},
+		{
+			name:    "packBitRow",
+			src:     bit,
+			from:    2,
+			dst:     register,
+			to:      1,
+			wantErr: false,
+		},
+		{
+			name:    "unpackRegister",
+			src:     register,
+			from:    1,
+			dst:     bit,
+			to:      2,
+			wantErr: false,
+		},
+		{
+			name:    "dropTwoAxes",
+			src:     bit,
+			from:    3,
+			dst:     register,
+			to:      1,
+			wantErr: true,
+		},
+		{
+			name:    "packIntoInteger",
+			src:     bit,
+			from:    2,
+			dst:     integer,
+			to:      1,
+			wantErr: true,
+		},
+	}
+
+	for _, c := range cases {
+		err := value.CheckArrayCast(c.src, c.from, c.dst, c.to)
+		if (err != nil) != c.wantErr {
+			t.Errorf("%s: CheckArrayCast(%v, %d, %v, %d) error = %v, wantErr=%v", c.name, c.src, c.from, c.dst, c.to, err, c.wantErr)
+		}
+	}
+}
+
 func TestBinaryType(t *testing.T) {
 	integer := value.Type{
 		Kind:  "int",

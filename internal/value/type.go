@@ -23,6 +23,10 @@ func (t Type) CanBeInteger() bool {
 	return t.Kind == "int" || t.Kind == "uint"
 }
 
+func (t Type) UnsizedInteger() bool {
+	return t.CanBeInteger() && t.Width == Unsized && !t.DynamicWidth
+}
+
 // IntegerWidth returns the storage width used for casts and promotion.
 // An omitted width still denotes a machine integer, unlike a runtime width.
 func (t Type) IntegerWidth() int {
@@ -49,6 +53,32 @@ func (t Type) BitVector() bool {
 // An explicitly sized bit element is itself a register, even at width one.
 func IsBitArray(rank int, elementKind string, sized bool) bool {
 	return rank == 1 && elementKind == "bit" && !sized
+}
+
+// CheckArrayCast allows a final axis of scalar bits to be represented
+// by a bit register. The resolved lengths are checked when copying cells.
+func CheckArrayCast(src Type, from int, dst Type, to int) error {
+	if from == to {
+		if src.BitVector() && dst.UnsizedInteger() {
+			return fmt.Errorf("bit register cast requires an explicit %s width", dst.Kind)
+		}
+
+		if src.UnsizedInteger() && dst.BitVector() {
+			return fmt.Errorf("bit register cast requires an explicit %s width", src.Kind)
+		}
+
+		return nil
+	}
+
+	if src.ScalarBit() && dst.BitVector() && from == to+1 {
+		return nil
+	}
+
+	if src.BitVector() && dst.ScalarBit() && from+1 == to {
+		return nil
+	}
+
+	return fmt.Errorf("array rank mismatch: got=%d, want=%d", from, to)
 }
 
 // infer evaluates each possible operand type separately. Float arithmetic

@@ -147,7 +147,7 @@ func TestCloneSession(t *testing.T) {
 		{
 			name: "scope cycle through recursive definition",
 			first: `
-				array[int, 1] calls;
+				array[int, 1] calls = {0};
 				def visit(mutable array[int, 1] calls, int depth) -> int {
 					calls[0] += 1;
 					if (depth == 0) { return calls[0]; }
@@ -169,7 +169,7 @@ func TestCloneSession(t *testing.T) {
 		{
 			name: "recursive definition calling an earlier function",
 			first: `
-				array[int, 1] calls;
+				array[int, 1] calls = {0};
 				def count(mutable array[int, 1] calls) { calls[0] += 1; }
 				def even(mutable array[int, 1] calls, int n) -> bool {
 					count(calls);

@@ -108,7 +108,7 @@ func (e checker) checkReferences(exprs ...ir.Expr) error {
 		switch x := expr.(type) {
 		case *ir.CastExpr:
 			if err = e.checkTypeReferences(x.Type); err == nil {
-				err = e.checkBitCast(x)
+				err = e.checkCast(x)
 			}
 		case *ir.UnaryExpr:
 			if x.Operator == "~" {
@@ -189,10 +189,6 @@ func (e checker) checkOp(op ir.Op) error {
 
 		if err := e.checkExpressions(op.Value); err != nil {
 			return err
-		}
-
-		if op.Type.Kind == "array" && !constant.Lookup(e.lookupConstant).Expr(op.Type.Dimensions...) {
-			return fmt.Errorf("array size requires a constant expression")
 		}
 
 		if op.Constant && !op.Input && op.Type.Kind != "qubit" {

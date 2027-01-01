@@ -147,7 +147,7 @@ func TestExecute(t *testing.T) {
 					a[0] = 9;
 					return true;
 				}
-				array[uint[4],2] a;
+				array[uint[4],2] a = {0,0};
 				a[0][selectBit(a)] ^= update(a);
 			`,
 			want: want{
@@ -197,7 +197,7 @@ func TestExecute(t *testing.T) {
 		},
 		{
 			name: "loops and end",
-			text: `int total; for int i in [4:-1:0] {
+			text: `int total = 0; for int i in [4:-1:0] {
 				if (i == 3) { continue; } if (i == 1) { break; } total += i; }
 				for int j in {2, 3} { total += j; } end; total = -1;`,
 			want: want{
@@ -390,7 +390,7 @@ func TestExecute(t *testing.T) {
 		{
 			name: "loop assignments affect only the current iteration",
 			text: `
-				int total;
+				int total = 0;
 				for int i in [1:3] { i += 1; total += i; }
 				array[int,2] a = {2,3};
 				for int j in a { j *= 2; total += j; }
@@ -524,7 +524,7 @@ func TestExecute(t *testing.T) {
 		{
 			name: "sliced arrays and overlapping assignment",
 			text: `array[int, 3] a = {1, 2, 3}; a[2:-2:0] = a[0:2:2];
-				int sum; for int i in a { sum += i; }`,
+				int sum = 0; for int i in a { sum += i; }`,
 			want: want{
 				Variables: map[string]any{
 					"a": []any{
@@ -577,6 +577,24 @@ func TestExecute(t *testing.T) {
 						false,
 						true,
 					},
+				},
+			},
+		},
+		{
+			name: "bitRowCastCopiesCells",
+			text: `
+				array[bit,2,3] rows = {"010","101"};
+				array[bit[3],2] packed = array[bit[3],2](rows);
+				array[bit,2,3] unpacked = array[bit,2,3](packed);
+				rows[0,0] = true;
+				packed[1][0] = false;
+				bit[3] first = packed[0];
+				bit[3] second = unpacked[1];
+			`,
+			want: want{
+				Clbits: map[string][]bool{
+					"first":  {false, true, false},
+					"second": {true, false, true},
 				},
 			},
 		},
@@ -1026,20 +1044,15 @@ func TestExecute(t *testing.T) {
 			},
 		},
 		{
-			name: "array cast evaluates its dimension once",
+			name: "array cast uses constant dimensions",
 			text: `
-				def size(mutable array[int,1] count) -> int {
-					count[0] += 1;
-					return count[0];
-				}
-				array[int,1] calls = {1};
+				const uint n = 1;
 				array[int,2] a = {3,4};
-				int last = array[int,size(calls)](a)[-1];
+				int last = array[int,n+1](a)[-1];
 			`,
 			want: want{
 				Variables: map[string]any{
-					"calls": []any{int64(2)},
-					"last":  int64(4),
+					"last": int64(4),
 				},
 			},
 		},
@@ -1120,7 +1133,7 @@ func TestExecute(t *testing.T) {
 		{
 			name: "empty return",
 			text: `
-				array[int, 1] state;
+				array[int, 1] state = {0};
 				def f(mutable array[int, 1] a) { if (true) { return; } a[0] = 1; }
 				f(state);
 				int touched = state[0];
@@ -1265,7 +1278,7 @@ func TestExecute_clbits(t *testing.T) {
 		},
 		{
 			name: "emptyCaseSkipsDefault",
-			text: `bit b; switch(1){case 1 {} default {b=true;}}`,
+			text: `bit b=false; switch(1){case 1 {} default {b=true;}}`,
 			want: "0",
 		},
 		{
@@ -1597,7 +1610,7 @@ func TestExecute_clbits(t *testing.T) {
 		},
 		{
 			name: "zero",
-			text: `angle[4] a; bit[4] b = bit[4](a);`,
+			text: `angle[4] a = 0; bit[4] b = bit[4](a);`,
 			want: "0000",
 		},
 		{
@@ -2867,9 +2880,44 @@ func TestExecute_invalid(t *testing.T) {
 			want: "missing return value",
 		},
 		{
-			name: "emptyPackedIntegerWidth",
+			name: "registerArrayToUnsizedInteger",
+			text: `array[bit[2],1] a={"01"}; array[uint,1] b=array[uint,1](a);`,
+			want: "explicit uint width",
+		},
+		{
+			name: "unsizedIntegerArrayToRegister",
+			text: `array[int,1] a={1}; array[bit[2],1] b=array[bit[2],1](a);`,
+			want: "explicit int width",
+		},
+		{
+			name: "runtimeCastDimension",
+			text: `def size() -> int { return 2; } array[int,2] a; array[int,2] b=array[int,size()](a);`,
+			want: "array size requires a constant",
+		},
+		{
+			name: "runtimeParameterDimension",
+			text: `def f(int n, readonly array[int,n] a) {}`,
+			want: "array size requires a constant",
+		},
+		{
+			name: "skippedCastDimension",
+			text: `array[int,2] a; int n=2; if(false){int x=array[int,n](a)[0];}`,
+			want: "array size requires a constant",
+		},
+		{
+			name: "packRowsIntoIntegers",
+			text: `array[bit,2,2] a={"01","10"}; array[uint[2],2] b=array[uint[2],2](a);`,
+			want: "array rank mismatch",
+		},
+		{
+			name: "packIntoScalarBits",
+			text: `array[bit,2,1] a; if(false){array[bit,2](a);}`,
+			want: "array rank mismatch",
+		},
+		{
+			name: "emptyPackedIntegerRank",
 			text: `array[bit,0,2] a; array[uint[3],0] b=array[uint[3],0](a);`,
-			want: "bit to integer width mismatch",
+			want: "array rank mismatch",
 		},
 		{
 			name: "emptyPackedRegisterWidth",
@@ -5615,7 +5663,7 @@ func TestExecute_returnStopsExecution(t *testing.T) {
 
 	for _, c := range cases {
 		circuit, err := compiler.Compile(`
-				array[int, 1] state;
+				array[int, 1] state = {0};
 				def g(mutable array[int, 1] state) -> int { return 1; state[0] = 1; }
 				qubit q;
 				def f(qubit arg, mutable array[int, 1] state) -> int { ` + c.body + ` U(pi, 0, pi) arg; return 2; }
@@ -7145,7 +7193,7 @@ func TestExecute_bitwiseExpressions(t *testing.T) {
 		},
 		{
 			name: "bit not false",
-			text: `bit a; bit s = ~a; s;`,
+			text: `bit a = false; bit s = ~a; s;`,
 			typ: ir.Type{
 				Kind: "bool",
 			},
