@@ -18,6 +18,18 @@ func TestResolve_array(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name:   "copyMeasuredRow",
+			decl:   `qubit[2] q; bit[2] v=measure q; array[bit,2,2] a={v,"01"};`,
+			call:   `array[bit,2,2] b=a; x q[int(b[1,1])];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {1}},
+		},
+		{
+			name:   "reverseMeasuredRowsAndColumns",
+			decl:   `qubit[2] q; bit[2] v=measure q; array[bit,2,2] a={v,"01"};`,
+			call:   `array[bit,2,2] b=a[1:-1:0,1:-1:0]; x q[int(b[0,0])]; x q[int(b[0,1])];`,
+			qubits: [][]ir.Qubit{{0}, {1}, {1}, {0}},
+		},
+		{
 			name:   "registerRow",
 			decl:   `qubit[2] q; bit[2] v="10"; array[bit,1,2] a={v};`,
 			call:   `v="01"; x q[int(a[0,0])]; x q[int(a[0,1])];`,
@@ -545,6 +557,11 @@ func TestResolve_invalidArray(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "copiedRowStillDependsOnMeasurement",
+			text: `qubit[2] q; bit[2] v=measure q; array[bit,2,2] a={v,"01"}; array[bit,2,2] b=a[:]; x q[int(b[0,1])];`,
+			want: "static number",
+		},
 		{
 			name: "registerRowWidthMismatch",
 			text: `bit[2] v="10"; array[bit,1,3] a={v};`,

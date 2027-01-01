@@ -237,7 +237,10 @@ func (element runtimeValue) arrayItems(l limits, shape []int, v any, explicit, n
 		}
 
 		items, ok = src.array.items, true
-		if nested && (src.array.candidates != nil || src.array.zero || len(src.array.writes) > 0) && !slices.Contains(shape, value.Unsized) {
+		// Nested rows lose their shape metadata when stored as slices.
+		// Materialize unknown cells too, so a later copy retains the row width.
+		needsSnapshot := items == nil || src.array.candidates != nil || src.array.zero || len(src.array.writes) > 0
+		if nested && needsSnapshot && !slices.Contains(shape, value.Unsized) {
 			copy, err := src.snapshot(l, shape)
 			if err != nil {
 				return nil, err
