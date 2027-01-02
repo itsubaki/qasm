@@ -768,7 +768,7 @@ func (e checker) checkIterable(op *ir.For) error {
 	case t.BitVector():
 		element = scalarBit()
 	case t.rank == 1 && t.element != nil:
-		element = e.elementType(*t.element)
+		element = e.declared(*t.element).Type
 	case t.rank == 2 && t.element != nil && t.element.Kind == "bit" && t.element.Size == nil:
 		// A row of scalar bits is read as a register in each iteration.
 		element = vector("bit", t.extent(1))

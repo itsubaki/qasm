@@ -172,6 +172,77 @@ func TestExecute(t *testing.T) {
 			},
 		},
 		{
+			name: "strideSkipsStop",
+			text: `
+				int i=0;
+				qubit[4] q;
+				let a=q[i:2:3] ++ q[3];
+				U(pi,0,pi) a;
+				bit[4] b=measure q;
+				uint answer=uint[4](b);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"answer": uint(11),
+				},
+			},
+		},
+		{
+			name: "dynamicStepSkipsStop",
+			text: `
+				int step=2;
+				qubit[4] q;
+				let a=q[0:step:3] ++ q[3];
+				uint answer=sizeof(a);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"answer": uint(3),
+				},
+			},
+		},
+		{
+			name: "unalignedDynamicRegisters",
+			text: `
+				int i=1;
+				qubit[3] q;
+				let a=q[i:2] ++ q[0];
+				ctrl @ U(0,0,0) a,q;
+				uint answer=sizeof(a);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"answer": uint(3),
+				},
+			},
+		},
+		{
+			name: "defaultAngleLoop",
+			text: `
+				array[angle,2] a;
+				uint answer=0;
+				for bit[64] b in a {answer+=sizeof(b);}
+			`,
+			want: want{
+				Variables: map[string]any{
+					"answer": uint(128),
+				},
+			},
+		},
+		{
+			name: "explicitAngleLoop",
+			text: `
+				array[angle[4],2] a;
+				uint answer=0;
+				for bit[4] b in a {answer+=sizeof(b);}
+			`,
+			want: want{
+				Variables: map[string]any{
+					"answer": uint(8),
+				},
+			},
+		},
+		{
 			name: "selectedDistinctTargets",
 			text: `
 				bit[2] b;
@@ -2916,6 +2987,81 @@ func TestExecute_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "rangeAgainstFirst",
+			text: `qubit[3] q; int i=1; let a=q[i:2]; if(false){ctrl @ U(0,0,0) a,a[0];}`,
+			want: "duplicate gate operand",
+		},
+		{
+			name: "rangeAgainstLast",
+			text: `qubit[3] q; int i=1; let a=q[i:2]; if(false){ctrl @ U(0,0,0) a[-1],a;}`,
+			want: "duplicate gate operand",
+		},
+		{
+			name: "rangeAgainstFullSlice",
+			text: `qubit[3] q; int i=1; let a=q[i:2]; if(false){ctrl @ U(0,0,0) a[:],a;}`,
+			want: "duplicate gate operand",
+		},
+		{
+			name: "concatSuffix",
+			text: `qubit[3] q; int i=1; let a=q[i:2] ++ q[0]; if(false){ctrl @ U(0,0,0) a[-1],q[0];}`,
+			want: "duplicate gate operand",
+		},
+		{
+			name: "concatPrefix",
+			text: `qubit[3] q; int i=1; let a=q[0] ++ q[i:2]; if(false){ctrl @ U(0,0,0) a[0],q[0];}`,
+			want: "duplicate gate operand",
+		},
+		{
+			name: "concatBroadcastSuffix",
+			text: `qubit[3] q; int i=1; let a=q[i:2] ++ q[0]; if(false){ctrl @ U(0,0,0) a,q[0];}`,
+			want: "duplicate gate operand",
+		},
+		{
+			name: "concatBroadcastAlignment",
+			text: `qubit[3] q; int i=1; let a=q[i:2] ++ q[0]; if(false){ctrl @ U(0,0,0) a,q[2:-1:0];}`,
+			want: "duplicate gate operand",
+		},
+		{
+			name: "rangeKnownEnd",
+			text: `qubit[3] q; int i=1; if(false){let a=q[i:2] ++ q[2];}`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "rangeKnownNegativeEnd",
+			text: `qubit[3] q; int i=1; if(false){let a=q[i:-1] ++ q[2];}`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "rangeKnownStart",
+			text: `qubit[3] q; int i=1; if(false){let a=q[0:i] ++ q[0];}`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "descendingKnownEnd",
+			text: `qubit[3] q; int i=1; if(false){let a=q[i:-1:0] ++ q[0];}`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "rangeImplicitEnd",
+			text: `qubit[3] q; int i=1; if(false){let a=q[i:] ++ q[-1];}`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "rangeNested",
+			text: `qubit[3] q; int i=1; let a=q[2:-1:0]; if(false){let b=a[i:2] ++ q[0];}`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "rangeArgument",
+			text: `qubit[3] q; int i=1; def f(qubit a,qubit b){} let a=q[i:2]; if(false){f(a[-1],q[2]);}`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "defaultAngleLoopWidth",
+			text: `array[angle,2] a; if(false){for bit[4] b in a {}}`,
+			want: "angle to bit width mismatch",
+		},
 		{
 			name: "skippedRepeatedRangePosition",
 			text: `bit[3] b; int i=0; if(false){b[i:2][{0,0}]="11";}`,

@@ -111,72 +111,138 @@ func Select(expr ir.Expr, size int, eval Evaluate) (Selection, error) {
 	}, nil
 }
 
-// Array and register ranges use inclusive bounds and count negative
-// endpoints from the end. Keep the range compact until values are needed.
-func Range(expr *ir.RangeExpr, size int, eval Evaluate) (Selection, error) {
-	start, step, stop := int64(0), int64(1), int64(size-1)
-	bounds := []*int64{&start, &step, &stop}
-	known := size >= 0
-	for i, bound := range []ir.Expr{
-		expr.Start,
-		expr.Step,
-		expr.Stop,
-	} {
-		if bound == nil {
-			continue
+// Bounds retains the known parts of an inclusive range. The stop bound
+// need not be a selected position when the stride skips over it.
+type Bounds struct {
+	start, step, stop          int64
+	hasStart, hasStep, hasStop bool
+	sized                      bool
+}
+
+// ResolveRange evaluates each explicit bound once, in source order.
+func ResolveRange(expr *ir.RangeExpr, size int, eval Evaluate) (Bounds, error) {
+	b := Bounds{
+		step:    1,
+		hasStep: true,
+		sized:   size >= 0,
+	}
+
+	endpoint := func(expr ir.Expr) (int64, bool, error) {
+		if expr == nil {
+			return 0, false, nil
 		}
 
-		n, static, err := eval(bound)
+		n, known, err := eval(expr)
+		if err != nil || !known {
+			return 0, false, err
+		}
+
+		if !b.sized {
+			return n, n >= 0, nil
+		}
+
+		n = Normalize(n, size)
+		if n < 0 || n >= int64(size) {
+			return 0, false, fmt.Errorf("range endpoint %d out of range for size %d", n, size)
+		}
+
+		return n, true, nil
+	}
+
+	var err error
+	b.start, b.hasStart, err = endpoint(expr.Start)
+	if err != nil {
+		return Bounds{}, err
+	}
+
+	if expr.Step != nil {
+		b.step, b.hasStep, err = eval(expr.Step)
 		if err != nil {
-			return Selection{}, err
+			return Bounds{}, err
 		}
-
-		if !static {
-			known = false
-			continue
-		}
-
-		if i != 1 && size >= 0 {
-			n = Normalize(n, size)
-			if n < 0 || n >= int64(size) {
-				return Selection{}, fmt.Errorf("range endpoint %d out of range for size %d", n, size)
-			}
-		}
-
-		*bounds[i] = n
 	}
 
-	if step == 0 {
-		return Selection{}, fmt.Errorf("range step must not be zero")
+	b.stop, b.hasStop, err = endpoint(expr.Stop)
+	if err != nil {
+		return Bounds{}, err
 	}
 
-	if !known {
+	if !b.hasStep {
+		return b, nil
+	}
+
+	if b.step == 0 {
+		return Bounds{}, fmt.Errorf("range step must not be zero")
+	}
+
+	if expr.Start == nil {
+		b.hasStart = b.step > 0 || b.sized
+		if b.step < 0 {
+			b.start = int64(size - 1)
+		}
+	}
+
+	if expr.Stop == nil {
+		b.hasStop = b.step < 0 || b.sized
+		if b.step > 0 {
+			b.stop = int64(size - 1)
+		}
+	}
+
+	return b, nil
+}
+
+// Selection returns a compact slice when its size is known.
+func (b Bounds) Selection() Selection {
+	if !b.sized || !b.hasStart || !b.hasStep || !b.hasStop {
 		return Selection{
 			Step:  1,
 			Count: Unknown,
-		}, nil
-	}
-
-	if step < 0 {
-		if expr.Start == nil {
-			start = int64(size - 1)
-		}
-
-		if expr.Stop == nil {
-			stop = 0
 		}
 	}
 
 	sel := Selection{
-		Start: start,
-		Step:  step,
+		Start: b.start,
+		Step:  b.step,
 	}
 
-	if step > 0 && start <= stop || step < 0 && start >= stop {
-		sel.Count = int((stop-start)/step) + 1
+	if b.step > 0 && b.start <= b.stop || b.step < 0 && b.start >= b.stop {
+		sel.Count = int((b.stop-b.start)/b.step) + 1
 	}
 
-	return sel, nil
+	return sel
+}
+
+// At resolves an offset assuming it exists. Negative offsets count from
+// the last selected position, which coincides with a known stop for unit strides.
+func (b Bounds) At(i int64) (int64, bool) {
+	if sel := b.Selection(); sel.Count != Unknown {
+		n, err := Register(i, sel.Count)
+		if err != nil {
+			return 0, false
+		}
+
+		return sel.At(int(n)), true
+	}
+
+	if i >= 0 && b.hasStart && (i == 0 || b.hasStep) {
+		return b.start + i*b.step, true
+	}
+
+	if i < 0 && b.hasStop && b.hasStep && (b.step == 1 || b.step == -1) {
+		return b.stop + (i+1)*b.step, true
+	}
+
+	return 0, false
+}
+
+func Range(expr *ir.RangeExpr, size int, eval Evaluate) (Selection, error) {
+	b, err := ResolveRange(expr, size, eval)
+	if err != nil {
+		return Selection{}, err
+	}
+
+	return b.Selection(), nil
 }
 
 // An unknown bound cannot prove that two mutable references are disjoint.
