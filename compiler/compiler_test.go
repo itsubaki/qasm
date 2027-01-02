@@ -270,13 +270,13 @@ func TestCompile(t *testing.T) {
 			text: `
 				OPENQASM 3.1;
 				qubit[4] q;
-				let a = q[0:2] ++ q[{3, 1}];
+				let a = q[0:1] ++ q[{3, 2}];
 				bit[2] m;
 				measure q[0:1] -> m;
 				array[int[32], 2, 2] data = {{1, 2}, {3, 4}};
-				int x = 0b10 + 0o2 + 0x2;
+				uint[8] x = 0b10 + 0o2 + 0x2;
 				x <<= 1;
-				switch (int(m)) {
+				switch (uint[2](m)) {
 					case 0, 1 { barrier a; }
 					default { reset q[0]; }
 				}
@@ -529,6 +529,51 @@ func TestCompile_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "sizeofMissingArray",
+			text: `sizeof();`,
+			want: "one or two arguments",
+		},
+		{
+			name: "sizeofExtraAxis",
+			text: `array[int,1] a; sizeof(a,0,1);`,
+			want: "one or two arguments",
+		},
+		{
+			name: "rotationMissingDistance",
+			text: `rotl("10");`,
+			want: "expects 2 arguments",
+		},
+		{
+			name: "emptySwitch",
+			text: `switch (1) {}`,
+			want: "at least one case",
+		},
+		{
+			name: "defaultOnlySwitch",
+			text: `switch (1) { default {} }`,
+			want: "at least one case",
+		},
+		{
+			name: "unreachableDefaultOnly",
+			text: `while(false){switch(1){default {}}}`,
+			want: "at least one case",
+		},
+		{
+			name: "defaultFirst",
+			text: `switch(1){default{} case 1{}}`,
+			want: "default must be last",
+		},
+		{
+			name: "defaultInMiddle",
+			text: `switch(1){case 0{} default{} case 1{}}`,
+			want: "default must be last",
+		},
+		{
+			name: "duplicateDefault",
+			text: `switch(1){case 0{} default{} default{}}`,
+			want: "invalid switch case",
+		},
+		{
 			name: "localInput",
 			text: `if(true){input int n;}`,
 			want: "require global scope",
@@ -556,16 +601,6 @@ func TestCompile_invalid(t *testing.T) {
 		{
 			name: "physicalQubitInGate",
 			text: `reset $0; gate g a { U(pi, 0, pi) $0; } g $1;`,
-			want: "physical qubit",
-		},
-		{
-			name: "physicalQubitInSubroutine",
-			text: `def f() -> float { U(pi, 0, pi) $0; return 0; } gate g a { U(f(), 0, 0) a; }`,
-			want: "physical qubit",
-		},
-		{
-			name: "physicalQubitInExpression",
-			text: `def f(qubit a) { reset a; } def g() { f($0); }`,
 			want: "physical qubit",
 		},
 		{

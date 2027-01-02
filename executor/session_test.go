@@ -55,6 +55,8 @@ func TestSession_Execute(t *testing.T) {
 		`gate bell a,b { cx a,b; } bell q[0],q[1]; bit[2] b = measure q;`,
 		`def add(int n, int x) -> int { n += x; return n; } int result = add(n, 2); n = result;`,
 		`result = add(n, 3); n = result;`,
+		`let pair = q[:]; let one = q[1:1];`,
+		`uint count = sizeof(pair); uint single = sizeof(one);`,
 	}
 
 	want := struct {
@@ -64,6 +66,8 @@ func TestSession_Execute(t *testing.T) {
 		Variables: map[string]any{
 			"n":      int64(6),
 			"result": int64(6),
+			"count":  uint(2),
+			"single": uint(1),
 		},
 		Clbits: map[string][]bool{
 			"b": {

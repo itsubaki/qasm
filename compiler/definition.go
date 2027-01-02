@@ -6,7 +6,7 @@ import (
 )
 
 // Definitions can refer to global constants and callable symbols, but
-// mutable values and qubits must be supplied as arguments.
+// mutable values and virtual qubits must be supplied as arguments.
 func (c *compiler) definitionScope() *scope {
 	captured := newScope(nil)
 	for name, sym := range c.env.symbols {

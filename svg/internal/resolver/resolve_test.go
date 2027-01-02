@@ -61,42 +61,42 @@ func TestResolve(t *testing.T) {
 		},
 		{
 			name: "intIntLeftShiftIndex",
-			text: `int a=4; int[4] b=1; if((a<<b)[60]){x q;}`,
+			text: `int[64] a=4; int[4] b=1; if((a<<b)[60]){x q;}`,
 			want: []string{"x"},
 		},
 		{
 			name: "intIntRightShiftIndex",
-			text: `int a=4; int[4] b=1; if((a>>b)[62]){x q;}`,
+			text: `int[64] a=4; int[4] b=1; if((a>>b)[62]){x q;}`,
 			want: []string{"x"},
 		},
 		{
 			name: "intUintLeftShiftIndex",
-			text: `int a=4; uint[4] b=1; if((a<<b)[60]){x q;}`,
+			text: `int[64] a=4; uint[4] b=1; if((a<<b)[60]){x q;}`,
 			want: []string{"x"},
 		},
 		{
 			name: "intUintRightShiftIndex",
-			text: `int a=4; uint[4] b=1; if((a>>b)[62]){x q;}`,
+			text: `int[64] a=4; uint[4] b=1; if((a>>b)[62]){x q;}`,
 			want: []string{"x"},
 		},
 		{
 			name: "uintIntLeftShiftIndex",
-			text: `uint a=4; int[4] b=1; if((a<<b)[60]){x q;}`,
+			text: `uint[64] a=4; int[4] b=1; if((a<<b)[60]){x q;}`,
 			want: []string{"x"},
 		},
 		{
 			name: "uintIntRightShiftIndex",
-			text: `uint a=4; int[4] b=1; if((a>>b)[62]){x q;}`,
+			text: `uint[64] a=4; int[4] b=1; if((a>>b)[62]){x q;}`,
 			want: []string{"x"},
 		},
 		{
 			name: "uintUintLeftShiftIndex",
-			text: `uint a=4; uint[4] b=1; if((a<<b)[60]){x q;}`,
+			text: `uint[64] a=4; uint[4] b=1; if((a<<b)[60]){x q;}`,
 			want: []string{"x"},
 		},
 		{
 			name: "uintUintRightShiftIndex",
-			text: `uint a=4; uint[4] b=1; if((a>>b)[62]){x q;}`,
+			text: `uint[64] a=4; uint[4] b=1; if((a>>b)[62]){x q;}`,
 			want: []string{"x"},
 		},
 		{

@@ -152,19 +152,19 @@ func TestResolve_array(t *testing.T) {
 		{
 			name:   "bitArrayZeroExtension",
 			decl:   `qubit[2] q; array[bit[2],1] a={"11"};`,
-			call:   `a[0]=measure q; x q[int(array[int,1](a)[0]>>2)];`,
+			call:   `a[0]=measure q; x q[int(array[uint[2],1](a)[0]>>2)];`,
 			qubits: [][]ir.Qubit{{0}, {1}, {0}},
 		},
 		{
-			name:   "unsizedArrayRoundTrip",
+			name:   "sizedArrayRoundTrip",
 			decl:   `qubit[2] q; array[uint[2],1] a={1};`,
-			call:   `a[0][0]=measure q[0]; x q[int(array[bit[2],1](array[uint,1](a))[0][1])];`,
+			call:   `a[0][0]=measure q[0]; x q[int(array[bit[2],1](array[uint[2],1](a))[0][1])];`,
 			qubits: [][]ir.Qubit{{0}, {1}},
 		},
 		{
 			name:   "commonColumnBit",
 			decl:   `qubit[2] q; bit b; array[uint[2],2,2] a={{0,1},{2,3}};`,
-			call:   `b=measure q[0]; x q[int(a[int(b),1][1])];`,
+			call:   `b=measure q[0]; x q[uint[1](a[int(b),1][1])];`,
 			qubits: [][]ir.Qubit{{0}, {1}},
 		},
 		{
@@ -188,7 +188,7 @@ func TestResolve_array(t *testing.T) {
 		{
 			name:   "maskedRow",
 			decl:   `qubit[2] q; array[bit[2],1] a={"01"};`,
-			call:   `a[0][0]=measure q[0]; x q[int("01" & a[0])];`,
+			call:   `a[0][0]=measure q[0]; x q[uint[2]("01" & a[0])];`,
 			qubits: [][]ir.Qubit{{0}, {1}},
 		},
 		{
@@ -200,15 +200,15 @@ func TestResolve_array(t *testing.T) {
 		{
 			name:   "knownBitAfterWordCast",
 			decl:   `qubit[2] q; array[bit[2],1] a={"01"};`,
-			call:   `a[0][0]=measure q[0]; uint[2] b=uint[2](a[0]); x q[int(b[1])];`,
+			call:   `a[0][0]=measure q[0]; uint[2] b=uint[2](a[0]); x q[uint[1](b[1])];`,
 			qubits: [][]ir.Qubit{{0}, {1}},
 		},
 		{
-			name: "aliasedSizeAfterMutation",
+			name: "aliasedArgumentAfterMutation",
 			decl: `def setbit(mutable array[bit[2],1] a,qubit c)->int{a[0]="01";return 1;}
-				def g(mutable array[bit[2],1] a,readonly array[bit,2] b,qubit c,qubit[setbit(a,c)] t,qubit[int(b)+1] u){}
+				def g(mutable array[bit[2],1] a,readonly array[bit,2] b,qubit c,qubit[1] t,qubit[2] u){}
 				qubit[4] q; array[bit[2],1] a;`,
-			call:   `g(a,a[0],q[0],q[1:1],q[2:3]);`,
+			call:   `setbit(a,q[0]); g(a,a[0],q[0],q[1:1],q[2:3]);`,
 			qubits: [][]ir.Qubit{{0}, {0, 1, 2, 3}},
 		},
 		{
@@ -220,7 +220,7 @@ func TestResolve_array(t *testing.T) {
 		{
 			name:   "unmeasuredWordBit",
 			decl:   `qubit[2] q; array[uint[2],2] v={1,0};`,
-			call:   `v[0][0]=measure q[0]; x q[int(v[0][-1])];`,
+			call:   `v[0][0]=measure q[0]; x q[uint[1](v[0][-1])];`,
 			qubits: [][]ir.Qubit{{0}, {1}},
 		},
 		{
@@ -250,48 +250,48 @@ func TestResolve_array(t *testing.T) {
 		{
 			name: "bitSliceAfterDisjointArgumentWrite",
 			decl: `def f(mutable array[bit,1] a,qubit c)->int{a[0]=true;return 0;}
-				def g(readonly array[bit,1] b,int k,qubit[int(b[0])+1] t){} qubit[2] q; array[bit[2],1] v={"01"};`,
+				def g(readonly array[bit,1] b,int k,qubit[2] t){} qubit[2] q; array[bit[2],1] v={"01"};`,
 			call:   `g(v[0][1:1],f(v[0][0:0],q[0]),q);`,
 			qubits: [][]ir.Qubit{{0}, {0, 1}},
 		},
 		{
 			name:   "castWordSlice",
 			decl:   `qubit[2] q; array[uint[2],2] a={1,0};`,
-			call:   `array[bit,2] b=array[bit,2](a[0][:]); x q[int(b)];`,
+			call:   `array[bit,2] b=array[bit,2](a[0][:]); x q[uint[2](b)];`,
 			qubits: [][]ir.Qubit{{1}},
 		},
 		{
 			name: "bitRowMutatedByLaterArgument",
 			decl: `def f(mutable array[bit[2],2] a,qubit c)->int{a[0]="01";return 0;}
-				def g(readonly array[bit,2] v,int z,qubit[int(v)+1] q){} qubit[2] q; array[bit[2],2] a;`,
+				def g(readonly array[bit,2] v,int z,qubit[2] q){} qubit[2] q; array[bit[2],2] a;`,
 			call:   `g(a[0][:],f(a,q[0]),q);`,
 			qubits: [][]ir.Qubit{{0}, {0, 1}},
 		},
 		{
-			name:   "sliceUnchangedCellAfterCastDimension",
+			name:   "sliceUnchangedCellAfterWrite",
 			decl:   `def f(mutable array[int,1] a,qubit c)->int{a[0]=1;return 2;} qubit[2] q; array[int,2] a={1,0};`,
-			call:   `array[int,2] b=array[int,f(a[1:1],q[1])](a[:]); x q[b[0]];`,
+			call:   `f(a[1:1],q[1]); array[int,2] b=array[int,2](a[:]); x q[b[0]];`,
 			qubits: [][]ir.Qubit{{1}, {1}},
 		},
 		{
 			name: "sliceMutatedByLaterArgument",
 			decl: `def f(mutable array[int,2] a,qubit c)->int{a[0]=1;return 0;}
-				def g(readonly array[int,2] v,int z,qubit[v[0]+1] q){} qubit[2] q; array[int,2] a;`,
+				def g(readonly array[int,2] v,int z,qubit[2] q){} qubit[2] q; array[int,2] a;`,
 			call:   `g(a[:],f(a,q[0]),q);`,
 			qubits: [][]ir.Qubit{{0}, {0, 1}},
 		},
 		{
 			name: "signatureMutableForward",
 			decl: `def f(mutable array[int,2] a,qubit c)->int{a[0]=1;return 2;}
-				def g(mutable array[int,2] a,qubit c,qubit[f(a,c)] b){} array[int,2] v; qubit[3] q;`,
-			call:   `g(v,q[0],q[1:2]);`,
+				def g(mutable array[int,2] a,qubit c,int n,qubit[2] b){} array[int,2] v; qubit[3] q;`,
+			call:   `g(v,q[0],f(v,q[0]),q[1:2]);`,
 			qubits: [][]ir.Qubit{{0}, {0, 1, 2}},
 		},
 		{
 			name: "signatureBitCopy",
 			decl: `def f(mutable array[bit,2] a,qubit c)->int{a[0]=true;return 2;}
-				def g(bit[2] a,qubit c,qubit[f(a,c)] b){} bit[2] v; qubit[3] q;`,
-			call:   `g(v,q[0],q[1:2]);`,
+				def g(bit[2] a,qubit c,int n,qubit[2] b){} bit[2] v; qubit[3] q;`,
+			call:   `g(v,q[0],f(v,q[0]),q[1:2]);`,
 			qubits: [][]ir.Qubit{{0}, {0, 1, 2}},
 		},
 		{
@@ -301,16 +301,16 @@ func TestResolve_array(t *testing.T) {
 			qubits: [][]ir.Qubit{{0}, {0}},
 		},
 		{
-			name:   "dynamicRowLength",
-			decl:   `def dim(qubit a)->int{return 2;} qubit q; array[int,dim(q)] a;`,
+			name:   "constantRowLength",
+			decl:   `const uint n=2; qubit q; array[int,n] a={0,0};`,
 			call:   `array[int,1,2] b={a};`,
-			qubits: [][]ir.Qubit{{0}},
+			qubits: nil,
 		},
 		{
-			name:   "dynamicRowZero",
-			decl:   `def dim(qubit a)->int{return 2;} qubit[2] q; array[int,dim(q[1])] a;`,
+			name:   "constantRowZero",
+			decl:   `const uint n=2; qubit[2] q; array[int,n] a={0,0};`,
 			call:   `array[int,1,2] b={a}; x q[b[0,0]];`,
-			qubits: [][]ir.Qubit{{1}, {0}},
+			qubits: [][]ir.Qubit{{0}},
 		},
 		{
 			name:   "rowBeforeMutableInitializer",
@@ -333,7 +333,7 @@ func TestResolve_array(t *testing.T) {
 		{
 			name:   "packAfterMeasurement",
 			decl:   `qubit[2] q; array[bit,2,2] a={{false,true},{false,false}};`,
-			call:   `a[1,0]=measure q[0]; array[uint,2] b=array[uint,2](a); x q[b[0]];`,
+			call:   `a[1,0]=measure q[0]; array[bit[2],2] b=array[bit[2],2](a); x q[uint[2](b[0])];`,
 			qubits: [][]ir.Qubit{{0}, {1}},
 		},
 		{
@@ -344,14 +344,14 @@ func TestResolve_array(t *testing.T) {
 		},
 		{
 			name:   "nestedZeroRow",
-			decl:   `qubit[2] q; array[int,2] a;`,
+			decl:   `qubit[2] q; array[int,2] a={0,0};`,
 			call:   `array[int,1,2] b={a}; x q[b[0,0]];`,
 			qubits: [][]ir.Qubit{{0}},
 		},
 		{
 			name:   "packBitRows",
 			decl:   `qubit[2] q; array[bit,2,2] a={{false,true},{false,false}};`,
-			call:   `array[int,2] b=array[int,2](a); x q[b[0]];`,
+			call:   `array[bit[2],2] b=array[bit[2],2](a); x q[uint[2](b[0])];`,
 			qubits: [][]ir.Qubit{{1}},
 		},
 		{
@@ -362,25 +362,25 @@ func TestResolve_array(t *testing.T) {
 		},
 		{
 			name:   "constantBitArraySize",
-			decl:   `qubit[uint(array[bit,2]("01"))] q;`,
+			decl:   `qubit[uint[2](array[bit,2]("01"))] q;`,
 			call:   `x q;`,
 			qubits: [][]ir.Qubit{{0}},
 		},
 		{
 			name:   "constantBitArrayControl",
 			decl:   `qubit[2] q;`,
-			call:   `ctrl(int(array[bit,2]("01"))) @ x q[0],q[1];`,
+			call:   `ctrl(uint[2](array[bit,2]("01"))) @ x q[0],q[1];`,
 			qubits: [][]ir.Qubit{{0, 1}},
 		},
 		{
 			name:   "measurementPreservesOtherElement",
 			decl:   `qubit[2] q; array[bit[2],2] a={"01","00"};`,
-			call:   `a[1]=measure q; x q[uint(a[0])];`,
+			call:   `a[1]=measure q; x q[uint[2](a[0])];`,
 			qubits: [][]ir.Qubit{{0}, {1}, {1}},
 		},
 		{
 			name:   "measurementPreservesOtherColumn",
-			decl:   `qubit[2] q; array[bit,2,2] a;`,
+			decl:   `qubit[2] q; array[bit,2,2] a={"00","00"};`,
 			call:   `a[0:1,1]=measure q; x q[int(a[0][0])];`,
 			qubits: [][]ir.Qubit{{0}, {1}, {0}},
 		},
@@ -433,12 +433,12 @@ func TestResolve_array(t *testing.T) {
 			qubits: [][]ir.Qubit{{0}},
 		},
 		{
-			name: "dynamicArrayParameterLength",
-			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
-                def f(qubit b, readonly array[int[2],dim(b)] a) {}
+			name: "constantArrayParameterLength",
+			decl: `const uint n=2;
+                def f(qubit b, readonly array[int[2],n] a) {}
                 qubit[2] q; array[int[2],2] a;`,
 			call:   `f(q[1],a);`,
-			qubits: [][]ir.Qubit{{1}, {1}},
+			qubits: [][]ir.Qubit{{1}},
 		},
 		{
 			name: "bitArrayMeasurement",
@@ -467,9 +467,9 @@ func TestResolve_array(t *testing.T) {
 			},
 		},
 		{
-			name: "inferredArrayLength",
+			name: "functionInitializer",
 			decl: `def f(qubit a) -> int { U(pi,0,pi) a; return 1; } qubit[2] q;`,
-			call: `array[int,f(q[0])] a={1}; x q[a[0]];`,
+			call: `array[int,2] a={f(q[0]),1}; x q[a[1]];`,
 			qubits: [][]ir.Qubit{
 				{0},
 				{1},
@@ -528,7 +528,7 @@ func TestResolve_array(t *testing.T) {
 		{
 			name: "bitArrayIndex",
 			decl: `array[bit[2],2] a={"01","10"}; qubit[3] q;`,
-			call: `x q[int(a[1])];`,
+			call: `x q[uint[2](a[1])];`,
 			qubits: [][]ir.Qubit{
 				{2},
 			},
@@ -552,8 +552,8 @@ func TestResolve_array(t *testing.T) {
 			},
 		},
 		{
-			name: "defaultArrayElement",
-			decl: `array[int,2] a; qubit[2] q;`,
+			name: "zeroArrayElement",
+			decl: `array[int,2] a={1,0}; qubit[2] q;`,
 			call: `x q[a[1]];`,
 			qubits: [][]ir.Qubit{
 				{0},
@@ -595,9 +595,9 @@ func TestResolve_array(t *testing.T) {
 			},
 		},
 		{
-			name: "arrayDimensionBeforeMeasurement",
+			name: "arrayInitializerBeforeMeasurement",
 			decl: "def f(qubit a) -> int { U(pi,0,pi) a; return 1; } qubit q;",
-			call: "array[int,f(q)] a; bit c = measure q;",
+			call: "array[int,1] a={f(q)}; bit c = measure q;",
 			qubits: [][]ir.Qubit{
 				{0},
 				{0},
@@ -804,7 +804,7 @@ func TestResolve_invalidArray(t *testing.T) {
 		},
 		{
 			name: "commonBitOverwritten",
-			text: `qubit[2] q; bit b; array[uint[2],2] a={1,3}; b=measure q[0]; a[0][1]=measure q[0]; x q[int(a[int(b)][1])];`,
+			text: `qubit[2] q; bit b; array[uint[2],2] a={1,3}; b=measure q[0]; a[0][1]=measure q[0]; x q[uint[1](a[int(b)][1])];`,
 			want: "static number",
 		},
 		{
@@ -814,7 +814,7 @@ func TestResolve_invalidArray(t *testing.T) {
 		},
 		{
 			name: "propagateUnknownSign",
-			text: `qubit[2] q; array[int[2],1] b={-1}; b[0][0]=measure q[0]; x q[int(array[uint[3],1](b)[0][0])];`,
+			text: `qubit[2] q; array[int[2],1] b={-1}; b[0][0]=measure q[0]; x q[uint[1](array[uint[3],1](b)[0][0])];`,
 			want: "static number",
 		},
 		{
@@ -829,7 +829,7 @@ func TestResolve_invalidArray(t *testing.T) {
 				def flip(qubit t)->int{x t;return 1;}
 				def g(mutable array[bit,2] a,qubit[2] c,qubit[flip(c[int(array[bit,setbit(a,c[0])](a)[1])])] t){}
 				qubit[3] q; bit[2] b="00"; g(b,q[0:1],q[2:2]);`,
-			want: "static number",
+			want: "array size requires a constant expression",
 		},
 		{
 			name: "measuredBitAfterRegisterCopy",
@@ -840,46 +840,46 @@ func TestResolve_invalidArray(t *testing.T) {
 			name: "mutableBitRowInSignature",
 			text: `def setbit(mutable array[bit,2] b,qubit c)->int{b[1]=1;return 1;}
 				def flip(qubit t)->int{x t;return 1;}
-				def g(readonly array[bit[2],1] a,mutable array[bit,2] b,qubit[2] c,qubit[setbit(b,c[0])+flip(c[int(a[0])])-1] t){}
+				def g(readonly array[bit[2],1] a,mutable array[bit,2] b,qubit[2] c,qubit[setbit(b,c[0])+flip(c[uint[2](a[0])])-1] t){}
 				qubit[3] q; array[bit[2],1] a; g(a,a[0],q[0:1],q[2:2]);`,
-			want: "static number",
+			want: "qubit size requires a constant expression",
 		},
 		{
 			name: "aliasedBitRowInSignature",
 			text: `def setbit(mutable array[bit[2],1] a,qubit c)->int{a[0]="01";return 1;}
 				def flip(qubit t)->int{x t;return 1;}
-				def g(mutable array[bit[2],1] a,readonly array[bit,2] b,qubit[2] c,qubit[setbit(a,c[0])+flip(c[int(b)])-1] t){}
+				def g(mutable array[bit[2],1] a,readonly array[bit,2] b,qubit[2] c,qubit[setbit(a,c[0])+flip(c[uint[2](b)])-1] t){}
 				qubit[3] q; array[bit[2],1] a; g(a,a[0],q[0:1],q[2:2]);`,
-			want: "static number",
+			want: "qubit size requires a constant expression",
 		},
 		{
 			name: "knownSizeAfterDisjointArgumentWrite",
 			text: `def f(mutable array[bit,1] a,qubit c)->int{a[0]=true;return 0;}
-				def g(readonly array[bit,1] b,int k,qubit[int(b[0])+1] t){}
+				def g(readonly array[bit,1] b,int k,qubit[2] t){}
 				qubit[2] q; array[bit[2],1] v={"01"}; g(v[0][1:1],f(v[0][0:0],q[0]),q[0:0]);`,
 			want: "qubit array size mismatch",
 		},
 		{
 			name: "measuredCopyOfPartialWord",
 			text: `qubit[2] q; array[uint[2],1] a={1}; a[0][0]=measure q[0];
-				uint[2] w=a[0]; w[1]=measure q[0]; x q[int(w[1])];`,
+				uint[2] w=a[0]; w[1]=measure q[0]; x q[uint[1](w[1])];`,
 			want: "static number",
 		},
 		{
 			name: "computedPartialWord",
-			text: `qubit[2] q; array[uint[2],1] a={1}; a[0][0]=measure q[0]; x q[int((a[0]+uint[2](1))[1])];`,
+			text: `qubit[2] q; array[uint[2],1] a={1}; a[0][0]=measure q[0]; x q[uint[1]((a[0]+uint[2](1))[1])];`,
 			want: "static number",
 		},
 		{
 			name: "partialBitRowAfterLaterWrite",
 			text: `def f(mutable array[bit,1] a,qubit c)->int{a[0]=true;return 2;}
 				qubit[2] q; array[bit[2],1] v={"01"}; v[0][0]=measure q[0];
-				array[bit,2] b=array[bit,f(v[0][1:1],q[0])](v[0]); x q[int(b[1])];`,
+				f(v[0][1:1],q[0]); array[bit,2] b=array[bit,2](v[0]); x q[int(b[1])];`,
 			want: "static number",
 		},
 		{
 			name: "measuredBitInWord",
-			text: `qubit[2] q; array[uint[2],2] v={1,0}; v[0][0]=measure q[0]; x q[int(v[0][0])];`,
+			text: `qubit[2] q; array[uint[2],2] v={1,0}; v[0][0]=measure q[0]; x q[uint[1](v[0][0])];`,
 			want: "static number",
 		},
 		{
@@ -893,13 +893,13 @@ func TestResolve_invalidArray(t *testing.T) {
 			want: "static number",
 		},
 		{
-			name: "bitRowMutatedByCastDimension",
-			text: `def f(mutable array[bit[2],2] a,qubit c)->int{a[0]="01";return 2;} qubit[2] q; array[bit[2],2] a; array[bit,2] b=array[bit,f(a,q[1])](a[0]); x q[int(b)];`,
+			name: "bitRowMutatedBeforeCast",
+			text: `def f(mutable array[bit[2],2] a,qubit c)->int{a[0]="01";return 2;} qubit[2] q; array[bit[2],2] a; f(a,q[1]); array[bit,2] b=array[bit,2](a[0]); x q[uint[2](b)];`,
 			want: "static number",
 		},
 		{
-			name: "sliceMutatedByCastDimension",
-			text: `def f(mutable array[int,2] a,qubit c)->int{a[0]=1;return 2;} qubit[2] q; array[int,2] a; array[int,2] b=array[int,f(a,q[1])](a[:]); x q[b[0]];`,
+			name: "sliceMutatedBeforeCast",
+			text: `def f(mutable array[int,2] a,qubit c)->int{a[0]=1;return 2;} qubit[2] q; array[int,2] a; f(a,q[1]); array[int,2] b=array[int,2](a[:]); x q[b[0]];`,
 			want: "static number",
 		},
 		{
@@ -914,12 +914,12 @@ func TestResolve_invalidArray(t *testing.T) {
 		},
 		{
 			name: "scalarBeforeMutableArgument",
-			text: `def f(mutable array[bit,2] a,qubit b)->int{a[0]=true;return 1;} def g(int n,int k,qubit[n] q){} qubit[2] q; array[bit,2] a={false,true}; g(a,f(a,q[0]),q);`,
+			text: `def f(mutable array[bit,2] a,qubit b)->int{a[0]=true;return 1;} def g(int n,int k,qubit[1] q){} qubit[2] q; array[bit,2] a={false,true}; g(uint[2](a),f(a,q[0]),q);`,
 			want: "qubit array size mismatch",
 		},
 		{
 			name: "dynamicRowKnownAxisMismatch",
-			text: `def dim(qubit a)->int{return 2;} qubit q; array[int,dim(q),2] a; array[int,1,2,3] b={a};`,
+			text: `def dim(qubit a)->int{return 2;} qubit q; array[int,2,2] a; array[int,1,2,3] b={a};`,
 			want: "array size mismatch: got=2, want=3",
 		},
 		{
@@ -960,18 +960,53 @@ func TestResolve_invalidArray(t *testing.T) {
 		},
 		{
 			name: "measuredBitArrayAsIndex",
-			text: `qubit[2] q; array[bit,2] v={false,true}; v[0]=measure q[0]; x q[int(v)];`,
+			text: `qubit[2] q; array[bit,2] v={false,true}; v[0]=measure q[0]; x q[uint[2](v)];`,
 			want: "static number",
 		},
 		{
 			name: "measuredArrayIndex",
-			text: `qubit[2] q; array[bit[2],2] a={"01","00"}; a[1]=measure q; x q[uint(a[1])];`,
+			text: `qubit[2] q; array[bit[2],2] a={"01","00"}; a[1]=measure q; x q[uint[2](a[1])];`,
 			want: "static number",
 		},
 		{
 			name: "measuredColumnIndex",
 			text: `qubit[2] q; array[bit,2,2] a; a[0:1,1]=measure q; x q[int(a[0][1])];`,
 			want: "static number",
+		},
+		{
+			name: "registerArrayToUnsizedInteger",
+			text: `array[bit[2],1] a={"01"}; array[uint,1] b=array[uint,1](a);`,
+			want: "explicit uint width",
+		},
+		{
+			name: "unsizedIntegerArrayToRegister",
+			text: `array[int,1] a={1}; array[bit[2],1] b=array[bit[2],1](a);`,
+			want: "explicit int width",
+		},
+		{
+			name: "runtimeCastDimension",
+			text: `def size() -> int { return 2; } array[int,2] a; array[int,2] b=array[int,size()](a);`,
+			want: "array size requires a constant",
+		},
+		{
+			name: "runtimeParameterDimension",
+			text: `def f(int n, readonly array[int,n] a) {}`,
+			want: "array size requires a constant",
+		},
+		{
+			name: "skippedCastDimension",
+			text: `array[int,2] a; int n=2; if(false){int x=array[int,n](a)[0];}`,
+			want: "array size requires a constant",
+		},
+		{
+			name: "packRowsIntoIntegers",
+			text: `array[bit,2,2] a={"01","10"}; array[uint[2],2] b=array[uint[2],2](a);`,
+			want: "array rank mismatch",
+		},
+		{
+			name: "packIntoScalarBits",
+			text: `array[bit,2,1] a; if(false){array[bit,2](a);}`,
+			want: "array rank mismatch",
 		},
 		{
 			name: "arrayCastWrongDimension",
@@ -1104,7 +1139,7 @@ func TestResolve_invalidArray(t *testing.T) {
 		},
 		{
 			name: "inferredArrayBound",
-			text: `def f(qubit a) -> int { return 1; } qubit q; array[int,f(q)] a={1}; rx(a[1]) q;`,
+			text: `def f(qubit a) -> int { return 1; } qubit q; array[int,1] a={1}; rx(a[1]) q;`,
 			want: "out of range",
 		},
 		{
@@ -1114,7 +1149,7 @@ func TestResolve_invalidArray(t *testing.T) {
 		},
 		{
 			name: "raggedInferredDimension",
-			text: `def f(qubit a) -> int { return 1; } qubit q; array[int,2,f(q)] a={{1},{1,2}};`,
+			text: `def f(qubit a) -> int { return 1; } qubit q; array[int,2,1] a={{1},{1,2}};`,
 			want: "array size mismatch",
 		},
 		{
@@ -1180,7 +1215,7 @@ func TestResolve_invalidArray(t *testing.T) {
 		{
 			name: "arrayCopyMismatch",
 			text: `array[int,2] a; array[int,3] b=a;`,
-			want: "array size mismatch",
+			want: "array assignment size mismatch",
 		},
 		{
 			name: "negativeArrayDimension",
@@ -1200,7 +1235,7 @@ func TestResolve_invalidArray(t *testing.T) {
 		{
 			name: "sliceCopyMismatch",
 			text: `array[int,3] a={0,1,2}; array[int,3] b=a[0:1];`,
-			want: "array size mismatch",
+			want: "array assignment size mismatch",
 		},
 		{
 			name: "arrayExtraIndex",

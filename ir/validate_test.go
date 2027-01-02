@@ -56,6 +56,23 @@ func TestValidate(t *testing.T) {
 		circuit *ir.Circuit
 	}{
 		{
+			name: "physicalQubitInSubroutineReset",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.FunctionDefinition{
+						Name: "f",
+						Body: []ir.Op{
+							&ir.Reset{
+								Operand: &ir.HardwareQubit{
+									Index: 0,
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
 			name:    "empty",
 			circuit: &ir.Circuit{},
 		},
@@ -561,22 +578,6 @@ func TestValidate_invalid(t *testing.T) {
 								Operands: []ir.Expr{
 									&ir.HardwareQubit{Index: 0},
 								},
-							},
-						},
-					},
-				},
-			},
-			want: "physical qubit",
-		},
-		{
-			name: "physicalQubitInSubroutineReset",
-			circuit: &ir.Circuit{
-				Ops: []ir.Op{
-					&ir.FunctionDefinition{
-						Name: "f",
-						Body: []ir.Op{
-							&ir.Reset{
-								Operand: &ir.HardwareQubit{Index: 0},
 							},
 						},
 					},
@@ -1339,6 +1340,31 @@ func TestValidate_invalid(t *testing.T) {
 				},
 			},
 			want: "mixes resolved and symbolic",
+		},
+		{
+			name: "caseAfterDefault",
+			circuit: &ir.Circuit{
+				Ops: []ir.Op{
+					&ir.Switch{
+						Value: &ir.Literal{
+							Value: int64(0),
+						},
+						Cases: []ir.SwitchCase{
+							{
+								Default: true,
+							},
+							{
+								Values: []ir.Expr{
+									&ir.Literal{
+										Value: int64(0),
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			want: "default must be last",
 		},
 		{
 			name: "invalidCase",

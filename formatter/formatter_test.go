@@ -296,8 +296,8 @@ def g(qubit[2] q, mutable array[float, 2, 3] a) -> bit {
 		},
 		{
 			name: "operators",
-			text: `int a=+ +1- -2**-3; bool b=!(a<2)&&true||false; a<<=1; a=~a&3^2|1;`,
-			want: `int a = + +1 - -2 ** -3;
+			text: `uint[8] a=+ +1- -2**-3; bool b=!(a<2)&&true||false; a<<=1; a=~a&3^2|1;`,
+			want: `uint[8] a = + +1 - -2 ** -3;
 bool b = !(a < 2) && true || false;
 a <<= 1;
 a = ~a & 3 ^ 2 | 1;

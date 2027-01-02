@@ -39,7 +39,7 @@ func (r *resolver) operand(expr ir.Expr) (register, error) {
 			return register{}, fmt.Errorf("expected one register index")
 		}
 
-		indices, array, err := r.indices(expr.Indices[0], reg.size(), false)
+		indices, array, err := r.indices(expr.Indices[0], reg.size())
 		if err != nil {
 			return register{}, err
 		}
@@ -90,7 +90,7 @@ func (r *resolver) quantum(expr ir.Expr) (register, error) {
 	return reg, nil
 }
 
-func (r *resolver) indices(expr ir.Expr, size int, unsigned bool) ([]int64, bool, error) {
+func (r *resolver) indices(expr ir.Expr, size int) ([]int64, bool, error) {
 	indices, multiple, err := r.indexSet(expr, size)
 	if err != nil {
 		return nil, false, err
@@ -100,16 +100,17 @@ func (r *resolver) indices(expr ir.Expr, size int, unsigned bool) ([]int64, bool
 		return nil, false, fmt.Errorf("empty index set")
 	}
 
-	_, isRange := expr.(*ir.RangeExpr)
-	for j, i := range indices {
-		if unsigned && !isRange && i < 0 {
-			i = index.Normalize(i, size)
-			indices[j] = i
+	if _, isRange := expr.(*ir.RangeExpr); isRange {
+		return indices, multiple, nil
+	}
+
+	for j, n := range indices {
+		i, err := index.Register(n, size)
+		if err != nil {
+			return nil, false, err
 		}
 
-		if i < 0 || i >= int64(size) {
-			return nil, false, fmt.Errorf("register index %d out of range for size %d", i, size)
-		}
+		indices[j] = i
 	}
 
 	return indices, multiple, nil

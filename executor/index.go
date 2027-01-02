@@ -9,14 +9,7 @@ import (
 	"github.com/itsubaki/qasm/ir"
 )
 
-type indexKind int
-
-const (
-	registerIndex indexKind = iota
-	wordIndex
-)
-
-func (e *executor) indices(expr ir.Expr, length int, kind indexKind) ([]int, bool, error) {
+func (e *executor) indices(expr ir.Expr, length int) ([]int, bool, error) {
 	switch expr := expr.(type) {
 	case *ir.RangeExpr:
 		span, err := index.Range(expr, length, e.indexInteger)
@@ -43,12 +36,9 @@ func (e *executor) indices(expr ir.Expr, length int, kind indexKind) ([]int, boo
 				return nil, false, err
 			}
 
-			if kind == wordIndex {
-				n = index.Normalize(n, length)
-			}
-
-			if n < 0 || n >= int64(length) {
-				return nil, false, fmt.Errorf("index %d out of range [0:%d]", n, length)
+			n, err = index.Register(n, length)
+			if err != nil {
+				return nil, false, err
 			}
 
 			indices = append(indices, int(n))
@@ -66,12 +56,9 @@ func (e *executor) indices(expr ir.Expr, length int, kind indexKind) ([]int, boo
 			return nil, false, err
 		}
 
-		if kind != registerIndex {
-			n = index.Normalize(n, length)
-		}
-
-		if n < 0 || n >= int64(length) {
-			return nil, false, fmt.Errorf("index %d out of range [0:%d]", n, length)
+		n, err = index.Register(n, length)
+		if err != nil {
+			return nil, false, err
 		}
 
 		return []int{int(n)}, false, nil
@@ -111,7 +98,7 @@ func (e *executor) indexArray(a *array, exprs []ir.Expr) (*binding, error) {
 	return a.selectIndices(selections), nil
 }
 
-func (e *executor) index(val any, kind indexKind, exprs ...ir.Expr) (*binding, error) {
+func (e *executor) index(val any, exprs ...ir.Expr) (*binding, error) {
 	if len(exprs) == 0 {
 		return nil, fmt.Errorf("index expression has no indices")
 	}
@@ -147,7 +134,7 @@ func (e *executor) index(val any, kind indexKind, exprs ...ir.Expr) (*binding, e
 		return nil, fmt.Errorf("cannot index %T", val)
 	}
 
-	indices, multiple, err := e.indices(exprs[0], length, kind)
+	indices, multiple, err := e.indices(exprs[0], length)
 	if err != nil {
 		return nil, err
 	}

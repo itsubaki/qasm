@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/itsubaki/qasm/internal/eval"
 	"github.com/itsubaki/qasm/internal/semantic"
 	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
@@ -89,10 +90,23 @@ func (r *resolver) call(expr *ir.CallExpr, asValue bool) (any, error) {
 }
 
 func (r *resolver) callBuiltin(expr *ir.CallExpr) (any, error) {
+	if expr.Name == "sizeof" {
+		if n, ok := r.sizes[expr]; ok {
+			return n, nil
+		}
+
+		return eval.Sizeof(expr.Args, r.shape, r.readOperand)
+	}
+
+	read := r.numericArgument
+	if value.IsBitBuiltin(expr.Name) {
+		read = r.readOperand
+	}
+
 	args := make([]any, len(expr.Args))
 	static := true
 	for i, arg := range expr.Args {
-		v, err := r.numericArgument(arg)
+		v, err := read(arg)
 		if err != nil {
 			return nil, err
 		}
@@ -102,6 +116,16 @@ func (r *resolver) callBuiltin(expr *ir.CallExpr) (any, error) {
 	}
 
 	if !static {
+		if value.IsBitBuiltin(expr.Name) {
+			types := make([]value.Type, len(args))
+			for i, arg := range args {
+				types[i] = runtimeOperand(arg).scalar()
+			}
+
+			t, err := value.BitBuiltinType(expr.Name, types)
+			return runtimeValue{typ: t}, err
+		}
+
 		if expr.Name == "mod" && len(args) == 2 {
 			return runtimeBinary("mod", args[0], args[1])
 		}
@@ -110,6 +134,36 @@ func (r *resolver) callBuiltin(expr *ir.CallExpr) (any, error) {
 	}
 
 	return value.Builtin(expr.Name, args...)
+}
+
+func (r *resolver) shape(expr ir.Expr) ([]int, error) {
+	if id, _ := semantic.ArrayBase(expr, false); id != nil && r.registers[id.Name].qubits != nil {
+		reg, err := r.operand(expr)
+		if err != nil {
+			return nil, err
+		}
+
+		if !reg.array {
+			return nil, fmt.Errorf("sizeof requires an array")
+		}
+
+		return []int{reg.size()}, nil
+	}
+
+	v, err := r.eval(expr)
+	if err != nil {
+		return nil, err
+	}
+
+	if src, ok := v.(runtimeValue); ok && src.array != nil {
+		return src.array.shape, nil
+	}
+
+	if t := runtimeOperand(v).typ; t.BitVector() {
+		return []int{t.Width}, nil
+	}
+
+	return nil, fmt.Errorf("sizeof requires an array")
 }
 
 type callArguments struct {

@@ -128,20 +128,11 @@ func (r *resolver) arrayParameter(typ ir.Type, src runtimeValue) error {
 		return err
 	}
 
-	if !element.matchesElement(src) {
+	if !element.typ.MatchesElement(src.typ) {
 		return fmt.Errorf("array element type mismatch")
 	}
 
 	return nil
-}
-
-func (element runtimeValue) matchesElement(src runtimeValue) bool {
-	sized := src.typ.Width != value.Unsized || src.typ.DynamicWidth
-	if src.typ.Kind != element.typ.Kind || sized != (element.typ.Width != value.Unsized || element.typ.DynamicWidth) {
-		return false
-	}
-
-	return src.typ.DynamicWidth || element.typ.DynamicWidth || src.typ.Width == element.typ.Width
 }
 
 func (r *resolver) arrayDeclaration(op *ir.Declaration) (runtimeValue, error) {
@@ -151,15 +142,6 @@ func (r *resolver) arrayDeclaration(op *ir.Declaration) (runtimeValue, error) {
 func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (runtimeValue, error) {
 	if len(typ.Dimensions) == 0 {
 		return runtimeValue{}, fmt.Errorf("array requires dimensions")
-	}
-
-	var source arraySource
-	var err error
-	if explicit {
-		source, err = r.arrayCastSource(expr)
-		if err != nil {
-			return runtimeValue{}, err
-		}
 	}
 
 	element, err := r.scalarType(*typ.Element)
@@ -183,14 +165,12 @@ func (r *resolver) arrayValue(typ ir.Type, expr ir.Expr, input, explicit bool) (
 	if expr == nil {
 		a.zero = !input
 	} else {
-		if !explicit {
-			source.value, err = r.eval(expr)
-			if err != nil {
-				return runtimeValue{}, err
-			}
+		source, err := r.eval(expr)
+		if err != nil {
+			return runtimeValue{}, err
 		}
 
-		if err := a.initialize(r.limits, element, source.load(), explicit); err != nil {
+		if err := a.initialize(r.limits, element, source, explicit); err != nil {
 			return runtimeValue{}, err
 		}
 	}

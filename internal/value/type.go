@@ -19,8 +19,24 @@ type Operand struct {
 	Constant any
 }
 
+// MatchesElement checks array element types without converting them.
+// An explicit width of unknown value still requires a sized counterpart.
+func (t Type) MatchesElement(other Type) bool {
+	sized := t.Width != Unsized || t.DynamicWidth
+	otherSized := other.Width != Unsized || other.DynamicWidth
+	if t.Kind != other.Kind || sized != otherSized {
+		return false
+	}
+
+	return t.DynamicWidth || other.DynamicWidth || t.Width == other.Width
+}
+
 func (t Type) CanBeInteger() bool {
 	return t.Kind == "int" || t.Kind == "uint"
+}
+
+func (t Type) UnsizedInteger() bool {
+	return t.CanBeInteger() && t.Width == Unsized && !t.DynamicWidth
 }
 
 // IntegerWidth returns the storage width used for casts and promotion.
@@ -49,6 +65,36 @@ func (t Type) BitVector() bool {
 // An explicitly sized bit element is itself a register, even at width one.
 func IsBitArray(rank int, elementKind string, sized bool) bool {
 	return rank == 1 && elementKind == "bit" && !sized
+}
+
+// CheckArrayCast allows a final axis of scalar bits to be represented
+// by a bit register. The resolved lengths are checked when copying cells.
+func CheckArrayCast(src Type, from int, dst Type, to int) error {
+	if from == to {
+		if err := CheckAngleCast(src, dst); err != nil {
+			return err
+		}
+
+		if src.BitVector() && dst.UnsizedInteger() {
+			return fmt.Errorf("bit register cast requires an explicit %s width", dst.Kind)
+		}
+
+		if src.UnsizedInteger() && dst.BitVector() {
+			return fmt.Errorf("bit register cast requires an explicit %s width", src.Kind)
+		}
+
+		return nil
+	}
+
+	if src.ScalarBit() && dst.BitVector() && from == to+1 {
+		return nil
+	}
+
+	if src.BitVector() && dst.ScalarBit() && from+1 == to {
+		return nil
+	}
+
+	return fmt.Errorf("array rank mismatch: got=%d, want=%d", from, to)
 }
 
 // infer evaluates each possible operand type separately. Float arithmetic
@@ -430,6 +476,15 @@ func (t Type) preservesBits(dst Type) bool {
 
 	return t.BitVector() && (dst.CanBeInteger() || dst.Kind == "angle") ||
 		dst.BitVector() && (t.CanBeInteger() || t.Kind == "angle")
+}
+
+// CheckAngleCast distinguishes explicit angle casts from numeric gate arguments.
+func CheckAngleCast(src, dst Type) error {
+	if dst.Kind == "angle" && !src.MayFloat && (src.CanBeInteger() || src.Kind == "bool") {
+		return fmt.Errorf("cannot cast %s to angle", src.Kind)
+	}
+
+	return nil
 }
 
 // CheckCast checks the shape of a conversion before runtime values are known.

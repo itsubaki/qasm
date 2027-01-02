@@ -52,7 +52,7 @@ func TestResolve_operand(t *testing.T) {
 		{
 			name: "indexedSignedAndAngle",
 			decl: `const int[4] i=-1; const angle[4] a=pi; qubit[2] q;`,
-			call: `x q[int(i[0][0])]; x q[int(a[-1])];`,
+			call: `x q[int(i[0][0])]; x q[uint[1](a[-1])];`,
 			qubits: [][]ir.Qubit{
 				{1},
 				{0},
@@ -108,7 +108,7 @@ func TestResolve_operand(t *testing.T) {
 		{
 			name: "unsignedBitSelection",
 			decl: `const uint[4] n=8; input uint[4] v; qubit[2] q;`,
-			call: `x q[int(n[0])]; rx(-v) q[0]; ry(uint(v[1:2])) q[1];`,
+			call: `x q[uint[1](n[0])]; rx(-v) q[0]; ry(uint[2](v[1:2])) q[1];`,
 			qubits: [][]ir.Qubit{
 				{1},
 				{0},
@@ -118,7 +118,7 @@ func TestResolve_operand(t *testing.T) {
 		{
 			name: "unsignedNegativeBitSelection",
 			decl: `const uint[4] n=5; input uint[4] v; qubit[2] q;`,
-			call: `x q[int(n[-1])]; rx(int(v[-1] & "1")) q[0];`,
+			call: `x q[uint[1](n[-1])]; rx(uint[1](v[-1] & "1")) q[0];`,
 			qubits: [][]ir.Qubit{
 				{1},
 				{0},
@@ -151,7 +151,7 @@ func TestResolve_operand(t *testing.T) {
 		{
 			name: "runtimeShiftCount",
 			decl: "bit[2] b; uint[2] n = uint[2](b); bit[2] v = b << n; qubit q;",
-			call: "rx(uint(v)) q;",
+			call: "rx(uint[2](v)) q;",
 			qubits: [][]ir.Qubit{
 				{0},
 			},
@@ -214,7 +214,7 @@ func TestResolve_invalidOperand(t *testing.T) {
 		},
 		{
 			name: "powerAndFloat",
-			text: `def f(qubit q)->int{return 1;} qubit q; int k=(1**f(q)) & 1.5;`,
+			text: `def f(qubit q)->int{return 1;} qubit q; int k=(uint[4](1)**f(q)) & 1.5;`,
 			want: "unexpected",
 		},
 		{
@@ -354,12 +354,12 @@ func TestResolve_invalidOperand(t *testing.T) {
 		},
 		{
 			name: "floatingPointArrayIndex",
-			text: `bit[2] b; array[int,2] n={1,0}; qubit q; rx(n[uint(b)+0.5]) q;`,
+			text: `bit[2] b; array[int,2] n={1,0}; qubit q; rx(n[uint[2](b)+0.5]) q;`,
 			want: "expected an integer",
 		},
 		{
 			name: "floatingPointShiftCount",
-			text: `bit[2] b; bit[2] v=b << (0.5+uint(b));`,
+			text: `bit[2] b; bit[2] v=b << (0.5+uint[2](b));`,
 			want: "shift count",
 		},
 		{
@@ -414,7 +414,7 @@ func TestResolve_invalidOperand(t *testing.T) {
 		},
 		{
 			name: "sizedShiftCount",
-			text: `int n; int[3] count; bit[3] result=bit[3](n << count);`,
+			text: `int[4] n; int[3] count; bit[3] result=bit[3](n << count);`,
 			want: "width mismatch",
 		},
 		{
@@ -429,7 +429,7 @@ func TestResolve_invalidOperand(t *testing.T) {
 		},
 		{
 			name: "bitVectorXorArithmetic",
-			text: `bit[4] b; bit[4] c = b ^ (uint(b)+1);`,
+			text: `bit[4] b; bit[4] c = b ^ (uint[4](b)+1);`,
 			want: "bit vector",
 		},
 		{
@@ -454,7 +454,7 @@ func TestResolve_invalidOperand(t *testing.T) {
 		},
 		{
 			name: "shiftByBuiltinFloat",
-			text: `bit[2] b; bit[2] c = b >> sqrt(uint(b));`,
+			text: `bit[2] b; bit[2] c = b >> sqrt(uint[2](b));`,
 			want: "shift count",
 		},
 		{
@@ -484,7 +484,7 @@ func TestResolve_invalidOperand(t *testing.T) {
 		},
 		{
 			name: "bitVectorXorRuntimeInteger",
-			text: "bit[2] b; input int n; bit[2] v = b ^ n;",
+			text: "bit[2] b; input int[2] n; bit[2] v = b ^ n;",
 			want: "bit vector",
 		},
 		{

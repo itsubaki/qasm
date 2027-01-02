@@ -134,8 +134,8 @@ func (c *compiler) operands(ctx parser.IGateOperandListContext) ([]ir.Expr, erro
 }
 
 func (c *compiler) hardwareQubit(text string) (ir.Expr, error) {
-	if c.inGate || c.inFunction {
-		return nil, fmt.Errorf("physical qubit %s cannot be referenced inside a gate or subroutine definition", text)
+	if c.inGate {
+		return nil, fmt.Errorf("physical qubit %s cannot be referenced inside a gate definition", text)
 	}
 
 	index, err := strconv.ParseInt(text[1:], 10, 64)

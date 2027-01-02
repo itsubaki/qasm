@@ -4,6 +4,7 @@ import (
 	"maps"
 
 	"github.com/itsubaki/qasm/internal/semantic"
+	"github.com/itsubaki/qasm/internal/value"
 	"github.com/itsubaki/qasm/ir"
 )
 
@@ -12,8 +13,10 @@ type staticScope struct {
 	symbols map[string]semantic.Symbol
 }
 
-func (s staticScope) Child() semantic.Scope {
+func (s staticScope) Child(sizes semantic.Sizes) semantic.Scope {
 	r := *s.resolver
+	r.sizes = sizes
+
 	// Validation must not reserve names in the rendered diagram.
 	r.wireNames = make(map[string]int)
 	r.values = maps.Clone(r.values)
@@ -30,9 +33,15 @@ func (s staticScope) Lookup(name string) (semantic.Symbol, bool) {
 	}
 
 	c, ok := s.lookupConstant(name)
+	t := value.OperandOf(s.values[name])
+	typ := ir.Type{Kind: t.Kind}
+	if t.Width != value.Unsized {
+		typ.Size = &ir.Literal{Value: int64(t.Width)}
+	}
+
 	return semantic.Symbol{
 		Constant: c,
-		Type:     ir.Type{Kind: "float"},
+		Type:     typ,
 	}, ok
 }
 

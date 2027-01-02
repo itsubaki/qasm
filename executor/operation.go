@@ -303,12 +303,15 @@ func (e *executor) alias(op *ir.Alias) error {
 		return err
 	}
 
+	typ := ir.Type{Kind: "qubit"}
+	if reg.array {
+		typ.Size = &ir.Literal{Value: int64(len(reg.qubits))}
+	}
+
 	return e.env.declare(op.Name, &binding{
 		value:    reg,
 		constant: true,
-		typ: ir.Type{
-			Kind: "qubit",
-		},
+		typ:      typ,
 	})
 }
 

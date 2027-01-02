@@ -18,28 +18,11 @@ type arrayRef struct {
 	unknown bool // A runtime slice can change any bit within the original view.
 }
 
-// Keep the evaluated operand with its storage until cast dimensions or
-// parameter sizes have run. A projected array remains an array regardless
-// of the destination element type.
+// Keep the original storage while later arguments are evaluated.
 type arraySource struct {
 	value     any
 	ref       arrayRef
 	projected bool
-}
-
-func (r *resolver) arrayCastSource(expr ir.Expr) (arraySource, error) {
-	var ref arrayRef
-	v, word, err := r.evalReference(expr, &ref, false)
-	if err != nil {
-		return arraySource{}, err
-	}
-
-	// A word slice is already a copy when the index expression finishes.
-	if word {
-		return arraySource{value: v}, nil
-	}
-
-	return ref.source(v), nil
 }
 
 func (ref arrayRef) source(v any) arraySource {
@@ -63,8 +46,7 @@ func (s arraySource) load() any {
 	return v
 }
 
-// A bit row passed as array[bit, n] is a view. Later parameter sizes can
-// call functions that mutate the same storage through another parameter.
+// A bit row passed as an array remains a view of the original storage.
 func (v *variable) load() any {
 	if v.projection != nil {
 		return v.projection.load()
@@ -141,7 +123,7 @@ func selectIndices[S ~[]E, E any](src S, indices []int64) S {
 	return out
 }
 
-// Recheck a register after later arguments or cast dimensions have run.
+// Recheck a register after evaluating later arguments.
 // Reuse the original indices so their expressions are evaluated just once.
 func (ref arrayRef) read(v any) any {
 	if ref.unknown || ref.base == nil {
@@ -177,9 +159,9 @@ func (ref arrayRef) read(v any) any {
 
 // Capture the root before evaluating any indices. A cast owns a new
 // array, so projections of its cells must keep that temporary alive.
-func (r *resolver) evalReference(expr ir.Expr, ref *arrayRef, hasNext bool) (any, bool, error) {
+func (r *resolver) evalReference(expr ir.Expr, ref *arrayRef) (any, bool, error) {
 	if indexed, ok := expr.(*ir.IndexExpr); ok {
-		return r.evalIndex(indexed, ref, hasNext)
+		return r.evalIndex(indexed, ref)
 	}
 
 	v, err := r.eval(expr)
@@ -223,7 +205,7 @@ func (r *resolver) arrayArgument(expr ir.Expr, param ir.Parameter) (arraySource,
 	}
 
 	var ref arrayRef
-	v, word, err := r.evalReference(expr, &ref, false)
+	v, word, err := r.evalReference(expr, &ref)
 	if err != nil {
 		return arraySource{}, err
 	}

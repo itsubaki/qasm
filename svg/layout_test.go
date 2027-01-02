@@ -181,6 +181,164 @@ func TestNewLayout_broadcast(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "bitRowIteration",
+			decl: `qubit[3] q; array[bit,2,2] rows={"01","10"};`,
+			call: `for bit[2] row in rows { x q[uint[2](row)]; }`,
+			qubits: [][]ir.Qubit{
+				{1},
+				{2},
+			},
+		},
+		{
+			name: "forwardPartialSlice",
+			decl: `
+				qubit[4] q;
+				def columns(readonly array[int,#dim=2] x) -> uint { return sizeof(x,1); }
+				def forward(readonly array[int,#dim=2] a) -> uint { return columns(a[:]); }
+				array[int,2,3] v;
+			`,
+			call: `x q[forward(v)];`,
+			qubits: [][]ir.Qubit{
+				{3},
+			},
+		},
+		{
+			name: "mixedControlCounts",
+			decl: `qubit[3] q; def apply(readonly array[int,1] a, readonly array[int,#dim=1] b, qubit c, qubit d, qubit t) {
+					ctrl(sizeof(a)) @ ctrl(sizeof(b)) @ U(pi,0,pi) c,d,t;
+				}
+				array[int,1] v;`,
+			call: `x q[0:1]; apply(v,v,q[0],q[1],q[2]);`,
+			qubits: [][]ir.Qubit{
+				{0},
+				{1},
+				{0, 1, 2},
+			},
+		},
+		{
+			name: "bitArrayRotation",
+			decl: `qubit[3] q; array[bit,4] a={true,false,false,true};`,
+			call: `x q[popcount(rotl(a,1))];`,
+			qubits: [][]ir.Qubit{
+				{2},
+			},
+		},
+		{
+			name: "bitRowCount",
+			decl: `qubit[3] q; array[bit,2,2] a={{true,false},{true,true}};`,
+			call: `x q[popcount(a[1])];`,
+			qubits: [][]ir.Qubit{
+				{2},
+			},
+		},
+		{
+			name: "wordBitWidth",
+			decl: `qubit[3] q; uint[4] a=3;`,
+			call: `x q[sizeof(a[1])];`,
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
+			name: "switchArraySize",
+			decl: `qubit[3] q; array[int,2] a;`,
+			call: `switch(2){case sizeof(a){x q[1];}}`,
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
+			name: "switchPopcount",
+			decl: `qubit[3] q; const bit[3] b="110";`,
+			call: `switch(2){case popcount(b){x q[2];}}`,
+			qubits: [][]ir.Qubit{
+				{2},
+			},
+		},
+		{
+			name: "switchRotation",
+			decl: `qubit[3] q; const uint[3] b=1;`,
+			call: `switch(2){case rotl(b,1){x q[0];}}`,
+			qubits: [][]ir.Qubit{
+				{0},
+			},
+		},
+		{
+			name: "switchCast",
+			decl: `qubit[3] q; const int[3] a=1;`,
+			call: `switch(1){case int[3](bit[3](a)){x q[2];}}`,
+			qubits: [][]ir.Qubit{
+				{2},
+			},
+		},
+		{
+			name: "capturedSizeofWidth",
+			decl: `qubit[3] q; array[int,3] a; const uint n=sizeof(a); uint[n] b=1;`,
+			call: `if(true){const int n=2; bit[3] c=bit[3](b); x q[popcount(c)];}`,
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
+			name: "sizeofSlice",
+			decl: `qubit[3] q; array[int,2,4] a; const uint n=sizeof(a[0,1:2]);`,
+			call: `x q[n];`,
+			qubits: [][]ir.Qubit{
+				{2},
+			},
+		},
+		{
+			name: "sizeofArgument",
+			decl: `qubit[3] q; def width(readonly array[int,#dim=2] a)->uint{return sizeof(a,1);} array[int,2,1] a;`,
+			call: `x q[width(a)];`,
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
+			name: "rotateAndCount",
+			decl: `qubit[3] q; const bit[4] b=rotl("1001",1);`,
+			call: `x q[popcount(b)];`,
+			qubits: [][]ir.Qubit{
+				{2},
+			},
+		},
+		{
+			name: "rotateRight",
+			decl: `qubit[3] q; uint[3] a=2;`,
+			call: `x q[rotr(a,1)];`,
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
+			name: "negativeAliasIndex",
+			decl: "qubit[3] q; let a = q[0:1];",
+			call: "x a[-1]; x q[-3]; x q[-1];",
+			qubits: [][]ir.Qubit{
+				{1},
+				{0},
+				{2},
+			},
+		},
+		{
+			name: "negativeIndexSet",
+			decl: "qubit[3] q;",
+			call: "x q[{-1,0}];",
+			qubits: [][]ir.Qubit{
+				{2},
+				{0},
+			},
+		},
+		{
+			name: "negativeBitReadWrite",
+			decl: "qubit[2] q; bit[3] b=\"000\";",
+			call: "b[-1]=true; x q[int(b[-1])];",
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
 			name: "negativeRange",
 			decl: "qubit[4] q; let last = q[-2:-1];",
 			call: "ctrl @ x q[0:1], last;",
@@ -565,6 +723,31 @@ func TestNewLayout_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "eightDimensionalParameter",
+			text: `def f(mutable array[int,1,1,1,1,1,1,1,1] a){}`,
+			want: "array rank exceeds 7",
+		},
+		{
+			name: "castIntToAngle",
+			text: `int[4] i=1; if(false){angle[4](i);}`,
+			want: "cannot cast int to angle",
+		},
+		{
+			name: "skippedAssignmentWidth",
+			text: `int[8] n=1; if(false){n="111";}`,
+			want: "bit to integer width mismatch",
+		},
+		{
+			name: "sizeofNegativeDimension",
+			text: `array[int,2] a; sizeof(a,-1);`,
+			want: "out of range",
+		},
+		{
+			name: "rotateDistance",
+			text: `rotr("01",true);`,
+			want: "integer distance",
+		},
+		{
 			name: "unknownWireExpression",
 			text: `qubit[2] q;bit b=measure q[0];reset q[int(b)];`,
 			want: "expression int(b) is not a static number",
@@ -642,12 +825,12 @@ func TestNewLayout_invalid(t *testing.T) {
 		{
 			name: "negativeSize",
 			text: `qubit[-1] q;`,
-			want: "register size",
+			want: "invalid size",
 		},
 		{
 			name: "fractionalSize",
 			text: `qubit[1.5] q;`,
-			want: "static integer",
+			want: "expected an integer",
 		},
 		{
 			name: "dynamicSize",
@@ -660,14 +843,19 @@ func TestNewLayout_invalid(t *testing.T) {
 			want: "out of range",
 		},
 		{
-			name: "negativeIndex",
-			text: `qubit[2] q; x q[-1];`,
+			name: "negativeSetBeforeStart",
+			text: `qubit[2] q; x q[{0,-3}];`,
+			want: "out of range",
+		},
+		{
+			name: "negativeIndexBeforeStart",
+			text: `qubit[2] q; x q[-3];`,
 			want: "out of range",
 		},
 		{
 			name: "indexedScalar",
 			text: `qubit q; x q[0];`,
-			want: "register index",
+			want: "cannot index scalar qubit",
 		},
 		{
 			name: "broadcastMismatch",
@@ -677,7 +865,7 @@ func TestNewLayout_invalid(t *testing.T) {
 		{
 			name: "duplicateOperand",
 			text: `qubit[2] q; ctrl @ x q[0], q[0];`,
-			want: "duplicate qubit",
+			want: "duplicate gate operand",
 		},
 		{
 			name: "zeroControls",
@@ -707,21 +895,21 @@ func TestNewLayout_invalid(t *testing.T) {
 		{
 			name: "nonBitMeasurement",
 			text: `qubit q; int c = measure q;`,
-			want: "measurement target",
+			want: "bit destination",
 		},
 		{
 			name: "nonBitAssignment",
 			text: `qubit q; int c; c = measure q;`,
-			want: "undefined register",
+			want: "bit destination",
 		},
 		{
 			name: "zeroStep",
 			text: `qubit[2] q; x q[0:0:1];`,
-			want: "register range",
+			want: "step must not be zero",
 		},
 		{
 			name: "outOfBounds",
-			text: `qubit q; nop q[1];`,
+			text: `qubit[1] q; nop q[1];`,
 			want: "register index",
 		},
 	}
@@ -1001,7 +1189,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 	}{
 		{
 			name: "scalarBitAngleEncoding",
-			decl: `const bit a = true; const angle[1] b = angle[1](a); const int n = float(b);`,
+			decl: `const bit a = true; const angle[1] b = angle[1](a); const int n = int(float(b));`,
 			want: want{
 				Qubits: 3,
 				Wires:  7,
@@ -1041,7 +1229,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleFromBitstring",
-			decl: `const angle[4] a = angle[4]("10_00"); const int n = float(a);`,
+			decl: `const angle[4] a = angle[4]("10_00"); const int n = int(float(a));`,
 			want: want{
 				Qubits: 3,
 				Wires:  6,
@@ -1057,7 +1245,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "intFromBits",
-			decl: `const int n = int(bit[3](3));`,
+			decl: `const int n = uint[3](bit[3](3));`,
 			want: want{
 				Qubits: 3,
 				Wires:  6,
@@ -1073,7 +1261,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "negativeExponent",
-			decl: `const int n = 2 ** (-1) * 4;`,
+			decl: `const int n = int(2 ** (-1) * 4);`,
 			want: want{
 				Qubits: 2,
 				Wires:  4,
@@ -1113,7 +1301,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "integerFromFloat",
-			decl: "const int n = 2.9;",
+			decl: "const int n = int(2.9);",
 			want: want{
 				Qubits: 2,
 				Wires:  4,
@@ -1121,7 +1309,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "floatPrecision",
-			decl: "const float[32] x = 16777217; const int n = x - 16777216 + 1;",
+			decl: "const float[32] x = 16777217; const int n = int(x - 16777216 + 1);",
 			want: want{
 				Qubits: 1,
 				Wires:  2,
@@ -1129,7 +1317,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleAdditionWraps",
-			decl: "const angle[2] a = pi; const int x = float(a + a); const int n = x + 1;",
+			decl: "const angle[2] a = pi; const int x = int(float(a + a)); const int n = x + 1;",
 			want: want{
 				Qubits: 1,
 				Wires:  2,
@@ -1137,7 +1325,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleMultiplicationWraps",
-			decl: "const angle[2] a = pi; const int x = float(a * 2); const int n = x + 1;",
+			decl: "const angle[2] a = pi; const int x = int(float(a * 2)); const int n = x + 1;",
 			want: want{
 				Qubits: 1,
 				Wires:  2,
@@ -1145,7 +1333,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleNegationWraps",
-			decl: "const angle[2] a = pi; const int x = float(-a); const int n = x + 1;",
+			decl: "const angle[2] a = pi; const int x = int(float(-a)); const int n = x + 1;",
 			want: want{
 				Qubits: 4,
 				Wires:  8,
@@ -1153,7 +1341,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "angleSubtractionWraps",
-			decl: "const angle[2] a = pi; const int x = float(angle[2](0) - a); const int n = x + 1;",
+			decl: "const angle[2] a = pi; const int x = int(float(angle[2](0.0) - a)); const int n = x + 1;",
 			want: want{
 				Qubits: 4,
 				Wires:  8,
@@ -1161,7 +1349,7 @@ func TestNewLayout_declarationConversion(t *testing.T) {
 		},
 		{
 			name: "anglePrecision",
-			decl: "const angle[2] x = 0.9; const int n = float(x * 2);",
+			decl: "const angle[2] x = 0.9; const int n = int(float(x * 2));",
 			want: want{
 				Qubits: 3,
 				Wires:  6,

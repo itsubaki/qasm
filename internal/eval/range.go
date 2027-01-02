@@ -9,14 +9,18 @@ import (
 	"github.com/itsubaki/qasm/ir"
 )
 
-// Range evaluates the bounds once in source order and yields inclusive indices.
-func Range(expr *ir.RangeExpr, read func(ir.Expr) (any, error)) (iter.Seq[int64], error) {
-	start, step, stop := int64(0), int64(1), int64(0)
+// CheckRange validates known bounds without iterating or evaluating dynamic expressions.
+func CheckRange(expr *ir.RangeExpr, read func(ir.Expr) (int64, bool, error)) error {
+	_, err := rangeBounds(expr, read)
+	return err
+}
+
+func rangeBounds(expr *ir.RangeExpr, read func(ir.Expr) (int64, bool, error)) ([3]int64, error) {
+	bounds := [3]int64{0, 1, 0}
 	if expr.Start == nil || expr.Stop == nil {
-		return nil, fmt.Errorf("loop range requires both endpoints")
+		return bounds, fmt.Errorf("loop range requires both endpoints")
 	}
 
-	values := []*int64{&start, &step, &stop}
 	for i, item := range []ir.Expr{
 		expr.Start,
 		expr.Step,
@@ -26,23 +30,39 @@ func Range(expr *ir.RangeExpr, read func(ir.Expr) (any, error)) (iter.Seq[int64]
 			continue
 		}
 
+		n, known, err := read(item)
+		if err != nil {
+			return bounds, err
+		}
+
+		if known {
+			bounds[i] = n
+		}
+	}
+
+	if bounds[1] == 0 {
+		return bounds, fmt.Errorf("range step must not be zero")
+	}
+
+	return bounds, nil
+}
+
+// Range evaluates the bounds once in source order and yields inclusive indices.
+func Range(expr *ir.RangeExpr, read func(ir.Expr) (any, error)) (iter.Seq[int64], error) {
+	bounds, err := rangeBounds(expr, func(item ir.Expr) (int64, bool, error) {
 		v, err := read(item)
 		if err != nil {
-			return nil, err
+			return 0, false, err
 		}
 
 		n, err := value.Integer(v)
-		if err != nil {
-			return nil, err
-		}
-
-		*values[i] = n
+		return n, true, err
+	})
+	if err != nil {
+		return nil, err
 	}
 
-	if step == 0 {
-		return nil, fmt.Errorf("range step must not be zero")
-	}
-
+	start, step, stop := bounds[0], bounds[1], bounds[2]
 	return func(yield func(int64) bool) {
 		for i := start; step > 0 && i <= stop || step < 0 && i >= stop; i += step {
 			if !yield(i) {

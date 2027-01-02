@@ -20,9 +20,9 @@ func TestResolve_qubitIDs(t *testing.T) {
 		{
 			name: "qubitParameterSize",
 			decl: `def dim(qubit t) -> int { U(pi,0,pi) t; return 2; }
-				def f(qubit b, qubit[dim(b)] a) {}
+				def f(qubit b, qubit[2] a) {}
 				qubit[2] q;`,
-			call: `qubit aux; f(aux,q);`,
+			call: `qubit aux; dim(aux); f(aux,q);`,
 			qubits: [][]ir.Qubit{
 				{2},
 				{2, 0, 1},
@@ -47,7 +47,7 @@ func TestResolve_qubitIDs(t *testing.T) {
 		{
 			name: "measuredBitsToFloat",
 			decl: "qubit[2] q; bit[2] b=measure q;",
-			call: "U(float[64](uint(b)),0,0) q[0];",
+			call: "U(float[64](uint[2](b)),0,0) q[0];",
 			qubits: [][]ir.Qubit{
 				{0},
 				{1},
@@ -56,7 +56,7 @@ func TestResolve_qubitIDs(t *testing.T) {
 		},
 		{
 			name: "bitVectorToFloat",
-			decl: "bit[4] b; float[32] theta=uint(b); qubit q;",
+			decl: "bit[4] b; float[32] theta=uint[4](b); qubit q;",
 			call: "rx(theta) q;",
 			qubits: [][]ir.Qubit{
 				{0},
@@ -65,7 +65,7 @@ func TestResolve_qubitIDs(t *testing.T) {
 		{
 			name: "singleBitConversions",
 			decl: "bit[2] b; bit[1] a = b[0]; bit c = a; bit[1] d = c; qubit q;",
-			call: "rx(uint(d)) q;",
+			call: "rx(uint[1](d)) q;",
 			qubits: [][]ir.Qubit{
 				{0},
 			},
@@ -151,13 +151,38 @@ func TestResolve_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "unsizedShiftInSkippedBranch",
+			text: `uint a = 2; if (false) { a <<= 1; }`,
+			want: "explicit uint width",
+		},
+		{
+			name: "unsizedRegisterCast",
+			text: `bit[2] b = "01"; int a = int(b);`,
+			want: "explicit int width",
+		},
+		{
+			name: "implicitConstantTruncation",
+			text: `const int n = 2.9;`,
+			want: "explicit cast",
+		},
+		{
+			name: "callInArraySize",
+			text: `def size() -> int { return 1; } array[int, size()] a;`,
+			want: "constant expression",
+		},
+		{
+			name: "runtimeQubitParameter",
+			text: `def f(int n, qubit[n] q) {}`,
+			want: "constant expression",
+		},
+		{
 			name: "temporaryWordAfterTwoSlices",
 			text: `def f(mutable array[bit,2] a){} uint[4] v=3; if(false){f(v[0:3][1:2]);}`,
 			want: "requires an array reference",
 		},
 		{
 			name: "temporarySelectionInBitwiseExpression",
-			text: `uint[4] v=3; if(false){int n=int((v[0] & bit(1))[0]);}`,
+			text: `uint[4] v=3; if(false){int n=int((v[0][0] & bit(1))[0]);}`,
 			want: "cannot index scalar bit",
 		},
 		{
@@ -328,7 +353,7 @@ func TestResolve_invalid(t *testing.T) {
 		{
 			name: "recursiveParameterSize",
 			text: `def f(qubit a,qubit[f(a,a)] b)->int{return 1;} qubit[2] q; f(q[0],q[1:1]);`,
-			want: "recursion limit",
+			want: "constant expression",
 		},
 		{
 			name: "discardedReturnWidth",
@@ -548,7 +573,7 @@ func TestResolve_invalid(t *testing.T) {
 		},
 		{
 			name: "parameterSizedRegisterMismatch",
-			text: `def f(int n, qubit[n] a) {} qubit[2] q; f(3, q);`,
+			text: `def f(int n, qubit[3] a) {} qubit[2] q; f(3, q);`,
 			want: "qubit array size mismatch",
 		},
 		{

@@ -90,7 +90,7 @@ func TestSVG_layoutError(t *testing.T) {
 		{
 			name: "duplicate operand",
 			text: `qubit q; ctrl @ U(0,0,0) q, q;`,
-			want: "duplicate qubit",
+			want: "duplicate gate operand",
 		},
 	}
 
@@ -814,8 +814,8 @@ func TestSVG_elements(t *testing.T) {
 			},
 		},
 		{
-			name: "parameterSizedRegister",
-			text: `def f(int n, qubit[n] a) { nop a; } qubit[2] q; f(2, q);`,
+			name: "constantSizedRegister",
+			text: `def f(int n, qubit[2] a) { nop a; } qubit[2] q; f(2, q);`,
 			want: want{
 				Contains: []string{">f(2)</text>"},
 			},
@@ -883,28 +883,28 @@ func TestSVG_elements(t *testing.T) {
 		},
 		{
 			name: "slicePhase",
-			text: `gphase(int("101"[0:1]));`,
+			text: `gphase(uint[2]("101"[0:1]));`,
 			want: want{
 				Contains: []string{
-					`gphase(int(&#34;101&#34;[0:1]))`,
+					`gphase(uint[2](&#34;101&#34;[0:1]))`,
 				},
 			},
 		},
 		{
 			name: "setPhase",
-			text: `gphase(int("101"[{0,2}]));`,
+			text: `gphase(uint[2]("101"[{0,2}]));`,
 			want: want{
 				Contains: []string{
-					`gphase(int(&#34;101&#34;[{0,2}]))`,
+					`gphase(uint[2](&#34;101&#34;[{0,2}]))`,
 				},
 			},
 		},
 		{
 			name: "reversePhase",
-			text: `gphase(int("101"[:-1:0]));`,
+			text: `gphase(uint[3]("101"[:-1:0]));`,
 			want: want{
 				Contains: []string{
-					`gphase(int(&#34;101&#34;[:-1:0]))`,
+					`gphase(uint[3](&#34;101&#34;[:-1:0]))`,
 				},
 			},
 		},

@@ -6,6 +6,99 @@ import (
 	"github.com/itsubaki/qasm/internal/value"
 )
 
+func TestCheckArrayCast(t *testing.T) {
+	bit := value.Type{
+		Kind:  "bit",
+		Width: value.Unsized,
+	}
+	register := value.Type{
+		Kind:  "bit",
+		Width: 3,
+	}
+	integer := value.Type{
+		Kind:  "uint",
+		Width: 3,
+	}
+
+	unsized := value.Type{
+		Kind:  "int",
+		Width: value.Unsized,
+	}
+
+	cases := []struct {
+		name    string
+		src     value.Type
+		from    int
+		dst     value.Type
+		to      int
+		wantErr bool
+	}{
+		{
+			name:    "elementConversion",
+			src:     register,
+			from:    1,
+			dst:     integer,
+			to:      1,
+			wantErr: false,
+		},
+		{
+			name:    "registerToUnsizedInteger",
+			src:     register,
+			from:    1,
+			dst:     unsized,
+			to:      1,
+			wantErr: true,
+		},
+		{
+			name:    "unsizedIntegerToRegister",
+			src:     unsized,
+			from:    1,
+			dst:     register,
+			to:      1,
+			wantErr: true,
+		},
+		{
+			name:    "packBitRow",
+			src:     bit,
+			from:    2,
+			dst:     register,
+			to:      1,
+			wantErr: false,
+		},
+		{
+			name:    "unpackRegister",
+			src:     register,
+			from:    1,
+			dst:     bit,
+			to:      2,
+			wantErr: false,
+		},
+		{
+			name:    "dropTwoAxes",
+			src:     bit,
+			from:    3,
+			dst:     register,
+			to:      1,
+			wantErr: true,
+		},
+		{
+			name:    "packIntoInteger",
+			src:     bit,
+			from:    2,
+			dst:     integer,
+			to:      1,
+			wantErr: true,
+		},
+	}
+
+	for _, c := range cases {
+		err := value.CheckArrayCast(c.src, c.from, c.dst, c.to)
+		if (err != nil) != c.wantErr {
+			t.Errorf("%s: CheckArrayCast(%v, %d, %v, %d) error = %v, wantErr=%v", c.name, c.src, c.from, c.dst, c.to, err, c.wantErr)
+		}
+	}
+}
+
 func TestBinaryType(t *testing.T) {
 	integer := value.Type{
 		Kind:  "int",
@@ -36,15 +129,18 @@ func TestBinaryType(t *testing.T) {
 		{
 			name: "shiftByExplicitWidth",
 			op:   "<<",
-			lhs:  integer,
+			lhs: value.Type{
+				Kind:  "uint",
+				Width: 8,
+			},
 			rhs: value.Type{
 				Kind:         "uint",
 				Width:        value.Unsized,
 				DynamicWidth: true,
 			},
 			want: value.Type{
-				Kind:  "int",
-				Width: integer.IntegerWidth(),
+				Kind:  "uint",
+				Width: 8,
 			},
 		},
 		{
@@ -137,6 +233,80 @@ func TestBinaryType_unsupportedOperator(t *testing.T) {
 
 	if got, err := value.BinaryType("unknown", operand, operand); err == nil {
 		t.Errorf("BinaryType(unknown, int, int)=%v, want error", got)
+	}
+}
+
+func TestType_MatchesElement(t *testing.T) {
+	unsized := value.Type{
+		Kind:  "int",
+		Width: value.Unsized,
+	}
+	sized := value.Type{
+		Kind:  "int",
+		Width: 8,
+	}
+	dynamic := value.Type{
+		Kind:         "int",
+		Width:        value.Unsized,
+		DynamicWidth: true,
+	}
+
+	cases := []struct {
+		left  value.Type
+		right value.Type
+		want  bool
+	}{
+		{
+			left:  unsized,
+			right: unsized,
+			want:  true,
+		},
+		{
+			left:  sized,
+			right: sized,
+			want:  true,
+		},
+		{
+			left:  sized,
+			right: dynamic,
+			want:  true,
+		},
+		{
+			left:  unsized,
+			right: dynamic,
+			want:  false,
+		},
+		{
+			left:  unsized,
+			right: sized,
+			want:  false,
+		},
+		{
+			left: sized,
+			right: value.Type{
+				Kind:  "int",
+				Width: 16,
+			},
+			want: false,
+		},
+		{
+			left: dynamic,
+			right: value.Type{
+				Kind:  "uint",
+				Width: 8,
+			},
+			want: false,
+		},
+	}
+
+	for _, c := range cases {
+		if got := c.left.MatchesElement(c.right); got != c.want {
+			t.Errorf("%+v.MatchesElement(%+v) = %v, want %v", c.left, c.right, got, c.want)
+		}
+
+		if got := c.right.MatchesElement(c.left); got != c.want {
+			t.Errorf("%+v.MatchesElement(%+v) = %v, want %v", c.right, c.left, got, c.want)
+		}
 	}
 }
 

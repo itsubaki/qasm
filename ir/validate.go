@@ -275,8 +275,8 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowCo
 			return fmt.Errorf("identifier has no name")
 		}
 	case *HardwareQubit:
-		if flow.inGate || flow.inFunction {
-			return fmt.Errorf("physical qubit cannot be referenced inside a gate or subroutine definition")
+		if flow.inGate {
+			return fmt.Errorf("physical qubit cannot be referenced inside a gate definition")
 		}
 		if node.Index < 0 {
 			return fmt.Errorf("negative hardware qubit")
@@ -494,13 +494,19 @@ func walk(node any, numQubits, numClbits int, visiting map[any]bool, flow flowCo
 		body(node.Body)
 	case *Switch:
 		children = append(children, node.Value)
-		var hasDefault bool
-		for _, item := range node.Cases {
-			if item.Default && (hasDefault || len(item.Values) != 0) || !item.Default && len(item.Values) == 0 {
+		if len(node.Cases) == 0 || len(node.Cases) == 1 && node.Cases[0].Default {
+			return fmt.Errorf("switch requires at least one case")
+		}
+
+		for i, item := range node.Cases {
+			if item.Default != (len(item.Values) == 0) {
 				return fmt.Errorf("invalid switch case")
 			}
 
-			hasDefault = hasDefault || item.Default
+			if item.Default && i != len(node.Cases)-1 {
+				return fmt.Errorf("invalid switch case: default must be last")
+			}
+
 			expressions(item.Values)
 			body(item.Body)
 		}
