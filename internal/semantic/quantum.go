@@ -136,6 +136,7 @@ func (e checker) uniqueWires(args ...ir.Expr) error {
 // broadcast lane is invalid. Scalars repeat in every lane.
 func (e checker) checkGateWires(args []ir.Expr) error {
 	var broadcast Broadcast
+	var minimum int
 	var operands []registerOperand
 	for _, arg := range args {
 		t, err := e.expressionType(arg)
@@ -152,10 +153,18 @@ func (e checker) checkGateWires(args []ir.Expr) error {
 			return err
 		}
 
+		if t.qubitRegister() && t.DynamicWidth {
+			minimum = max(minimum, view.minimumWidth())
+		}
+
 		operands = append(operands, registerOperand{
 			view:   view,
 			scalar: !t.qubitRegister(),
 		})
+	}
+
+	if broadcast.set && broadcast.Size() < minimum {
+		return fmt.Errorf("gate broadcast size mismatch: got=%d, need at least %d", broadcast.Size(), minimum)
 	}
 
 	for i, operand := range operands {

@@ -162,8 +162,12 @@ func (e checker) selectionWidth(expr ir.Expr, width int) (int, error) {
 
 		return len(x.Values), nil
 	case *ir.RangeExpr:
-		span, err := index.Range(x, width, e.indexInteger)
-		return span.Count, err
+		bounds, err := index.ResolveRange(x, width, e.indexInteger)
+		if err != nil {
+			return 0, err
+		}
+
+		return bounds.RegisterSelection().Count, nil
 	}
 
 	return 1, e.registerIndex(expr, width)

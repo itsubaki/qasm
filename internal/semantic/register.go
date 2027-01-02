@@ -72,22 +72,31 @@ func (e checker) selectView(base wireView, expr ir.Expr) (wireView, error) {
 	}
 
 	if r, ok := expr.(*ir.RangeExpr); ok {
-		if r.Start == nil && r.Step == nil && r.Stop == nil {
-			return base, nil
-		}
-
 		bounds, err := index.ResolveRange(r, size, e.indexInteger)
 		if err != nil {
 			return nil, err
 		}
 
-		sub := bounds.Selection()
-		if sub.Count != index.Unknown {
+		if bounds.Full() {
+			return base, nil
+		}
+
+		sub := bounds.RegisterSelection()
+		if sub.Count != index.Unknown && size != index.Unknown {
 			return base.selectWires(sub), nil
 		}
 
+		if sub.Count == 1 {
+			return wireView{base.at(sub.Start).span()}, nil
+		}
+
+		// Keep the projection for later subscripts even when only the
+		// selected width is known. Positions here are local to the slice.
 		return wireView{{
-			Selection: sub,
+			Selection: index.Selection{
+				Step:  1,
+				Count: sub.Count,
+			},
 			partial: &partialRange{
 				base:   base,
 				bounds: bounds,
@@ -112,13 +121,7 @@ func (e checker) selectView(base wireView, expr ir.Expr) (wireView, error) {
 			cell = base.at(n)
 		}
 
-		result = append(result, wireSpan{
-			source: cell.source,
-			Selection: index.Selection{
-				Start: cell.offset,
-				Count: 1,
-			},
-		})
+		result = append(result, cell.span())
 	}
 
 	return result, nil
@@ -185,6 +188,16 @@ type wireRef struct {
 	offset int64
 }
 
+func (cell wireRef) span() wireSpan {
+	return wireSpan{
+		source: cell.source,
+		Selection: index.Selection{
+			Start: cell.offset,
+			Count: 1,
+		},
+	}
+}
+
 // Walk from the end specified by the sign, so an unknown middle length
 // does not hide a known prefix or suffix.
 func (v wireView) at(n int64) wireRef {
@@ -219,7 +232,9 @@ func (v wireView) at(n int64) wireRef {
 func (s wireSpan) at(n int64) wireRef {
 	if s.Count != index.Unknown {
 		n = s.At(int(index.Normalize(n, s.Count)))
-	} else if s.partial != nil {
+	}
+
+	if s.partial != nil {
 		if pos, ok := s.partial.bounds.At(n); ok {
 			if cell := s.partial.base.at(pos); cell.source.name != "" {
 				return cell
@@ -238,21 +253,21 @@ func (s wireSpan) contains(cell wireRef) match {
 		return unknown
 	}
 
-	if s.Count == index.Unknown {
-		if s.source == cell.source || s.at(0) == cell || s.at(-1) == cell {
+	if s.partial != nil || s.Count == index.Unknown {
+		if s.at(0) == cell || s.at(-1) == cell {
 			return overlap
 		}
 
-		return unknown
+		if s.source != cell.source {
+			return unknown
+		}
+
+		if s.Count == index.Unknown {
+			return overlap
+		}
 	}
 
-	return s.overlaps(wireSpan{
-		source: cell.source,
-		Selection: index.Selection{
-			Start: cell.offset,
-			Count: 1,
-		},
-	})
+	return s.compareFixed(cell.span())
 }
 
 func (v wireView) contains(cell wireRef) match {
@@ -270,22 +285,24 @@ func (v wireView) contains(cell wireRef) match {
 }
 
 func (s wireSpan) overlaps(other wireSpan) match {
-	if other.Count == index.Unknown {
-		if s.source.name != "" && s.source == other.source {
+	if s.Count == index.Unknown || other.Count == index.Unknown || s.partial != nil || other.partial != nil {
+		if s.source.name != "" && s.source == other.source && s.Count == index.Unknown && other.Count == index.Unknown {
 			return overlap
 		}
 
-		if s.contains(other.at(0)) == overlap || s.contains(other.at(-1)) == overlap {
-			return overlap
+		for _, offset := range []int64{0, -1} {
+			if s.contains(other.at(offset)) == overlap || other.contains(s.at(offset)) == overlap {
+				return overlap
+			}
 		}
 
 		return unknown
 	}
 
-	if s.Count == index.Unknown {
-		return other.overlaps(s)
-	}
+	return s.compareFixed(other)
+}
 
+func (s wireSpan) compareFixed(other wireSpan) match {
 	if s.source.name != "" && s.source == other.source && s.Intersects(other.Selection) {
 		return overlap
 	}
@@ -309,6 +326,17 @@ func (s wireSpan) separation(other wireSpan) match {
 	}
 
 	return disjoint
+}
+
+// Each valid register slice contributes at least one wire. The executor
+// rejects empty register selections before broadcasting.
+func (v wireView) minimumWidth() int {
+	var width int
+	for _, span := range v {
+		width += max(1, span.Count)
+	}
+
+	return width
 }
 
 type registerOperand struct {

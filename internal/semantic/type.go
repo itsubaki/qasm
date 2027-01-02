@@ -316,7 +316,7 @@ func (e checker) checkBitOperation(op string, left, right ir.Expr) error {
 	return nil
 }
 
-// Check known array extents and implicit bit conversions.
+// Check known array extents and implicit scalar conversions.
 // Measurements have a separate shape check against the quantum operand.
 func (e checker) checkConversion(dst inferredType, expr ir.Expr) error {
 	if expr == nil || dst.Kind == "" || dst.Kind == "qubit" {
@@ -360,10 +360,6 @@ func (e checker) checkConversion(dst inferredType, expr ir.Expr) error {
 
 	if from.Kind == "array" {
 		return fmt.Errorf("expected scalar %s, unexpected array operand", to.Kind)
-	}
-
-	if to.Kind != "bit" && from.Kind != "bit" {
-		return nil
 	}
 
 	return value.CheckCast(from, to)

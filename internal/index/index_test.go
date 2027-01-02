@@ -210,3 +210,73 @@ func TestBounds_At(t *testing.T) {
 		}
 	}
 }
+
+func TestBounds_RegisterSelection(t *testing.T) {
+	cases := []struct {
+		name string
+		size int
+		expr ir.RangeExpr
+		want index.Selection
+	}{
+		{
+			name: "fixedPrefix",
+			size: index.Unknown,
+			expr: ir.RangeExpr{
+				Stop: &ir.Literal{Value: int64(1)},
+			},
+			want: index.Selection{
+				Start: 0,
+				Step:  1,
+				Count: 2,
+			},
+		},
+		{
+			name: "descendingSuffix",
+			size: index.Unknown,
+			expr: ir.RangeExpr{
+				Step: &ir.Literal{Value: int64(-2)},
+				Stop: &ir.Literal{Value: int64(-4)},
+			},
+			want: index.Selection{
+				Start: -1,
+				Step:  -2,
+				Count: 2,
+			},
+		},
+		{
+			name: "oppositeEnds",
+			size: index.Unknown,
+			expr: ir.RangeExpr{
+				Start: &ir.Literal{Value: int64(1)},
+				Stop:  &ir.Literal{Value: int64(-1)},
+			},
+			want: index.Selection{
+				Step:  1,
+				Count: index.Unknown,
+			},
+		},
+		{
+			name: "empty",
+			size: 0,
+			want: index.Selection{
+				Start: 0,
+				Step:  1,
+				Count: 0,
+			},
+		},
+	}
+
+	for _, c := range cases {
+		bounds, err := index.ResolveRange(&c.expr, c.size, func(x ir.Expr) (int64, bool, error) {
+			return x.(*ir.Literal).Value.(int64), true, nil
+		})
+		if err != nil {
+			t.Errorf("%s: ResolveRange(%+v, %d): %v", c.name, c.expr, c.size, err)
+			continue
+		}
+
+		if got := bounds.RegisterSelection(); got != c.want {
+			t.Errorf("%s: RegisterSelection() = %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}

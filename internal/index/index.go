@@ -116,7 +116,7 @@ func Select(expr ir.Expr, size int, eval Evaluate) (Selection, error) {
 type Bounds struct {
 	start, step, stop          int64
 	hasStart, hasStep, hasStop bool
-	sized                      bool
+	size                       int
 }
 
 // ResolveRange evaluates each explicit bound once, in source order.
@@ -124,7 +124,7 @@ func ResolveRange(expr *ir.RangeExpr, size int, eval Evaluate) (Bounds, error) {
 	b := Bounds{
 		step:    1,
 		hasStep: true,
-		sized:   size >= 0,
+		size:    size,
 	}
 
 	endpoint := func(expr ir.Expr) (int64, bool, error) {
@@ -137,8 +137,8 @@ func ResolveRange(expr *ir.RangeExpr, size int, eval Evaluate) (Bounds, error) {
 			return 0, false, err
 		}
 
-		if !b.sized {
-			return n, n >= 0, nil
+		if b.size < 0 {
+			return n, true, nil
 		}
 
 		n = Normalize(n, size)
@@ -176,16 +176,16 @@ func ResolveRange(expr *ir.RangeExpr, size int, eval Evaluate) (Bounds, error) {
 	}
 
 	if expr.Start == nil {
-		b.hasStart = b.step > 0 || b.sized
+		b.hasStart = true
 		if b.step < 0 {
-			b.start = int64(size - 1)
+			b.start = int64(max(0, size) - 1)
 		}
 	}
 
 	if expr.Stop == nil {
-		b.hasStop = b.step < 0 || b.sized
+		b.hasStop = true
 		if b.step > 0 {
-			b.stop = int64(size - 1)
+			b.stop = int64(max(0, size) - 1)
 		}
 	}
 
@@ -194,7 +194,21 @@ func ResolveRange(expr *ir.RangeExpr, size int, eval Evaluate) (Bounds, error) {
 
 // Selection returns a compact slice when its size is known.
 func (b Bounds) Selection() Selection {
-	if !b.sized || !b.hasStart || !b.hasStep || !b.hasStop {
+	if b.size < 0 {
+		return Selection{
+			Step:  1,
+			Count: Unknown,
+		}
+	}
+
+	return b.RegisterSelection()
+}
+
+// RegisterSelection preserves offsets relative to the end of a register.
+// Two bounds relative to the same end determine a count even when the
+// register length is only available at execution time.
+func (b Bounds) RegisterSelection() Selection {
+	if !b.hasStart || !b.hasStep || !b.hasStop || b.size < 0 && (b.start < 0) != (b.stop < 0) {
 		return Selection{
 			Step:  1,
 			Count: Unknown,
@@ -213,10 +227,15 @@ func (b Bounds) Selection() Selection {
 	return sel
 }
 
+// Full reports whether the range preserves all positions in order.
+func (b Bounds) Full() bool {
+	return b.hasStart && b.start == 0 && b.hasStep && b.step == 1 && b.hasStop && b.stop == int64(max(0, b.size)-1)
+}
+
 // At resolves an offset assuming it exists. Negative offsets count from
 // the last selected position, which coincides with a known stop for unit strides.
 func (b Bounds) At(i int64) (int64, bool) {
-	if sel := b.Selection(); sel.Count != Unknown {
+	if sel := b.RegisterSelection(); sel.Count != Unknown {
 		n, err := Register(i, sel.Count)
 		if err != nil {
 			return 0, false

@@ -172,6 +172,50 @@ func TestExecute(t *testing.T) {
 			},
 		},
 		{
+			name: "dynamicSliceWidths",
+			text: `
+				qubit[4] q;
+				int i=1;
+				let a=q[i:3];
+				uint answer=sizeof(a[0:0])+sizeof(a[-2:-1]);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"answer": uint(3),
+				},
+			},
+		},
+		{
+			name: "dynamicMinimumMatches",
+			text: `
+				qubit[4] q;
+				int i=1;
+				let a=q[0] ++ q[i:1];
+				ctrl @ U(0,0,0) a,q[2:3];
+				uint answer=sizeof(a);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"answer": uint(2),
+				},
+			},
+		},
+		{
+			name: "dynamicLastSliceDisjoint",
+			text: `
+				qubit[4] q;
+				int i=1;
+				let a=q[i:3];
+				ctrl @ U(0,0,0) a[-1:-1],q[0];
+				uint answer=sizeof(a);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"answer": uint(3),
+				},
+			},
+		},
+		{
 			name: "strideSkipsStop",
 			text: `
 				int i=0;
@@ -2987,6 +3031,81 @@ func TestExecute_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "skippedAngleInitializer",
+			text: `angle x; if(false){int n=x;}`,
+			want: "cannot convert angle to int",
+		},
+		{
+			name: "skippedAngleToUnsigned",
+			text: `angle[4] x; uint[4] n; if(false){n=x;}`,
+			want: "cannot convert angle to uint",
+		},
+		{
+			name: "skippedAngleArgument",
+			text: `def f(int n){} angle x; if(false){f(x);}`,
+			want: "cannot convert angle to int",
+		},
+		{
+			name: "skippedAngleSet",
+			text: `angle x; if(false){for uint n in {x} {}}`,
+			want: "cannot convert angle to uint",
+		},
+		{
+			name: "skippedAngleElement",
+			text: `angle x; array[int,2] a; if(false){a[0]=x;}`,
+			want: "cannot convert angle to int",
+		},
+		{
+			name: "uncalledAngleReturn",
+			text: `def f(angle x)->uint{return x;}`,
+			want: "cannot convert angle to uint",
+		},
+		{
+			name: "dynamicSuffixEndpoint",
+			text: `qubit[5] q; int i=2; let a=q[i:3]; if(false){barrier a[-2:-1],q[3];}`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "dynamicLastSlice",
+			text: `qubit[6] q; int i=1; let a=q[i:3]; if(false){barrier a[-1:-1],q[3];}`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "dynamicFullSlice",
+			text: `qubit[6] q; int i=1; let a=q[i:3]; if(false){ctrl @ U(0,0,0) a[0:-1],a[-1];}`,
+			want: "duplicate gate operand",
+		},
+		{
+			name: "dynamicFirstSliceWidth",
+			text: `qubit[6] q; int i=1; let a=q[i:3]; if(false){ctrl @ U(0,0,0) a[0:0],q[4:5];}`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "dynamicLastSliceWidth",
+			text: `qubit[6] q; int i=1; let a=q[i:3]; if(false){ctrl @ U(0,0,0) q[4:5],a[-1:-1];}`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "dynamicNegativeStrideWidth",
+			text: `qubit[6] q; int i=1; let a=q[i:3]; if(false){ctrl @ U(0,0,0) a[-1:-1:-2],q[4:4];}`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "dynamicArgumentWidth",
+			text: `def f(qubit[2] b){} qubit[6] q; int i=1; let a=q[i:3]; if(false){f(a[0:0]);}`,
+			want: "qubit array size mismatch",
+		},
+		{
+			name: "dynamicRegisterMinimum",
+			text: `qubit[6] q; int i=1; let a=q[4] ++ q[i:3] ++ q[5]; if(false){ctrl @ U(0,0,0) a,q[0:1];}`,
+			want: "broadcast size mismatch",
+		},
+		{
+			name: "dynamicRegisterMinimumReversed",
+			text: `qubit[6] q; int i=1; let a=q[4] ++ q[i:3] ++ q[5]; if(false){ctrl @ U(0,0,0) q[0:1],a[:];}`,
+			want: "broadcast size mismatch",
+		},
 		{
 			name: "rangeAgainstFirst",
 			text: `qubit[3] q; int i=1; let a=q[i:2]; if(false){ctrl @ U(0,0,0) a,a[0];}`,
