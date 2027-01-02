@@ -52,7 +52,7 @@ func TestResolve_operand(t *testing.T) {
 		{
 			name: "indexedSignedAndAngle",
 			decl: `const int[4] i=-1; const angle[4] a=pi; qubit[2] q;`,
-			call: `x q[int(i[0][0])]; x q[int(a[-1])];`,
+			call: `x q[int(i[0][0])]; x q[uint[1](a[-1])];`,
 			qubits: [][]ir.Qubit{
 				{1},
 				{0},
@@ -108,7 +108,7 @@ func TestResolve_operand(t *testing.T) {
 		{
 			name: "unsignedBitSelection",
 			decl: `const uint[4] n=8; input uint[4] v; qubit[2] q;`,
-			call: `x q[int(n[0])]; rx(-v) q[0]; ry(uint[2](v[1:2])) q[1];`,
+			call: `x q[uint[1](n[0])]; rx(-v) q[0]; ry(uint[2](v[1:2])) q[1];`,
 			qubits: [][]ir.Qubit{
 				{1},
 				{0},
@@ -118,7 +118,7 @@ func TestResolve_operand(t *testing.T) {
 		{
 			name: "unsignedNegativeBitSelection",
 			decl: `const uint[4] n=5; input uint[4] v; qubit[2] q;`,
-			call: `x q[int(n[-1])]; rx(uint[1](v[-1] & "1")) q[0];`,
+			call: `x q[uint[1](n[-1])]; rx(uint[1](v[-1] & "1")) q[0];`,
 			qubits: [][]ir.Qubit{
 				{1},
 				{0},

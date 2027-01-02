@@ -57,12 +57,21 @@ func (e *executor) reference(expr ir.Expr, dst *wordView, write bool) (*binding,
 		if kind, width := value.OperandType(sym.value); (kind == "uint" || kind == "int" || kind == "angle") && width > 0 {
 			dst.word = sym
 			dst.bits = classical(make([]bool, width), true)
-			return e.index(dst.bits, expr.Indices...)
+			item, err := e.index(dst.bits, expr.Indices...)
+			if err != nil {
+				return nil, err
+			}
+
+			// Bit slicing a word always produces a register, even at width one.
+			reg := item.value.(register)
+			reg.array = !write || reg.array
+			item.value = reg
+			return item, nil
 		}
 
-		if dst.word != nil {
-			// A further subscript sees the selected bits as a register,
-			// including a single bit selected from the original word.
+		if dst.word != nil && write {
+			// Intermediate word selections are registers, even when
+			// the final destination is a single writable bit.
 			reg := sym.value.(register)
 			reg.array = true
 			return e.index(reg, expr.Indices...)

@@ -182,7 +182,7 @@ func TestResolve_invalid(t *testing.T) {
 		},
 		{
 			name: "temporarySelectionInBitwiseExpression",
-			text: `uint[4] v=3; if(false){int n=int((v[0] & bit(1))[0]);}`,
+			text: `uint[4] v=3; if(false){int n=int((v[0][0] & bit(1))[0]);}`,
 			want: "cannot index scalar bit",
 		},
 		{

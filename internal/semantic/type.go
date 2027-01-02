@@ -17,6 +17,15 @@ type inferredType struct {
 	temporary bool
 }
 
+// Captured dimensions can be unknown when only #dim was declared.
+func (e checker) capturedSize(x ir.Expr) (int, error) {
+	if literal, ok := x.(*ir.Literal); ok && literal.Value == int64(value.Unsized) {
+		return value.Unsized, nil
+	}
+
+	return e.size(x)
+}
+
 func (e checker) declared(t ir.Type) inferredType {
 	result := inferredType{
 		Type: value.Type{
@@ -27,7 +36,7 @@ func (e checker) declared(t ir.Type) inferredType {
 	}
 
 	if t.Size != nil && e.constantExpr(t.Size) {
-		if width, err := e.size(t.Size); err == nil && width != value.Unsized {
+		if width, err := e.capturedSize(t.Size); err == nil && width != value.Unsized {
 			result.Width = width
 			result.DynamicWidth = false
 		}
@@ -39,7 +48,7 @@ func (e checker) declared(t ir.Type) inferredType {
 		for _, dim := range t.Dimensions {
 			n := value.Unsized
 			if e.constantExpr(dim) {
-				if size, err := e.size(dim); err == nil {
+				if size, err := e.capturedSize(dim); err == nil {
 					n = size
 				}
 			}
@@ -66,7 +75,7 @@ func (e checker) arrayRank(t ir.Type) int {
 		return value.Unsized
 	}
 
-	rank, err := e.size(t.Rank)
+	rank, err := e.capturedSize(t.Rank)
 	if err != nil {
 		return value.Unsized
 	}
@@ -267,10 +276,10 @@ func (e checker) checkBitOperation(op string, left, right ir.Expr) error {
 	return nil
 }
 
-// Check implicit bit conversions only when both types are known.
+// Check known array extents and implicit bit conversions.
 // Measurements have a separate shape check against the quantum operand.
-func (e checker) checkConversion(dst value.Type, expr ir.Expr) error {
-	if expr == nil || dst.Kind == "" || dst.Kind == "array" || dst.Kind == "qubit" {
+func (e checker) checkConversion(dst inferredType, expr ir.Expr) error {
+	if expr == nil || dst.Kind == "" || dst.Kind == "qubit" {
 		return nil
 	}
 
@@ -283,11 +292,35 @@ func (e checker) checkConversion(dst value.Type, expr ir.Expr) error {
 		return err
 	}
 
-	if dst.Kind != "bit" && src.Kind != "bit" {
+	if dst.element != nil && src.element != nil {
+		if dst.rank != value.Unsized && src.rank != value.Unsized && (dst.rank != src.rank || !sameExtents(dst, src)) {
+			return fmt.Errorf("array assignment size mismatch")
+		}
+
 		return nil
 	}
 
-	return value.CheckCast(src.operandType(), dst)
+	if dst.operandType().Kind != "bit" && src.operandType().Kind != "bit" {
+		return nil
+	}
+
+	return value.CheckCast(src.operandType(), dst.operandType())
+}
+
+// Compare only known axes. A bit register can also represent the
+// final axis of a scalar-bit array in an explicit cast.
+func sameExtents(a, b inferredType) bool {
+	for i := 0; i < min(a.rank, b.rank); i++ {
+		if differentSizes(a.extent(i), b.extent(i)) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func differentSizes(a, b int) bool {
+	return a != value.Unsized && b != value.Unsized && a != b
 }
 
 func (e checker) checkCast(cast *ir.CastExpr) error {
@@ -303,8 +336,21 @@ func (e checker) checkCast(cast *ir.CastExpr) error {
 			return err
 		}
 
-		if src.rank == dst.rank {
+		if !sameExtents(src, dst) {
+			return fmt.Errorf("array size mismatch")
+		}
+
+		switch {
+		case src.rank == dst.rank:
 			return value.CheckCast(from, to)
+		case src.rank > dst.rank:
+			if differentSizes(src.extent(dst.rank), to.Width) {
+				return fmt.Errorf("bit array size mismatch")
+			}
+		case dst.rank > src.rank:
+			if differentSizes(dst.extent(src.rank), from.Width) {
+				return fmt.Errorf("array size mismatch")
+			}
 		}
 
 		return nil

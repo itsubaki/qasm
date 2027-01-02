@@ -164,7 +164,7 @@ func TestResolve_array(t *testing.T) {
 		{
 			name:   "commonColumnBit",
 			decl:   `qubit[2] q; bit b; array[uint[2],2,2] a={{0,1},{2,3}};`,
-			call:   `b=measure q[0]; x q[int(a[int(b),1][1])];`,
+			call:   `b=measure q[0]; x q[uint[1](a[int(b),1][1])];`,
 			qubits: [][]ir.Qubit{{0}, {1}},
 		},
 		{
@@ -200,7 +200,7 @@ func TestResolve_array(t *testing.T) {
 		{
 			name:   "knownBitAfterWordCast",
 			decl:   `qubit[2] q; array[bit[2],1] a={"01"};`,
-			call:   `a[0][0]=measure q[0]; uint[2] b=uint[2](a[0]); x q[int(b[1])];`,
+			call:   `a[0][0]=measure q[0]; uint[2] b=uint[2](a[0]); x q[uint[1](b[1])];`,
 			qubits: [][]ir.Qubit{{0}, {1}},
 		},
 		{
@@ -220,7 +220,7 @@ func TestResolve_array(t *testing.T) {
 		{
 			name:   "unmeasuredWordBit",
 			decl:   `qubit[2] q; array[uint[2],2] v={1,0};`,
-			call:   `v[0][0]=measure q[0]; x q[int(v[0][-1])];`,
+			call:   `v[0][0]=measure q[0]; x q[uint[1](v[0][-1])];`,
 			qubits: [][]ir.Qubit{{0}, {1}},
 		},
 		{
@@ -804,7 +804,7 @@ func TestResolve_invalidArray(t *testing.T) {
 		},
 		{
 			name: "commonBitOverwritten",
-			text: `qubit[2] q; bit b; array[uint[2],2] a={1,3}; b=measure q[0]; a[0][1]=measure q[0]; x q[int(a[int(b)][1])];`,
+			text: `qubit[2] q; bit b; array[uint[2],2] a={1,3}; b=measure q[0]; a[0][1]=measure q[0]; x q[uint[1](a[int(b)][1])];`,
 			want: "static number",
 		},
 		{
@@ -814,7 +814,7 @@ func TestResolve_invalidArray(t *testing.T) {
 		},
 		{
 			name: "propagateUnknownSign",
-			text: `qubit[2] q; array[int[2],1] b={-1}; b[0][0]=measure q[0]; x q[int(array[uint[3],1](b)[0][0])];`,
+			text: `qubit[2] q; array[int[2],1] b={-1}; b[0][0]=measure q[0]; x q[uint[1](array[uint[3],1](b)[0][0])];`,
 			want: "static number",
 		},
 		{
@@ -862,12 +862,12 @@ func TestResolve_invalidArray(t *testing.T) {
 		{
 			name: "measuredCopyOfPartialWord",
 			text: `qubit[2] q; array[uint[2],1] a={1}; a[0][0]=measure q[0];
-				uint[2] w=a[0]; w[1]=measure q[0]; x q[int(w[1])];`,
+				uint[2] w=a[0]; w[1]=measure q[0]; x q[uint[1](w[1])];`,
 			want: "static number",
 		},
 		{
 			name: "computedPartialWord",
-			text: `qubit[2] q; array[uint[2],1] a={1}; a[0][0]=measure q[0]; x q[int((a[0]+uint[2](1))[1])];`,
+			text: `qubit[2] q; array[uint[2],1] a={1}; a[0][0]=measure q[0]; x q[uint[1]((a[0]+uint[2](1))[1])];`,
 			want: "static number",
 		},
 		{
@@ -879,7 +879,7 @@ func TestResolve_invalidArray(t *testing.T) {
 		},
 		{
 			name: "measuredBitInWord",
-			text: `qubit[2] q; array[uint[2],2] v={1,0}; v[0][0]=measure q[0]; x q[int(v[0][0])];`,
+			text: `qubit[2] q; array[uint[2],2] v={1,0}; v[0][0]=measure q[0]; x q[uint[1](v[0][0])];`,
 			want: "static number",
 		},
 		{
@@ -1215,7 +1215,7 @@ func TestResolve_invalidArray(t *testing.T) {
 		{
 			name: "arrayCopyMismatch",
 			text: `array[int,2] a; array[int,3] b=a;`,
-			want: "array size mismatch",
+			want: "array assignment size mismatch",
 		},
 		{
 			name: "negativeArrayDimension",
@@ -1235,7 +1235,7 @@ func TestResolve_invalidArray(t *testing.T) {
 		{
 			name: "sliceCopyMismatch",
 			text: `array[int,3] a={0,1,2}; array[int,3] b=a[0:1];`,
-			want: "array size mismatch",
+			want: "array assignment size mismatch",
 		},
 		{
 			name: "arrayExtraIndex",

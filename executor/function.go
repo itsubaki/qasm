@@ -188,20 +188,23 @@ func (e *executor) callBuiltin(expr *ir.CallExpr) (any, error) {
 		return eval.Sizeof(expr.Args, e.shape, e.operand)
 	}
 
-	args, err := e.values(expr.Args)
-	if err != nil {
-		return nil, err
-	}
-
-	if value.IsBitBuiltin(expr.Name) {
-		return value.Builtin(expr.Name, args...)
-	}
-
-	for _, arg := range args {
-		switch read(arg).(type) {
-		case value.Bit, []bool:
-			return nil, fmt.Errorf("bit register is not a numeric argument")
+	// Builtins consume values. Read each argument before evaluating the next
+	// so a later mutation cannot change an earlier bit row.
+	args := make([]any, len(expr.Args))
+	for i, x := range expr.Args {
+		arg, err := e.operand(x)
+		if err != nil {
+			return nil, err
 		}
+
+		switch arg.(type) {
+		case value.Bit, []bool:
+			if !value.IsBitBuiltin(expr.Name) {
+				return nil, fmt.Errorf("bit register is not a numeric argument")
+			}
+		}
+
+		args[i] = arg
 	}
 
 	return value.Builtin(expr.Name, args...)

@@ -4,6 +4,7 @@ package semantic
 import (
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/itsubaki/qasm/internal/constant"
@@ -282,7 +283,7 @@ func (e checker) checkArguments(call *ir.CallExpr) error {
 
 		arg := call.Args[i]
 		if param.Type.Kind != "array" {
-			if err := e.checkConversion(e.declared(param.Type).Type, arg); err != nil {
+			if err := e.checkConversion(e.declared(param.Type), arg); err != nil {
 				return err
 			}
 
@@ -310,6 +311,25 @@ func (e checker) checkArguments(call *ir.CallExpr) error {
 
 		if !typ.arrayReference() {
 			return fmt.Errorf("array parameter %q requires an array reference", param.Name)
+		}
+
+		if typ.Kind == "" || typ.rank == value.Unsized {
+			continue
+		}
+
+		shape := typ.shape
+		if typ.BitVector() {
+			shape = []int{typ.Width}
+		} else if len(shape) == 0 && typ.rank > 0 {
+			// A #dim parameter fixes the rank without fixing lengths.
+			shape = make([]int, typ.rank)
+			for j := range shape {
+				shape[j] = value.Unsized
+			}
+		}
+
+		if err := CheckShape(param.Type, shape, e.capturedSize); err != nil {
+			return fmt.Errorf("array parameter %q: %w", param.Name, err)
 		}
 	}
 
@@ -340,7 +360,7 @@ func (e checker) checkOp(op ir.Op) error {
 			return err
 		}
 
-		if err := e.checkConversion(e.declared(op.Type).Type, op.Value); err != nil {
+		if err := e.checkConversion(e.declared(op.Type), op.Value); err != nil {
 			return err
 		}
 
@@ -414,7 +434,7 @@ func (e checker) checkOp(op ir.Op) error {
 				return err
 			}
 
-			return e.checkConversion(dst.Type, op.Value)
+			return e.checkConversion(dst, op.Value)
 		}
 	case *ir.ExpressionStatement:
 		return e.checkExpressions(op.Expression)
@@ -433,7 +453,7 @@ func (e checker) checkOp(op ir.Op) error {
 		}
 
 		if e.returnType != nil {
-			return e.checkConversion(e.declared(*e.returnType).Type, op.Value)
+			return e.checkConversion(e.declared(*e.returnType), op.Value)
 		}
 	case *ir.Reset:
 		return e.checkExpressions(op.Operand)
@@ -451,6 +471,7 @@ func (e checker) checkOp(op ir.Op) error {
 		}
 
 		remaining := len(op.Operands)
+		var deferred bool
 		for _, mod := range op.Modifiers {
 			if err := e.checkExpressions(mod.Argument); err != nil {
 				return err
@@ -465,6 +486,14 @@ func (e checker) checkOp(op ir.Op) error {
 			}
 
 			if e.needsShape(mod.Argument) {
+				// Every modifier consumes at least one control. The exact
+				// arity is checked when all argument shapes are available.
+				deferred = true
+				remaining--
+				if remaining < 0 {
+					return fmt.Errorf("invalid control count")
+				}
+
 				continue
 			}
 
@@ -499,7 +528,7 @@ func (e checker) checkOp(op ir.Op) error {
 				}
 			}
 
-			if arity >= 0 {
+			if arity >= 0 && (!deferred || remaining < arity) {
 				if err := gatecheck.Operands(op.Name, len(op.Operands), arity, len(op.Operands)-remaining); err != nil {
 					return fmt.Errorf("invalid control count: %w", err)
 				}
@@ -626,6 +655,7 @@ func (e checker) checkSubject(expr ir.Expr) error {
 // The nil key denotes default. A matching case can itself have an empty body.
 func (e checker) switchCases(op *ir.Switch) (map[any][]ir.Op, error) {
 	cases := make(map[any][]ir.Op)
+	var pending []ir.Expr
 	for _, item := range op.Cases {
 		if item.Default {
 			cases[nil] = item.Body
@@ -646,6 +676,19 @@ func (e checker) switchCases(op *ir.Switch) (map[any][]ir.Op, error) {
 			}
 
 			if e.needsShape(expr) {
+				if err := e.checkSubject(expr); err != nil {
+					return nil, err
+				}
+
+				// Identical constant expressions collide for every possible
+				// shape. Compare other labels by value at dispatch.
+				for _, prev := range pending {
+					if reflect.DeepEqual(prev, expr) {
+						return nil, fmt.Errorf("duplicate switch case")
+					}
+				}
+
+				pending = append(pending, expr)
 				continue
 			}
 

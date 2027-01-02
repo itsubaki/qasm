@@ -181,6 +181,43 @@ func TestNewLayout_broadcast(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "mixedControlCounts",
+			decl: `qubit[3] q; def apply(readonly array[int,1] a, readonly array[int,#dim=1] b, qubit c, qubit d, qubit t) {
+					ctrl(sizeof(a)) @ ctrl(sizeof(b)) @ U(pi,0,pi) c,d,t;
+				}
+				array[int,1] v;`,
+			call: `x q[0:1]; apply(v,v,q[0],q[1],q[2]);`,
+			qubits: [][]ir.Qubit{
+				{0},
+				{1},
+				{0, 1, 2},
+			},
+		},
+		{
+			name: "bitArrayRotation",
+			decl: `qubit[3] q; array[bit,4] a={true,false,false,true};`,
+			call: `x q[popcount(rotl(a,1))];`,
+			qubits: [][]ir.Qubit{
+				{2},
+			},
+		},
+		{
+			name: "bitRowCount",
+			decl: `qubit[3] q; array[bit,2,2] a={{true,false},{true,true}};`,
+			call: `x q[popcount(a[1])];`,
+			qubits: [][]ir.Qubit{
+				{2},
+			},
+		},
+		{
+			name: "wordBitWidth",
+			decl: `qubit[3] q; uint[4] a=3;`,
+			call: `x q[sizeof(a[1])];`,
+			qubits: [][]ir.Qubit{
+				{1},
+			},
+		},
+		{
 			name: "switchArraySize",
 			decl: `qubit[3] q; array[int,2] a;`,
 			call: `switch(2){case sizeof(a){x q[1];}}`,
@@ -796,7 +833,7 @@ func TestNewLayout_invalid(t *testing.T) {
 		{
 			name: "indexedScalar",
 			text: `qubit q; x q[0];`,
-			want: "register index",
+			want: "cannot index scalar qubit",
 		},
 		{
 			name: "broadcastMismatch",
@@ -846,11 +883,11 @@ func TestNewLayout_invalid(t *testing.T) {
 		{
 			name: "zeroStep",
 			text: `qubit[2] q; x q[0:0:1];`,
-			want: "register range",
+			want: "step must not be zero",
 		},
 		{
 			name: "outOfBounds",
-			text: `qubit q; nop q[1];`,
+			text: `qubit[1] q; nop q[1];`,
 			want: "register index",
 		},
 	}

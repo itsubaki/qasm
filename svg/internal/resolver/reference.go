@@ -159,9 +159,9 @@ func (ref arrayRef) read(v any) any {
 
 // Capture the root before evaluating any indices. A cast owns a new
 // array, so projections of its cells must keep that temporary alive.
-func (r *resolver) evalReference(expr ir.Expr, ref *arrayRef, hasNext bool) (any, bool, error) {
+func (r *resolver) evalReference(expr ir.Expr, ref *arrayRef) (any, bool, error) {
 	if indexed, ok := expr.(*ir.IndexExpr); ok {
-		return r.evalIndex(indexed, ref, hasNext)
+		return r.evalIndex(indexed, ref)
 	}
 
 	v, err := r.eval(expr)
@@ -205,7 +205,7 @@ func (r *resolver) arrayArgument(expr ir.Expr, param ir.Parameter) (arraySource,
 	}
 
 	var ref arrayRef
-	v, word, err := r.evalReference(expr, &ref, false)
+	v, word, err := r.evalReference(expr, &ref)
 	if err != nil {
 		return arraySource{}, err
 	}

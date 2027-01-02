@@ -318,7 +318,7 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 			expr.Stop,
 		})
 	case *ir.IndexExpr:
-		v, _, err := r.evalIndex(expr, &arrayRef{}, false)
+		v, _, err := r.evalIndex(expr, &arrayRef{})
 		return v, err
 	}
 
@@ -327,8 +327,8 @@ func (r *resolver) eval(expr ir.Expr) (any, error) {
 
 // Track a word slice through chained indices so negative indices continue
 // to count from the end without changing the rules for ordinary registers.
-func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef, hasNext bool) (any, bool, error) {
-	v, word, err := r.evalReference(expr.Value, ref, true)
+func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef) (any, bool, error) {
+	v, word, err := r.evalReference(expr.Value, ref)
 	if err != nil {
 		return nil, false, err
 	}
@@ -360,7 +360,7 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef, hasNext bool) (a
 		case *ir.RangeExpr, *ir.SetExpr:
 			result = runtimeVector(value.Unsized)
 		default:
-			if first && hasNext {
+			if first {
 				result = runtimeVector(1)
 			}
 		}
@@ -379,7 +379,7 @@ func (r *resolver) evalIndex(expr *ir.IndexExpr, ref *arrayRef, hasNext bool) (a
 	_, dynamic = v.(runtimeValue)
 	ref.selectBits(indices)
 
-	multiple = multiple || (first && hasNext)
+	multiple = multiple || first
 	if src.bits != nil {
 		return src.selectBits(indices, multiple), word, nil
 	}

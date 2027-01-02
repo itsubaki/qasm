@@ -136,6 +136,56 @@ func TestExecute(t *testing.T) {
 		want want
 	}{
 		{
+			name: "mixedControlCounts",
+			text: `
+				def apply(readonly array[int,1] a, readonly array[int,#dim=1] b, qubit c, qubit d, qubit t) {
+					ctrl(sizeof(a)) @ ctrl(sizeof(b)) @ U(pi,0,pi) c,d,t;
+				}
+				array[int,1] v;
+				qubit[3] q;
+				U(pi,0,pi) q[0:1];
+				apply(v,v,q[0],q[1],q[2]);
+				bit[3] b=measure q;
+			`,
+			want: want{
+				Clbits: map[string][]bool{
+					"b": {true, true, true},
+				},
+			},
+		},
+		{
+			name: "arrayBitBuiltins",
+			text: `
+				array[bit,4] a={true,false,false,true};
+				uint n=popcount(a);
+				bit[4] leftBits=rotl(a,1);
+				bit[4] rightBits=rotr(a[:],1);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"n": uint(2),
+				},
+				Clbits: map[string][]bool{
+					"leftBits":  {false, false, true, true},
+					"rightBits": {true, true, false, false},
+				},
+			},
+		},
+		{
+			name: "singleWordBitWidth",
+			text: `
+				int[4] a=3;
+				uint[4] b=2;
+				angle[4] c=pi;
+				uint total=sizeof(a[0])+sizeof(b[1])+sizeof(c[-1]);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"total": uint(3),
+				},
+			},
+		},
+		{
 			name: "capturedSizeofWidth",
 			text: `
 				array[int,3] a;
@@ -2742,6 +2792,66 @@ func TestExecute_invalid(t *testing.T) {
 		want string
 	}{
 		{
+			name: "deferredDuplicateLabel",
+			text: `def f(readonly array[int,#dim=1] a){switch(0){case sizeof(a),sizeof(a){}}}`,
+			want: "duplicate switch case",
+		},
+		{
+			name: "deferredDuplicateConstant",
+			text: `def f(readonly array[int,#dim=1] a){const uint n=sizeof(a); switch(0){case n,n{}}}`,
+			want: "duplicate switch case",
+		},
+		{
+			name: "deferredFloatLabel",
+			text: `def f(readonly array[int,#dim=1] a){switch(0){case float(sizeof(a)){}}}`,
+			want: "switch requires an integer",
+		},
+		{
+			name: "deferredFloatSum",
+			text: `def f(readonly array[int,#dim=1] a){switch(0){case sizeof(a)+0.5{}}}`,
+			want: "switch requires an integer",
+		},
+		{
+			name: "skippedArrayArgumentShape",
+			text: `def f(readonly array[int,3] a){} array[int,2] a; if(false){f(a);}`,
+			want: "array dimension mismatch",
+		},
+		{
+			name: "skippedArrayCastShape",
+			text: `array[int,2,3] a; if(false){array[int,3,2](a);}`,
+			want: "array size mismatch",
+		},
+		{
+			name: "skippedArrayAssignmentShape",
+			text: `array[int,2] a; array[int,3] b; if(false){a[:]=b[:];}`,
+			want: "array assignment size mismatch",
+		},
+		{
+			name: "skippedArrayIndex",
+			text: `array[int,2,3] a; if(false){uint n=sizeof(a[2],0);}`,
+			want: "out of range",
+		},
+		{
+			name: "skippedZeroStep",
+			text: `array[int,2] a; if(false){sizeof(a[0:0:1]);}`,
+			want: "step must not be zero",
+		},
+		{
+			name: "skippedScalarQubitSlice",
+			text: `qubit q; if(false){sizeof(q[:]);}`,
+			want: "cannot index scalar qubit",
+		},
+		{
+			name: "skippedRegisterRange",
+			text: `bit[4] a; if(false){uint[3] b=uint[3](a[0:9]);}`,
+			want: "out of range",
+		},
+		{
+			name: "skippedRegisterSet",
+			text: `bit[4] a; if(false){a[{-5,0}]="01";}`,
+			want: "out of range",
+		},
+		{
 			name: "rankFromSizeof",
 			text: `array[int,8] a; const uint n=sizeof(a); def f(readonly array[int,#dim=n] b){}`,
 			want: "array rank exceeds 7",
@@ -2918,7 +3028,7 @@ func TestExecute_invalid(t *testing.T) {
 		},
 		{
 			name: "temporarySelectionInBitwiseExpression",
-			text: `uint[4] v=3; if(false){int n=int((v[0] & bit(1))[0]);}`,
+			text: `uint[4] v=3; if(false){int n=int((v[0][0] & bit(1))[0]);}`,
 			want: "cannot index scalar bit",
 		},
 		{
@@ -4919,27 +5029,27 @@ func TestExecute_variables(t *testing.T) {
 		},
 		{
 			name: "maskedModBit",
-			text: `uint[4] v=5; uint[4] w=2; int n=int((mod(v,w) & uint[4](3))[3]);`,
+			text: `uint[4] v=5; uint[4] w=2; int n=int((mod(v,w) & uint[4](3))[3][0]);`,
 			want: "map[n:1 v:5 w:2]",
 		},
 		{
 			name: "unsignedWordBitAndBool",
-			text: `uint[4] v=8; int n=int(v[0] & true);`,
+			text: `uint[4] v=8; int n=int(v[0][0] & true);`,
 			want: "map[n:1 v:8]",
 		},
 		{
 			name: "boolOrSignedWordBit",
-			text: `int[4] v=3; int n=int(false | v[3]);`,
+			text: `int[4] v=3; int n=int(false | v[3][0]);`,
 			want: "map[n:1 v:3]",
 		},
 		{
 			name: "angleBitXorBool",
-			text: `angle[4] v=0; int n=int(v[0] ^ true);`,
+			text: `angle[4] v=0; int n=int(v[0][0] ^ true);`,
 			want: "map[n:1 v:0]",
 		},
 		{
 			name: "wordBitReadAndWrite",
-			text: `uint[4] v=8; v[0]=v[0]&true; v[0][0]^=false; int n=int(v[0:0][0] | false);`,
+			text: `uint[4] v=8; v[0]=v[0][0]&true; v[0][0]^=false; int n=int(v[0:0][0] | false);`,
 			want: "map[n:1 v:8]",
 		},
 		{
@@ -4985,47 +5095,47 @@ func TestExecute_variables(t *testing.T) {
 		},
 		{
 			name: "intIntLeftShiftIndex",
-			text: `int[64] a=4; int[4] b=1; int n=int((a<<b)[60]);`,
+			text: `int[64] a=4; int[4] b=1; int n=int((a<<b)[60][0]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "intIntRightShiftIndex",
-			text: `int[64] a=4; int[4] b=1; int n=int((a>>b)[62]);`,
+			text: `int[64] a=4; int[4] b=1; int n=int((a>>b)[62][0]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "intUintLeftShiftIndex",
-			text: `int[64] a=4; uint[4] b=1; int n=int((a<<b)[60]);`,
+			text: `int[64] a=4; uint[4] b=1; int n=int((a<<b)[60][0]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "intUintRightShiftIndex",
-			text: `int[64] a=4; uint[4] b=1; int n=int((a>>b)[62]);`,
+			text: `int[64] a=4; uint[4] b=1; int n=int((a>>b)[62][0]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "uintIntLeftShiftIndex",
-			text: `uint[64] a=4; int[4] b=1; int n=int((a<<b)[60]);`,
+			text: `uint[64] a=4; int[4] b=1; int n=int((a<<b)[60][0]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "uintIntRightShiftIndex",
-			text: `uint[64] a=4; int[4] b=1; int n=int((a>>b)[62]);`,
+			text: `uint[64] a=4; int[4] b=1; int n=int((a>>b)[62][0]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "uintUintLeftShiftIndex",
-			text: `uint[64] a=4; uint[4] b=1; int n=int((a<<b)[60]);`,
+			text: `uint[64] a=4; uint[4] b=1; int n=int((a<<b)[60][0]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "uintUintRightShiftIndex",
-			text: `uint[64] a=4; uint[4] b=1; int n=int((a>>b)[62]);`,
+			text: `uint[64] a=4; uint[4] b=1; int n=int((a>>b)[62][0]);`,
 			want: "map[a:4 b:1 n:1]",
 		},
 		{
 			name: "defaultAngleQuotientIndex",
-			text: `int n=int((angle(pi/2)/angle(pi/2))[63]);`,
+			text: `int n=int((angle(pi/2)/angle(pi/2))[63][0]);`,
 			want: "map[n:1]",
 		},
 		{
@@ -5035,17 +5145,17 @@ func TestExecute_variables(t *testing.T) {
 		},
 		{
 			name: "unsignedModIndex",
-			text: `uint[2] v=3; int n=int(mod(v,uint[2](2))[1]);`,
+			text: `uint[2] v=3; int n=int(mod(v,uint[2](2))[1][0]);`,
 			want: "map[n:1 v:3]",
 		},
 		{
 			name: "signedModIndex",
-			text: `int[3] a=3; int[3] b=2; int n=int(mod(a,b)[2]);`,
+			text: `int[3] a=3; int[3] b=2; int n=int(mod(a,b)[2][0]);`,
 			want: "map[a:3 b:2 n:1]",
 		},
 		{
 			name: "bitwiseIndex",
-			text: `uint[2] v=3; int n=int((v & v)[0]);`,
+			text: `uint[2] v=3; int n=int((v & v)[0][0]);`,
 			want: "map[n:1 v:3]",
 		},
 		{
