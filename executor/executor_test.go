@@ -172,6 +172,68 @@ func TestExecute(t *testing.T) {
 			},
 		},
 		{
+			name: "selectedDistinctTargets",
+			text: `
+				bit[2] b;
+				b[{0,0,1}][1:2]="11";
+				uint answer=uint[2](b);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"answer": uint(3),
+				},
+			},
+		},
+		{
+			name: "independentDynamicAliases",
+			text: `
+				int i=0;
+				qubit[2] q;
+				let a=q[i];
+				i=1;
+				let b=q[i];
+				U(pi,0,pi) a;
+				ctrl @ U(pi,0,pi) a,b;
+				bit[2] result=measure q;
+				uint answer=uint[2](result);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"answer": uint(3),
+				},
+			},
+		},
+		{
+			name: "distinctRangeMembers",
+			text: `
+				int i=1;
+				qubit[3] q;
+				let a=q[i:2] ++ q[0];
+				U(pi,0,pi) a[0];
+				ctrl @ U(pi,0,pi) a[0],a[1];
+				bit[3] result=measure a;
+				uint answer=uint[3](result);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"answer": uint(6),
+				},
+			},
+		},
+		{
+			name: "matchingRowLoopWidth",
+			text: `
+				array[bit,2,2] a={"01","10"};
+				uint answer=0;
+				for bit[2] b in a {answer+=uint[2](b);}
+			`,
+			want: want{
+				Variables: map[string]any{
+					"answer": uint(3),
+				},
+			},
+		},
+		{
 			name: "disjointBroadcastLanes",
 			text: `
 				qubit[2] q;
@@ -2854,6 +2916,106 @@ func TestExecute_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "skippedRepeatedRangePosition",
+			text: `bit[3] b; int i=0; if(false){b[i:2][{0,0}]="11";}`,
+			want: "duplicate assignment target",
+		},
+		{
+			name: "skippedRepeatedSetPosition",
+			text: `bit[3] b; int i=0; if(false){b[{i,1}][{0,0}]="11";}`,
+			want: "duplicate assignment target",
+		},
+		{
+			name: "skippedRepeatedAliasPosition",
+			text: `qubit[3] q; int i=0; let a=q[i:2]; if(false){ctrl @ U(0,0,0) a[0],a[0];}`,
+			want: "duplicate gate operand",
+		},
+		{
+			name: "skippedDuplicateMeasurementTarget",
+			text: `qubit[2] q; bit[2] b; if(false){b[{0,0}]=measure q;}`,
+			want: "duplicate measurement target",
+		},
+		{
+			name: "skippedDuplicateCompoundMeasurement",
+			text: `qubit[2] q; bit[3] b; if(false){b[1:2][{0,-2}]^=measure q;}`,
+			want: "duplicate measurement target",
+		},
+		{
+			name: "skippedDuplicateAssignmentTarget",
+			text: `bit[2] b; if(false){b[{0,-2}]="01";}`,
+			want: "duplicate assignment target",
+		},
+		{
+			name: "skippedDuplicateWordTarget",
+			text: `uint[3] b; if(false){b[{1,0,1}][0:2:2]="01";}`,
+			want: "duplicate assignment target",
+		},
+		{
+			name: "skippedDuplicateArrayElementTarget",
+			text: `array[bit[2],2] b; if(false){b[1][{0,0}]="01";}`,
+			want: "duplicate assignment target",
+		},
+		{
+			name: "skippedDuplicateDynamicAlias",
+			text: `int i=1; qubit[2] q; let a=q[i]; if(false){ctrl @ U(0,0,0) a,a;}`,
+			want: "duplicate gate operand",
+		},
+		{
+			name: "skippedDuplicateDynamicRange",
+			text: `int i=1; qubit[3] q; let a=q[i:2]; if(false){ctrl @ U(0,0,0) a,a;}`,
+			want: "duplicate gate operand",
+		},
+		{
+			name: "skippedDynamicAliasArgument",
+			text: `def f(qubit a,qubit b){} int i=1; qubit[2] q; let a=q[i]; let b=a; if(false){f(a,b);}`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "skippedAliasSetMember",
+			text: `int i=1; qubit[3] q; let a=q[{i,2}]; if(false){ctrl @ U(0,0,0) a[0],a[0];}`,
+			want: "duplicate gate operand",
+		},
+		{
+			name: "skippedDuplicateAfterRange",
+			text: `int i=1; qubit[3] q; if(false){let a=q[i:2] ++ q[0] ++ q[0];}`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "skippedDuplicateAcrossRange",
+			text: `int i=1; qubit[3] q; if(false){let a=q[0] ++ q[i:2] ++ q[-3];}`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "skippedDuplicateInPartialAlias",
+			text: `int i=1; qubit[3] q; let a=q[i:2] ++ q[0]; if(false){barrier a,q[0];}`,
+			want: "duplicate qubit",
+		},
+		{
+			name: "skippedFloatLoopElement",
+			text: `array[float,2] a; if(false){for bit b in a {}}`,
+			want: "cannot convert float to bit",
+		},
+		{
+			name: "skippedBitRowLoopWidth",
+			text: `array[bit,2,2] a; if(false){for bit[3] b in a {}}`,
+			want: "bit array size mismatch",
+		},
+		{
+			name: "skippedRegisterLoopWidth",
+			text: `array[bit[2],2] a; if(false){for bit[3] b in a {}}`,
+			want: "bit array size mismatch",
+		},
+		{
+			name: "skippedBitLoopWidth",
+			text: `bit[2] a; if(false){for bit[3] b in a {}}`,
+			want: "scalar bit to register",
+		},
+		{
+			name: "skippedIntegerLoopWidth",
+			text: `array[uint[4],2] a; if(false){for bit[3] b in a {}}`,
+			want: "integer to bit width mismatch",
+		},
 		{
 			name: "parameterShadowsFunction",
 			text: `def f(qubit[2] f){if(false){bit b=measure f;}}`,

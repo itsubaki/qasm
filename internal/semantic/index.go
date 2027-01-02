@@ -83,6 +83,48 @@ func (e checker) selectArray(t inferredType, indices []ir.Expr) (inferredType, e
 	return t, nil
 }
 
+// Only a set can repeat a position. Check the final selection, since a
+// later slice may discard one of the repeated positions.
+func (e checker) checkWriteTarget(op *ir.Assignment) error {
+	var chain []*ir.IndexExpr
+	for sub, ok := op.Target.(*ir.IndexExpr); ok; sub, ok = sub.Value.(*ir.IndexExpr) {
+		chain = append(chain, sub)
+	}
+
+	var view wireView
+	for _, sub := range slices.Backward(chain) {
+		if len(sub.Indices) != 1 {
+			continue
+		}
+
+		if view == nil {
+			if _, ok := sub.Indices[0].(*ir.SetExpr); !ok {
+				continue
+			}
+
+			t, err := e.expressionType(sub.Value)
+			if err != nil {
+				return err
+			}
+
+			view = registerView(exprtext.Text(sub.Value), t.Width)
+		}
+
+		selected, err := e.selectView(view, sub.Indices[0])
+		if err != nil {
+			return err
+		}
+
+		view = selected.capture(exprtext.Text(sub.Value), sub)
+	}
+
+	if _, measuring := op.Value.(*ir.MeasureExpr); measuring {
+		return view.unique("measurement target")
+	}
+
+	return view.unique("assignment target")
+}
+
 // Bounds depending on runtime values remain unknown. A known invalid
 // subscript is an error, not a dynamic extent.
 func (e checker) indexInteger(x ir.Expr) (int64, bool, error) {

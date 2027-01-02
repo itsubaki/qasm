@@ -444,12 +444,12 @@ func (e checker) checkOp(op ir.Op) error {
 			return err
 		}
 
-		if err := view.unique(); err != nil {
+		if err := view.unique("qubit"); err != nil {
 			return err
 		}
 
 		e.Bind(op.Name, Symbol{Type: typ})
-		e.aliases[op.Name] = view
+		e.aliases[op.Name] = view.capture(op.Name, op.Value)
 	case *ir.Assignment:
 		if _, measuring := op.Value.(*ir.MeasureExpr); measuring {
 			switch op.Operator {
@@ -470,6 +470,12 @@ func (e checker) checkOp(op ir.Op) error {
 		dst, err := e.expressionType(op.Target)
 		if err != nil {
 			return err
+		}
+
+		if dst.BitVector() {
+			if err := e.checkWriteTarget(op); err != nil {
+				return err
+			}
 		}
 
 		if op.Operator == "=" {
@@ -753,20 +759,24 @@ func (e checker) checkIterable(op *ir.For) error {
 	}
 
 	t, err := e.expressionType(op.Iterable)
-	if err != nil || t.Kind == "" || t.BitVector() {
+	if err != nil || t.Kind == "" || t.rank == value.Unsized {
 		return err
 	}
 
-	// A row of scalar bits is read as a register in each iteration.
-	if t.rank == 2 && t.element != nil && t.element.Kind == "bit" && t.element.Size == nil {
-		return nil
-	}
-
-	if t.Kind != "array" || t.rank != 1 && t.rank != value.Unsized {
+	var element value.Type
+	switch {
+	case t.BitVector():
+		element = scalarBit()
+	case t.rank == 1 && t.element != nil:
+		element = e.elementType(*t.element)
+	case t.rank == 2 && t.element != nil && t.element.Kind == "bit" && t.element.Size == nil:
+		// A row of scalar bits is read as a register in each iteration.
+		element = vector("bit", t.extent(1))
+	default:
 		return fmt.Errorf("invalid loop iterable: expected a range, set or one-dimensional array")
 	}
 
-	return nil
+	return value.CheckCast(element, e.declared(op.Type).Type)
 }
 
 func (e checker) checkCondition(expr ir.Expr) error {

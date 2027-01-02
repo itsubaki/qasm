@@ -66,20 +66,55 @@ func (e checker) checkQubitArgument(param ir.Parameter, arg ir.Expr) error {
 	return nil
 }
 
+// A captured segment of an alias has a stable identity even if its
+// physical wires were determined by a runtime expression.
+type wireSource struct {
+	name   string
+	origin ir.Expr
+	part   int
+}
+
 // A span keeps a slice of the original register without allocating wires.
 // Sets and concatenations consist of several spans in source order.
 type wireSpan struct {
-	source string
+	source wireSource
 	index.Selection
 }
 
 type wireView []wireSpan
 
+func registerView(name string, size int) wireView {
+	return wireView{{
+		source: wireSource{name: name},
+		Selection: index.Selection{
+			Step:  1,
+			Count: size,
+		},
+	}}
+}
+
+func (v wireView) capture(name string, origin ir.Expr) wireView {
+	// An identifier can refer directly to another alias. Never change
+	// the source view when binding a new name.
+	result := slices.Clone(v)
+	for i := range result {
+		if result[i].source.name == "" {
+			result[i].source = wireSource{
+				name:   name,
+				origin: origin,
+				part:   i,
+			}
+		}
+	}
+
+	return result
+}
+
 func (e checker) wires(expr ir.Expr) (wireView, error) {
 	switch x := expr.(type) {
 	case *ir.HardwareQubit:
 		return wireView{{
-			source: "$",
+			source: wireSource{name: "$"},
 			Selection: index.Selection{
 				Start: x.Index,
 				Count: 1,
@@ -91,7 +126,7 @@ func (e checker) wires(expr ir.Expr) (wireView, error) {
 		}
 
 		t, err := e.expressionType(x)
-		if err != nil || t.Kind == "" || t.DynamicWidth {
+		if err != nil || t.Kind == "" {
 			return nil, err
 		}
 
@@ -99,18 +134,16 @@ func (e checker) wires(expr ir.Expr) (wireView, error) {
 			return nil, fmt.Errorf("expected qubit, got %s", t.Kind)
 		}
 
-		return wireView{{
-			source: x.Name,
-			Selection: index.Selection{
-				Step:  1,
-				Count: max(1, t.Width),
-			},
-		}}, nil
+		if t.qubitRegister() {
+			return registerView(x.Name, t.Width), nil
+		}
+
+		return registerView(x.Name, 1), nil
 	case *ir.ConcatExpr:
 		var result wireView
 		for _, part := range x.Values {
 			view, err := e.wires(part)
-			if err != nil || view == nil {
+			if err != nil {
 				return nil, err
 			}
 
@@ -124,43 +157,73 @@ func (e checker) wires(expr ir.Expr) (wireView, error) {
 			return nil, err
 		}
 
-		var size int
-		for _, span := range base {
-			size += span.Count
+		return e.selectView(base, x.Indices[0])
+	}
+
+	return nil, nil
+}
+
+// Map a register selection to its original positions. An unknown range
+// prevents positional alignment, but must not erase adjacent known spans.
+func (e checker) selectView(base wireView, expr ir.Expr) (wireView, error) {
+	var size int
+	for _, span := range base {
+		if span.Count == index.Unknown {
+			size = index.Unknown
+			break
 		}
 
-		items := x.Indices
-		if set, ok := items[0].(*ir.SetExpr); ok {
-			items = set.Values
-		}
+		size += span.Count
+	}
 
-		var result wireView
-		for _, item := range items {
-			sub, err := index.Select(item, size, e.indexInteger)
+	items := []ir.Expr{expr}
+	if set, ok := expr.(*ir.SetExpr); ok {
+		items = set.Values
+	}
+
+	var result wireView
+	for _, item := range items {
+		// Even with an unknown length, equal offsets into a single
+		// captured range select the same cell. Keep negative offsets
+		// relative to the end until the register length is available.
+		_, isRange := item.(*ir.RangeExpr)
+		if size == index.Unknown && len(base) == 1 && !isRange {
+			n, known, err := e.indexInteger(item)
 			if err != nil {
 				return nil, err
 			}
 
-			if sub.Count == index.Unknown {
-				if sub.Step != 0 {
-					return nil, nil
-				}
-
-				// An unknown scalar occupies one lane. Other lanes can
-				// still establish a collision independently of its value.
-				result = append(result, wireSpan{
-					Selection: index.Selection{Count: 1},
-				})
-				continue
+			span := wireSpan{Selection: index.Selection{Count: 1}}
+			if known {
+				span.source = base[0].source
+				span.Start = n
 			}
 
-			result = append(result, base.selectWires(sub)...)
+			result = append(result, span)
+			continue
 		}
 
-		return result, nil
+		sub, err := index.Select(item, size, e.indexInteger)
+		if err != nil {
+			return nil, err
+		}
+
+		if sub.Count == index.Unknown {
+			count := index.Unknown
+			if sub.Step == 0 {
+				count = 1
+			}
+
+			result = append(result, wireSpan{
+				Selection: index.Selection{Count: count},
+			})
+			continue
+		}
+
+		result = append(result, base.selectWires(sub)...)
 	}
 
-	return nil, nil
+	return result, nil
 }
 
 // Split a selection only where it crosses a concatenation boundary.
@@ -211,18 +274,18 @@ func (e checker) uniqueWires(args ...ir.Expr) error {
 		seen = append(seen, view...)
 	}
 
-	return seen.unique()
+	return seen.unique("qubit")
 }
 
-func (v wireView) unique() error {
+func (v wireView) unique(kind string) error {
 	for i, span := range v {
-		if span.source == "" {
+		if span.source.name == "" {
 			continue
 		}
 
 		for _, prev := range v[:i] {
 			if span.source == prev.source && span.Intersects(prev.Selection) {
-				return fmt.Errorf("duplicate qubit in %s", span.source)
+				return fmt.Errorf("duplicate %s in %s", kind, span.source.name)
 			}
 		}
 	}
@@ -260,7 +323,7 @@ func (e checker) checkGateWires(args []ir.Expr) error {
 	}
 
 	for i, view := range views {
-		if len(view) == 1 && view[0].Step == 0 {
+		if len(view) == 1 && view[0].Step == 0 && view[0].Count == 1 {
 			view[0].Count = broadcast.Size()
 		}
 
@@ -279,9 +342,14 @@ func (v wireView) collision(other wireView) (int64, bool) {
 	var i, j int
 	for len(v) > 0 && len(other) > 0 {
 		a, b := v[0], other[0]
-		n := min(a.Count-i, b.Count-j)
+		same := a.source.name != "" && a.source == b.source
+		if a.Count == index.Unknown || b.Count == index.Unknown {
+			// Later lanes cannot be aligned until both lengths are known.
+			return 0, same && a.Count == b.Count
+		}
 
-		if a.source != "" && a.source == b.source {
+		n := min(a.Count-i, b.Count-j)
+		if same {
 			start, delta := a.At(i), b.At(j)-a.At(i)
 			step := a.Step - b.Step
 			if delta == 0 {
