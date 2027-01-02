@@ -87,7 +87,7 @@ func (e checker) selectArray(t inferredType, indices []ir.Expr) (inferredType, e
 // subscript is an error, not a dynamic extent.
 func (e checker) indexInteger(x ir.Expr) (int64, bool, error) {
 	if !e.constantExpr(x) || e.needsShape(x) {
-		return 0, false, nil
+		return 0, false, e.checkInteger(x, "expected an integer")
 	}
 
 	v, err := e.Eval(x)

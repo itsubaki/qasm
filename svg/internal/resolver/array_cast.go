@@ -261,7 +261,7 @@ func (element runtimeValue) nestedItems(l limits, shape []int, v any, explicit b
 func (element runtimeValue) arrayItems(l limits, shape []int, v any, explicit, nested bool) ([]any, error) {
 	items, ok := v.([]any)
 	if src, typed := v.(runtimeValue); typed && src.array != nil {
-		if !explicit && !element.matchesElement(src) {
+		if !explicit && !element.typ.MatchesElement(src.typ) {
 			return nil, fmt.Errorf("array element type or width mismatch")
 		}
 

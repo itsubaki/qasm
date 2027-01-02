@@ -19,6 +19,18 @@ type Operand struct {
 	Constant any
 }
 
+// MatchesElement checks array element types without converting them.
+// An explicit width of unknown value still requires a sized counterpart.
+func (t Type) MatchesElement(other Type) bool {
+	sized := t.Width != Unsized || t.DynamicWidth
+	otherSized := other.Width != Unsized || other.DynamicWidth
+	if t.Kind != other.Kind || sized != otherSized {
+		return false
+	}
+
+	return t.DynamicWidth || other.DynamicWidth || t.Width == other.Width
+}
+
 func (t Type) CanBeInteger() bool {
 	return t.Kind == "int" || t.Kind == "uint"
 }

@@ -128,20 +128,11 @@ func (r *resolver) arrayParameter(typ ir.Type, src runtimeValue) error {
 		return err
 	}
 
-	if !element.matchesElement(src) {
+	if !element.typ.MatchesElement(src.typ) {
 		return fmt.Errorf("array element type mismatch")
 	}
 
 	return nil
-}
-
-func (element runtimeValue) matchesElement(src runtimeValue) bool {
-	sized := src.typ.Width != value.Unsized || src.typ.DynamicWidth
-	if src.typ.Kind != element.typ.Kind || sized != (element.typ.Width != value.Unsized || element.typ.DynamicWidth) {
-		return false
-	}
-
-	return src.typ.DynamicWidth || element.typ.DynamicWidth || src.typ.Width == element.typ.Width
 }
 
 func (r *resolver) arrayDeclaration(op *ir.Declaration) (runtimeValue, error) {

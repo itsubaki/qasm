@@ -45,15 +45,21 @@ func (e checker) declared(t ir.Type) inferredType {
 	if t.Kind == "array" {
 		result.element = t.Element
 		result.rank = e.arrayRank(t)
-		for _, dim := range t.Dimensions {
-			n := value.Unsized
-			if e.constantExpr(dim) {
-				if size, err := e.capturedSize(dim); err == nil {
-					n = size
-				}
+
+		// Preserve trailing axes of partial slices even when only #dim is known.
+		if result.rank > 0 {
+			result.shape = make([]int, result.rank)
+		}
+
+		for i := range result.shape {
+			result.shape[i] = value.Unsized
+			if i >= len(t.Dimensions) || !e.constantExpr(t.Dimensions[i]) {
+				continue
 			}
 
-			result.shape = append(result.shape, n)
+			if size, err := e.capturedSize(t.Dimensions[i]); err == nil {
+				result.shape[i] = size
+			}
 		}
 	}
 
@@ -97,6 +103,19 @@ func (t inferredType) extent(axis int) int {
 	}
 
 	return value.Unsized
+}
+
+// Array elements retain the distinction between omitted and explicit
+// precision, even for angles with a default arithmetic width.
+func (e checker) elementType(t ir.Type) value.Type {
+	if t.Size == nil {
+		return value.Type{
+			Kind:  t.Kind,
+			Width: value.Unsized,
+		}
+	}
+
+	return e.declared(t).Type
 }
 
 // Operators read scalar bit rows as vectors. Indexing and array arguments
@@ -292,7 +311,16 @@ func (e checker) checkConversion(dst inferredType, expr ir.Expr) error {
 		return err
 	}
 
+	if src.Kind == "" || (src.Kind == "array" && src.element == nil) {
+		// Array literals are checked against the destination during initialization.
+		return nil
+	}
+
 	if dst.element != nil && src.element != nil {
+		if !e.elementType(*dst.element).MatchesElement(e.elementType(*src.element)) {
+			return fmt.Errorf("array element type or width mismatch")
+		}
+
 		if dst.rank != value.Unsized && src.rank != value.Unsized && (dst.rank != src.rank || !sameExtents(dst, src)) {
 			return fmt.Errorf("array assignment size mismatch")
 		}
@@ -300,11 +328,20 @@ func (e checker) checkConversion(dst inferredType, expr ir.Expr) error {
 		return nil
 	}
 
-	if dst.operandType().Kind != "bit" && src.operandType().Kind != "bit" {
+	from, to := src.operandType(), dst.operandType()
+	if dst.element != nil && (!to.BitVector() || !from.BitVector()) {
+		return fmt.Errorf("expected array assignment")
+	}
+
+	if from.Kind == "array" {
+		return fmt.Errorf("expected scalar %s, unexpected array operand", to.Kind)
+	}
+
+	if to.Kind != "bit" && from.Kind != "bit" {
 		return nil
 	}
 
-	return value.CheckCast(src.operandType(), dst.operandType())
+	return value.CheckCast(from, to)
 }
 
 // Compare only known axes. A bit register can also represent the

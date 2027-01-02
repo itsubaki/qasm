@@ -181,6 +181,19 @@ func TestNewLayout_broadcast(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "forwardPartialSlice",
+			decl: `
+				qubit[4] q;
+				def columns(readonly array[int,#dim=2] x) -> uint { return sizeof(x,1); }
+				def forward(readonly array[int,#dim=2] a) -> uint { return columns(a[:]); }
+				array[int,2,3] v;
+			`,
+			call: `x q[forward(v)];`,
+			qubits: [][]ir.Qubit{
+				{3},
+			},
+		},
+		{
 			name: "mixedControlCounts",
 			decl: `qubit[3] q; def apply(readonly array[int,1] a, readonly array[int,#dim=1] b, qubit c, qubit d, qubit t) {
 					ctrl(sizeof(a)) @ ctrl(sizeof(b)) @ U(pi,0,pi) c,d,t;

@@ -172,6 +172,20 @@ func TestExecute(t *testing.T) {
 			},
 		},
 		{
+			name: "forwardPartialSlice",
+			text: `
+				def columns(readonly array[int,#dim=2] x) -> uint { return sizeof(x,1); }
+				def forward(readonly array[int,#dim=2] a) -> uint { return columns(a[:]); }
+				array[int,2,3] v;
+				uint answer=forward(v);
+			`,
+			want: want{
+				Variables: map[string]any{
+					"answer": uint(3),
+				},
+			},
+		},
+		{
 			name: "singleWordBitWidth",
 			text: `
 				int[4] a=3;
@@ -2791,6 +2805,66 @@ func TestExecute_invalid(t *testing.T) {
 		text string
 		want string
 	}{
+		{
+			name: "deferredFloatControl",
+			text: `def f(readonly array[int,#dim=1] a, qubit c, qubit t){ctrl(float(sizeof(a))) @ U(pi,0,pi) c,t;}`,
+			want: "control count requires an integer",
+		},
+		{
+			name: "deferredBoolControl",
+			text: `def f(readonly array[int,#dim=1] a, qubit c, qubit t){negctrl(sizeof(a)>0) @ U(pi,0,pi) c,t;}`,
+			want: "control count requires an integer",
+		},
+		{
+			name: "skippedFloatIndex",
+			text: `array[int,2] a; float i=1.5; if(false){int n=a[i];}`,
+			want: "expected an integer",
+		},
+		{
+			name: "skippedFloatStep",
+			text: `bit[3] b; float i=1.5; if(false){b[0:i:2]="11";}`,
+			want: "expected an integer",
+		},
+		{
+			name: "skippedFloatSet",
+			text: `qubit[2] q; float i=1.5; if(false){reset q[{0,i}];}`,
+			want: "expected an integer",
+		},
+		{
+			name: "skippedScalarToRow",
+			text: `array[int,2,3] a; if(false){a[0]=1;}`,
+			want: "expected array",
+		},
+		{
+			name: "skippedRowToScalar",
+			text: `array[int,2,3] a; if(false){a[0,0]=a[1];}`,
+			want: "unexpected array operand",
+		},
+		{
+			name: "skippedRowType",
+			text: `array[int,2,3] a; array[float,3] b; if(false){a[0]=b;}`,
+			want: "array element type",
+		},
+		{
+			name: "skippedRowWidth",
+			text: `array[int[4],2,3] a; array[int[8],3] b; if(false){a[0]=b;}`,
+			want: "width mismatch",
+		},
+		{
+			name: "skippedArgumentElement",
+			text: `def f(readonly array[int,2] a){} array[float,2] v; if(false){f(v);}`,
+			want: "array element type mismatch",
+		},
+		{
+			name: "skippedArgumentWidth",
+			text: `def f(mutable array[int[4],#dim=1] a){} array[int[8],2] v; if(false){f(v);}`,
+			want: "array element type mismatch",
+		},
+		{
+			name: "skippedArgumentRegister",
+			text: `def f(readonly array[int,2] a){} bit[2] v; if(false){f(v);}`,
+			want: "array element type mismatch",
+		},
 		{
 			name: "deferredDuplicateLabel",
 			text: `def f(readonly array[int,#dim=1] a){switch(0){case sizeof(a),sizeof(a){}}}`,

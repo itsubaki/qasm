@@ -236,16 +236,7 @@ func (e checker) checkSizeof(call *ir.CallExpr) error {
 	if len(call.Args) == 2 {
 		x := call.Args[1]
 		if !e.constantExpr(x) || e.needsShape(x) {
-			dim, err := e.expressionType(x)
-			if err != nil {
-				return err
-			}
-
-			if dim.Kind != "" && !dim.CanBeInteger() {
-				return fmt.Errorf("sizeof dimension requires an integer")
-			}
-
-			return nil
+			return e.checkInteger(x, "sizeof dimension requires an integer")
 		}
 
 		v, err := e.Eval(x)
@@ -318,18 +309,20 @@ func (e checker) checkArguments(call *ir.CallExpr) error {
 		}
 
 		shape := typ.shape
+		var element value.Type
 		if typ.BitVector() {
 			shape = []int{typ.Width}
-		} else if len(shape) == 0 && typ.rank > 0 {
-			// A #dim parameter fixes the rank without fixing lengths.
-			shape = make([]int, typ.rank)
-			for j := range shape {
-				shape[j] = value.Unsized
-			}
+			element = scalarBit()
+		} else if typ.element != nil {
+			element = e.elementType(*typ.element)
 		}
 
 		if err := CheckShape(param.Type, shape, e.capturedSize); err != nil {
 			return fmt.Errorf("array parameter %q: %w", param.Name, err)
+		}
+
+		if param.Type.Element != nil && element.Kind != "" && !e.elementType(*param.Type.Element).MatchesElement(element) {
+			return fmt.Errorf("array parameter %q: array element type mismatch", param.Name)
 		}
 	}
 
@@ -486,6 +479,10 @@ func (e checker) checkOp(op ir.Op) error {
 			}
 
 			if e.needsShape(mod.Argument) {
+				if err := e.checkInteger(mod.Argument, "control count requires an integer"); err != nil {
+					return err
+				}
+
 				// Every modifier consumes at least one control. The exact
 				// arity is checked when all argument shapes are available.
 				deferred = true
@@ -625,7 +622,7 @@ func (e checker) checkOp(op ir.Op) error {
 			return err
 		}
 
-		if err := e.checkSubject(op.Value); err != nil {
+		if err := e.checkInteger(op.Value, "switch requires an integer"); err != nil {
 			return err
 		}
 
@@ -639,14 +636,14 @@ func (e checker) checkOp(op ir.Op) error {
 	return nil
 }
 
-func (e checker) checkSubject(expr ir.Expr) error {
+func (e checker) checkInteger(expr ir.Expr, message string) error {
 	typ, err := e.expressionType(expr)
 	if err != nil {
-		return fmt.Errorf("switch requires an integer: %w", err)
+		return fmt.Errorf("%s: %w", message, err)
 	}
 
 	if typ.Kind != "" && !typ.CanBeInteger() {
-		return fmt.Errorf("switch requires an integer")
+		return fmt.Errorf("%s, got %s", message, typ.Kind)
 	}
 
 	return nil
@@ -676,7 +673,7 @@ func (e checker) switchCases(op *ir.Switch) (map[any][]ir.Op, error) {
 			}
 
 			if e.needsShape(expr) {
-				if err := e.checkSubject(expr); err != nil {
+				if err := e.checkInteger(expr, "switch requires an integer"); err != nil {
 					return nil, err
 				}
 

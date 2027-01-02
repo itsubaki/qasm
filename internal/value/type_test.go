@@ -236,6 +236,80 @@ func TestBinaryType_unsupportedOperator(t *testing.T) {
 	}
 }
 
+func TestType_MatchesElement(t *testing.T) {
+	unsized := value.Type{
+		Kind:  "int",
+		Width: value.Unsized,
+	}
+	sized := value.Type{
+		Kind:  "int",
+		Width: 8,
+	}
+	dynamic := value.Type{
+		Kind:         "int",
+		Width:        value.Unsized,
+		DynamicWidth: true,
+	}
+
+	cases := []struct {
+		left  value.Type
+		right value.Type
+		want  bool
+	}{
+		{
+			left:  unsized,
+			right: unsized,
+			want:  true,
+		},
+		{
+			left:  sized,
+			right: sized,
+			want:  true,
+		},
+		{
+			left:  sized,
+			right: dynamic,
+			want:  true,
+		},
+		{
+			left:  unsized,
+			right: dynamic,
+			want:  false,
+		},
+		{
+			left:  unsized,
+			right: sized,
+			want:  false,
+		},
+		{
+			left: sized,
+			right: value.Type{
+				Kind:  "int",
+				Width: 16,
+			},
+			want: false,
+		},
+		{
+			left: dynamic,
+			right: value.Type{
+				Kind:  "uint",
+				Width: 8,
+			},
+			want: false,
+		},
+	}
+
+	for _, c := range cases {
+		if got := c.left.MatchesElement(c.right); got != c.want {
+			t.Errorf("%+v.MatchesElement(%+v) = %v, want %v", c.left, c.right, got, c.want)
+		}
+
+		if got := c.right.MatchesElement(c.left); got != c.want {
+			t.Errorf("%+v.MatchesElement(%+v) = %v, want %v", c.right, c.left, got, c.want)
+		}
+	}
+}
+
 func TestType_IntegerWidth(t *testing.T) {
 	cases := []struct {
 		name string
