@@ -151,6 +151,7 @@ func (e checker) selectBits(t inferredType, sub *ir.IndexExpr) (inferredType, er
 		return inferredType{}, fmt.Errorf("expected one register index, got %d", len(sub.Indices))
 	}
 
+	t.wordBit = false
 	var word bool
 	switch t.Kind {
 	case "qubit":
@@ -193,6 +194,7 @@ func (e checker) selectBits(t inferredType, sub *ir.IndexExpr) (inferredType, er
 				Width: value.Unsized,
 			}
 		case word:
+			t.wordBit = true
 			t.Type = vector("bit", 1)
 		default:
 			t.Type = scalarBit()

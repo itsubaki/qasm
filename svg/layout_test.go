@@ -181,6 +181,15 @@ func TestNewLayout_broadcast(t *testing.T) {
 		qubits [][]ir.Qubit
 	}{
 		{
+			name: "bitRowIteration",
+			decl: `qubit[3] q; array[bit,2,2] rows={"01","10"};`,
+			call: `for bit[2] row in rows { x q[uint[2](row)]; }`,
+			qubits: [][]ir.Qubit{
+				{1},
+				{2},
+			},
+		},
+		{
 			name: "forwardPartialSlice",
 			decl: `
 				qubit[4] q;
@@ -856,7 +865,7 @@ func TestNewLayout_invalid(t *testing.T) {
 		{
 			name: "duplicateOperand",
 			text: `qubit[2] q; ctrl @ x q[0], q[0];`,
-			want: "duplicate qubit",
+			want: "duplicate gate operand",
 		},
 		{
 			name: "zeroControls",
@@ -886,12 +895,12 @@ func TestNewLayout_invalid(t *testing.T) {
 		{
 			name: "nonBitMeasurement",
 			text: `qubit q; int c = measure q;`,
-			want: "measurement target",
+			want: "bit destination",
 		},
 		{
 			name: "nonBitAssignment",
 			text: `qubit q; int c; c = measure q;`,
-			want: "undefined register",
+			want: "bit destination",
 		},
 		{
 			name: "zeroStep",

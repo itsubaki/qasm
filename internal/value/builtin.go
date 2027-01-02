@@ -21,6 +21,11 @@ var functions = map[string]func(float64) float64{
 	"log":     math.Log,
 }
 
+func IsNumericBuiltin(name string) bool {
+	_, ok := functions[name]
+	return ok || name == "mod"
+}
+
 // Builtins enumerates mathematical functions and their arities.
 func Builtins(yield func(string, int) bool) {
 	for name := range functions {

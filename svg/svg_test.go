@@ -90,7 +90,7 @@ func TestSVG_layoutError(t *testing.T) {
 		{
 			name: "duplicate operand",
 			text: `qubit q; ctrl @ U(0,0,0) q, q;`,
-			want: "duplicate qubit",
+			want: "duplicate gate operand",
 		},
 	}
 

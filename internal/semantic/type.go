@@ -15,6 +15,7 @@ type inferredType struct {
 	rank      int
 	shape     []int
 	temporary bool
+	wordBit   bool
 }
 
 // Captured dimensions can be unknown when only #dim was declared.
@@ -143,6 +144,10 @@ func (t inferredType) arrayReference() bool {
 // Switch subjects, array arguments and subscripts share one inference path.
 // Preserve a possible integer result when the exponent is unknown.
 func (e checker) expressionType(expr ir.Expr) (inferredType, error) {
+	if t, ok := e.types[expr]; ok {
+		return t, nil
+	}
+
 	switch x := expr.(type) {
 	case *ir.Literal:
 		v, err := value.Literal(x.Kind, x.Value)
@@ -161,6 +166,8 @@ func (e checker) expressionType(expr ir.Expr) (inferredType, error) {
 		if sym, ok := e.Lookup(x.Name); ok {
 			return e.declared(sym.Type), nil
 		}
+	case *ir.HardwareQubit:
+		return e.declared(ir.Type{Kind: "qubit"}), nil
 	case *ir.ConcatExpr:
 		var width int
 		for _, item := range x.Values {
@@ -224,6 +231,10 @@ func (e checker) expressionType(expr ir.Expr) (inferredType, error) {
 			return operand, err
 		}
 
+		if operand.Kind == "qubit" {
+			return inferredType{}, fmt.Errorf("unexpected qubit operand for %s", x.Operator)
+		}
+
 		result, err := value.UnaryType(x.Operator, operand.operandType())
 		return computed(result), err
 	case *ir.BinaryExpr:
@@ -243,21 +254,31 @@ func (e checker) binaryType(op string, lhs, rhs ir.Expr) (inferredType, error) {
 		return inferredType{}, err
 	}
 
+	return e.binaryResult(op, left, rhs)
+}
+
+func (e checker) binaryResult(op string, left inferredType, rhs ir.Expr) (inferredType, error) {
 	right, err := e.expressionType(rhs)
 	if err != nil {
 		return inferredType{}, err
 	}
 
-	if left.Kind == "" || right.Kind == "" {
+	a := value.Operand{Type: left.operandType()}
+	b := value.Operand{Type: right.operandType()}
+	if a.Type.Kind == "qubit" || b.Type.Kind == "qubit" {
+		return inferredType{}, fmt.Errorf("unexpected qubit operand for %s", op)
+	}
+
+	// A known array is invalid even if the other operand is unresolved.
+	if (a.Type.Kind == "" || b.Type.Kind == "") && a.Type.Kind != "array" && b.Type.Kind != "array" {
 		return inferredType{}, nil
 	}
 
-	b := value.Operand{Type: right.operandType()}
 	if op == "**" && e.constantExpr(rhs) && !e.needsShape(rhs) {
 		b.Constant, _ = e.Eval(rhs)
 	}
 
-	result, err := value.BinaryType(op, value.Operand{Type: left.operandType()}, b)
+	result, err := value.BinaryType(op, a, b)
 	return computed(result), err
 }
 
@@ -302,13 +323,17 @@ func (e checker) checkConversion(dst inferredType, expr ir.Expr) error {
 		return nil
 	}
 
-	if _, ok := expr.(*ir.MeasureExpr); ok {
-		return nil
+	if m, ok := expr.(*ir.MeasureExpr); ok {
+		return e.checkMeasurement(dst, m)
 	}
 
 	src, err := e.expressionType(expr)
 	if err != nil {
 		return err
+	}
+
+	if src.Kind == "qubit" {
+		return fmt.Errorf("expected a number, got qubit")
 	}
 
 	if src.Kind == "" || (src.Kind == "array" && src.element == nil) {
@@ -362,10 +387,26 @@ func differentSizes(a, b int) bool {
 
 func (e checker) checkCast(cast *ir.CastExpr) error {
 	dst := e.declared(cast.Type)
+	src, err := e.expressionType(cast.Value)
+	if err != nil || src.Kind == "" {
+		return err
+	}
+
+	if src.Kind == "qubit" {
+		return fmt.Errorf("expected a number, got qubit")
+	}
+
 	if dst.element != nil {
-		src, err := e.expressionType(cast.Value)
-		if err != nil || src.element == nil || src.rank == value.Unsized {
-			return err
+		if src.BitVector() && dst.operandType().BitVector() {
+			return value.CheckCast(src.Type, dst.operandType())
+		}
+
+		if src.Kind != "array" {
+			return fmt.Errorf("expected array initializer, got %s", src.Kind)
+		}
+
+		if src.element == nil || src.rank == value.Unsized {
+			return nil
 		}
 
 		from, to := e.declared(*src.element).Type, e.declared(*dst.element).Type
@@ -399,9 +440,8 @@ func (e checker) checkCast(cast *ir.CastExpr) error {
 		}
 	}
 
-	src, err := e.expressionType(cast.Value)
-	if err != nil {
-		return err
+	if src.operandType().Kind == "array" {
+		return fmt.Errorf("expected scalar, got array")
 	}
 
 	if dst.UnsizedInteger() && src.operandType().BitVector() {

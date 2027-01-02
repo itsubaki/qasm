@@ -192,15 +192,23 @@ func (r *resolver) loopItems(expr ir.Expr) ([]any, error) {
 			return items, nil
 		}
 
-		if src.array != nil && len(src.array.shape) == 1 && src.array.shape[0] >= 0 {
-			n := r.limits.loopSize(src.array.shape[0])
-			items := make([]any, n)
-			for i := range items {
-				items[i] = src.cell([]int{i})
-			}
-
-			return items, nil
+		if src.array == nil || len(src.array.shape) == 0 || src.array.shape[0] < 0 {
+			break
 		}
+
+		read := src.cell
+		if len(src.array.shape) == 2 && src.typ.ScalarBit() {
+			read = src.bitRow
+		} else if len(src.array.shape) != 1 {
+			break
+		}
+
+		items := make([]any, r.limits.loopSize(src.array.shape[0]))
+		for i := range items {
+			items[i] = read([]int{i})
+		}
+
+		return items, nil
 	}
 
 	return nil, fmt.Errorf("for loop requires a static range, set or one-dimensional array")

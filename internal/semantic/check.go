@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/itsubaki/qasm/internal/constant"
 	"github.com/itsubaki/qasm/internal/eval"
@@ -37,13 +38,17 @@ type Sizes map[*ir.CallExpr]uint
 
 type checker struct {
 	Scope
+	aliases        map[string]wireView
+	discarded      *ir.CallExpr
 	sizes          Sizes
 	returnType     *ir.Type
 	shapeConstants map[string]bool
+	types          map[ir.Expr]inferredType
 }
 
 func (e checker) enclosed() checker {
 	e.sizes = make(Sizes)
+	e.aliases = maps.Clone(e.aliases)
 	e.Scope = e.Child(e.sizes)
 	e.shapeConstants = maps.Clone(e.shapeConstants)
 	return e
@@ -65,6 +70,7 @@ func (e checker) constantExpr(expr ir.Expr) bool {
 func Check(scope Scope, ops []ir.Op) error {
 	sizes := make(Sizes)
 	return checker{
+		aliases:        make(map[string]wireView),
 		Scope:          scope.Child(sizes),
 		sizes:          sizes,
 		shapeConstants: make(map[string]bool),
@@ -100,6 +106,7 @@ func (e checker) needsShape(expr ir.Expr) bool {
 }
 
 func (e checker) Bind(name string, sym Symbol) {
+	delete(e.aliases, name)
 	delete(e.shapeConstants, name)
 	e.Scope.Bind(name, sym)
 }
@@ -137,7 +144,7 @@ func (e checker) capture(t ir.Type) ir.Type {
 
 func (e checker) size(x ir.Expr) (int, error) {
 	if e.needsShape(x) {
-		return value.Unsized, nil
+		return value.Unsized, e.checkInteger(x, "size requires an integer")
 	}
 
 	v, err := e.Eval(x)
@@ -177,8 +184,10 @@ func (e checker) checkTypeReferences(typ ir.Type) error {
 	return nil
 }
 
-// Check references and bit widths even in skipped expressions.
+// Check each operator even when its result is discarded. Cache intermediate
+// types only for this traversal, before the lexical environment changes.
 func (e checker) checkExpressions(exprs ...ir.Expr) error {
+	e.types = make(map[ir.Expr]inferredType)
 	return eval.Postorder(e.checkExpression, exprs...)
 }
 
@@ -192,26 +201,39 @@ func (e checker) checkExpression(expr ir.Expr) error {
 		return e.checkCast(x)
 	case *ir.UnaryExpr:
 		if x.Operator == "~" {
-			return e.checkBitOperand(x.Value)
+			if err := e.checkBitOperand(x.Value); err != nil {
+				return err
+			}
 		}
 	case *ir.BinaryExpr:
-		return e.checkBitOperation(x.Operator, x.Left, x.Right)
+		if err := e.checkBitOperation(x.Operator, x.Left, x.Right); err != nil {
+			return err
+		}
 	case *ir.CallExpr:
 		if x.Name == "sizeof" {
 			return e.checkSizeof(x)
 		}
 
-		if value.IsBitBuiltin(x.Name) {
-			_, err := e.expressionType(x)
-			return err
+		if sym, ok := e.Lookup(x.Name); ok && sym.Function != nil && sym.Function.ReturnType == nil && e.discarded != x {
+			return fmt.Errorf("void function %q used as a value", x.Name)
 		}
 
-		return e.checkArguments(x)
+		if !value.IsBitBuiltin(x.Name) {
+			return e.checkArguments(x)
+		}
+	case *ir.MeasureExpr:
+		return e.uniqueWires(x.Operand)
 	case *ir.IndexExpr:
-		_, err := e.indexedType(x)
+	default:
+		return nil
+	}
+
+	typ, err := e.expressionType(expr)
+	if err != nil {
 		return err
 	}
 
+	e.types[expr] = typ
 	return nil
 }
 
@@ -263,16 +285,30 @@ func (e checker) checkSizeof(call *ir.CallExpr) error {
 
 func (e checker) checkArguments(call *ir.CallExpr) error {
 	sym, ok := e.Lookup(call.Name)
+	if !ok && value.IsNumericBuiltin(call.Name) {
+		return e.checkNumbers(call.Args)
+	}
+
 	if !ok || sym.Function == nil {
 		return nil
 	}
 
+	var qubits []ir.Expr
 	for i, param := range sym.Function.Params {
 		if i >= len(call.Args) {
 			break
 		}
 
 		arg := call.Args[i]
+		if param.Type.Kind == "qubit" {
+			if err := e.checkQubitArgument(param, arg); err != nil {
+				return err
+			}
+
+			qubits = append(qubits, arg)
+			continue
+		}
+
 		if param.Type.Kind != "array" {
 			if err := e.checkConversion(e.declared(param.Type), arg); err != nil {
 				return err
@@ -326,7 +362,7 @@ func (e checker) checkArguments(call *ir.CallExpr) error {
 		}
 	}
 
-	return nil
+	return e.uniqueWires(qubits...)
 }
 
 // Check static constraints even in skipped branches and uncalled functions.
@@ -403,7 +439,17 @@ func (e checker) checkOp(op ir.Op) error {
 			typ.Size = &ir.Literal{Value: int64(src.Width)}
 		}
 
+		view, err := e.wires(op.Value)
+		if err != nil {
+			return err
+		}
+
+		if err := view.unique(); err != nil {
+			return err
+		}
+
 		e.Bind(op.Name, Symbol{Type: typ})
+		e.aliases[op.Name] = view
 	case *ir.Assignment:
 		if _, measuring := op.Value.(*ir.MeasureExpr); measuring {
 			switch op.Operator {
@@ -421,15 +467,29 @@ func (e checker) checkOp(op ir.Op) error {
 			return err
 		}
 
-		if op.Operator == "=" {
-			dst, err := e.expressionType(op.Target)
-			if err != nil {
-				return err
-			}
+		dst, err := e.expressionType(op.Target)
+		if err != nil {
+			return err
+		}
 
+		if op.Operator == "=" {
 			return e.checkConversion(dst, op.Value)
 		}
+
+		if m, measuring := op.Value.(*ir.MeasureExpr); measuring {
+			return e.checkMeasurement(dst, m)
+		}
+
+		// A single word bit is a scalar destination, even though reading
+		// the same selection as an expression produces a one-bit register.
+		if dst.wordBit {
+			dst.Type = scalarBit()
+		}
+
+		_, err = e.binaryResult(strings.TrimSuffix(op.Operator, "="), dst, op.Value)
+		return err
 	case *ir.ExpressionStatement:
+		e.discarded, _ = op.Expression.(*ir.CallExpr)
 		return e.checkExpressions(op.Expression)
 	case *ir.Return:
 		// A return expression may terminate execution before producing a value.
@@ -449,9 +509,17 @@ func (e checker) checkOp(op ir.Op) error {
 			return e.checkConversion(e.declared(*e.returnType), op.Value)
 		}
 	case *ir.Reset:
-		return e.checkExpressions(op.Operand)
+		if err := e.checkExpressions(op.Operand); err != nil {
+			return err
+		}
+
+		return e.uniqueWires(op.Operand)
 	case *ir.Barrier:
-		return e.checkExpressions(op.Operands...)
+		if err := e.checkExpressions(op.Operands...); err != nil {
+			return err
+		}
+
+		return e.uniqueWires(op.Operands...)
 	case *ir.Nop:
 		return e.checkExpressions(op.Operands...)
 	case *ir.GateCall:
@@ -459,7 +527,15 @@ func (e checker) checkOp(op ir.Op) error {
 			return err
 		}
 
+		if err := e.checkNumbers(op.Params); err != nil {
+			return err
+		}
+
 		if err := e.checkExpressions(op.Operands...); err != nil {
+			return err
+		}
+
+		if err := e.checkGateWires(op.Operands); err != nil {
 			return err
 		}
 
@@ -468,6 +544,12 @@ func (e checker) checkOp(op ir.Op) error {
 		for _, mod := range op.Modifiers {
 			if err := e.checkExpressions(mod.Argument); err != nil {
 				return err
+			}
+
+			if mod.Kind == ir.Pow {
+				if err := e.checkNumbers([]ir.Expr{mod.Argument}); err != nil {
+					return err
+				}
 			}
 
 			if mod.Kind != ir.Ctrl && mod.Kind != ir.NegCtrl {
@@ -546,47 +628,11 @@ func (e checker) checkOp(op ir.Op) error {
 
 		return child.checkBlock(op.Body)
 	case *ir.FunctionDefinition:
-		// Retain the signature's lexical widths for calls from inner scopes.
-		fn := *op
-		fn.Params = slices.Clone(op.Params)
-		e.Bind(op.Name, Symbol{Function: &fn})
-		child := e.enclosed()
-
-		for i, param := range op.Params {
-			if err := child.checkWidth(param.Type); err != nil {
-				return err
-			}
-
-			// Resolve #dim before a local declaration can shadow its constants.
-			typ := param.Type
-			if typ.Rank != nil {
-				rank, err := child.size(typ.Rank)
-				if err != nil {
-					return err
-				}
-
-				typ.Rank = &ir.Literal{Value: int64(rank)}
-			}
-
-			fn.Params[i].Type = child.capture(typ)
-			child.Bind(param.Name, Symbol{Type: fn.Params[i].Type})
-		}
-
-		if op.ReturnType != nil {
-			if err := child.checkWidth(*op.ReturnType); err != nil {
-				return err
-			}
-
-			result := child.capture(*op.ReturnType)
-			fn.ReturnType = &result
-			child.returnType = &result
-		}
-
-		return child.checkBlock(op.Body)
+		return e.checkFunction(op)
 	case *ir.Block:
 		return e.enclosed().checkBlock(op.Body)
 	case *ir.If:
-		if err := e.checkExpressions(op.Condition); err != nil {
+		if err := e.checkCondition(op.Condition); err != nil {
 			return err
 		}
 
@@ -596,7 +642,7 @@ func (e checker) checkOp(op ir.Op) error {
 
 		return e.enclosed().checkBlock(op.Else)
 	case *ir.While:
-		if err := e.checkExpressions(op.Condition); err != nil {
+		if err := e.checkCondition(op.Condition); err != nil {
 			return err
 		}
 
@@ -610,12 +656,16 @@ func (e checker) checkOp(op ir.Op) error {
 			return err
 		}
 
+		if err := e.checkIterable(op); err != nil {
+			return err
+		}
+
 		child := e.enclosed()
 		child.Bind(op.Variable, Symbol{Type: e.capture(op.Type)})
 		return child.checkBlock(op.Body)
 	case *ir.Switch:
 		if err := e.checkExpressions(op.Value); err != nil {
-			return err
+			return fmt.Errorf("switch requires an integer: %w", err)
 		}
 
 		if _, err := e.switchCases(op); err != nil {
@@ -630,6 +680,125 @@ func (e checker) checkOp(op ir.Op) error {
 			if err := e.enclosed().checkBlock(item.Body); err != nil {
 				return err
 			}
+		}
+	}
+
+	return nil
+}
+
+func (e checker) checkFunction(op *ir.FunctionDefinition) error {
+	// Retain the signature's lexical widths for calls from inner scopes.
+	fn := *op
+	fn.Params = slices.Clone(op.Params)
+
+	// A recursive call cannot provide a constant parameter width.
+	// Publish the signature only once all its sizes have been checked.
+	signature := e.enclosed()
+	signature.Bind(op.Name, Symbol{})
+
+	for i, param := range op.Params {
+		if err := signature.checkWidth(param.Type); err != nil {
+			return err
+		}
+
+		// Resolve #dim before a local declaration can shadow its constants.
+		typ := param.Type
+		if typ.Rank != nil {
+			rank, err := signature.size(typ.Rank)
+			if err != nil {
+				return err
+			}
+
+			typ.Rank = &ir.Literal{Value: int64(rank)}
+		}
+
+		fn.Params[i].Type = signature.capture(typ)
+		signature.Bind(param.Name, Symbol{Type: fn.Params[i].Type})
+	}
+
+	if op.ReturnType != nil {
+		if err := signature.checkWidth(*op.ReturnType); err != nil {
+			return err
+		}
+
+		result := signature.capture(*op.ReturnType)
+		fn.ReturnType = &result
+	}
+
+	e.Bind(op.Name, Symbol{Function: &fn})
+
+	// Parameters shadow the function name only inside its body.
+	child := e.enclosed()
+	child.returnType = fn.ReturnType
+	for _, param := range fn.Params {
+		child.Bind(param.Name, Symbol{Type: param.Type})
+	}
+
+	return child.checkBlock(op.Body)
+}
+
+func (e checker) checkIterable(op *ir.For) error {
+	switch x := op.Iterable.(type) {
+	case *ir.RangeExpr:
+		return eval.CheckRange(x, e.indexInteger)
+	case *ir.SetExpr:
+		dst := e.declared(op.Type)
+		for _, item := range x.Values {
+			if err := e.checkConversion(dst, item); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+
+	t, err := e.expressionType(op.Iterable)
+	if err != nil || t.Kind == "" || t.BitVector() {
+		return err
+	}
+
+	// A row of scalar bits is read as a register in each iteration.
+	if t.rank == 2 && t.element != nil && t.element.Kind == "bit" && t.element.Size == nil {
+		return nil
+	}
+
+	if t.Kind != "array" || t.rank != 1 && t.rank != value.Unsized {
+		return fmt.Errorf("invalid loop iterable: expected a range, set or one-dimensional array")
+	}
+
+	return nil
+}
+
+func (e checker) checkCondition(expr ir.Expr) error {
+	if err := e.checkExpressions(expr); err != nil {
+		return err
+	}
+
+	t, err := e.expressionType(expr)
+	if err != nil {
+		return err
+	}
+
+	switch kind := t.operandType().Kind; kind {
+	case "array", "qubit", "void":
+		return fmt.Errorf("unexpected %s operand in condition", kind)
+	}
+
+	return nil
+}
+
+func (e checker) checkNumbers(args []ir.Expr) error {
+	for _, arg := range args {
+		t, err := e.expressionType(arg)
+		if err != nil {
+			return err
+		}
+
+		switch kind := t.operandType().Kind; kind {
+		case "bit":
+			return fmt.Errorf("bit register is not a numeric argument")
+		case "array", "qubit", "void":
+			return fmt.Errorf("expected a number, got %s", kind)
 		}
 	}
 
